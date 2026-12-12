@@ -25,7 +25,7 @@ cp .env.example .env
 
 Key configuration blocks (`backend/app/config.py`):
 
-- **Core Runtime & RBAC:** `APP_ENV`, `BACKEND_PORT` (`8000`), `JWT_SECRET`, `ALLOWED_ORIGINS`
+- **Core Runtime & RBAC:** `APP_ENV` (`development` | `staging` | `production`), `BACKEND_PORT` (`8000`), `JWT_SECRET` (`>=32` random chars outside dev), `DEMO_OFFICER_PASSCODE` (`>=16` random chars when officer demo auth is enabled), `OFFICER_TOKEN_EXPIRE_HOURS` (`8`), `TRUSTED_PROXY_IPS`, `ALLOWED_ORIGINS`
 - **Database (`Supabase PostgreSQL + pgvector`):** `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_STORAGE_BUCKET`
   *(Leave `DATABASE_URL` blank for instant local/test execution against the CSV-seeded in-memory `RLock` repository.)*
 - **AI & Multimodal Speech:** `GEMINI_API_KEY` (`gemini-2.5-flash` + `gemini-embedding-2` at `768` dimensions), `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID`, `ELEVENLABS_MODEL_ID`

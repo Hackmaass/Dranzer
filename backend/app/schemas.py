@@ -10,11 +10,15 @@ from pydantic import BaseModel, Field
 
 
 class DemoTokenRequest(BaseModel):
-    role: Literal["citizen", "officer"] = "citizen"
+    role: str = "citizen"
     user_id: str | None = None
     name: str | None = None
     phone: str | None = None
     department_id: str | None = None
+
+
+class OfficerLoginRequest(BaseModel):
+    passcode: str = Field(min_length=1, max_length=256)
 
 
 class DemoTokenResponse(BaseModel):

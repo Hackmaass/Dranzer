@@ -2,125 +2,166 @@ import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
 } from "react";
-import { api, registerTokenRefresher } from "./api";
+import { api, registerUnauthorizedHandler } from "./api";
 
 const TOKEN_STORAGE_KEY = "nivaran_officer_token";
-const SIGNED_OUT_KEY = "nivaran_officer_signed_out";
 
-function isTokenExpired(token: string | null): boolean {
-  if (!token) return true;
+function parseValidOfficerToken(token: string | null): { valid: boolean; name: string } {
+  if (!token) return { valid: false, name: "District Duty Officer" };
   const parts = token.split(".");
-  if (parts.length !== 3) return true;
+  if (parts.length !== 3) return { valid: false, name: "District Duty Officer" };
   try {
     const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
     const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
-    const payload = JSON.parse(atob(padded)) as { exp?: unknown };
-    if (typeof payload.exp !== "number") return true;
-    return Date.now() >= (payload.exp - 60) * 1000;
+    const payload = JSON.parse(atob(padded)) as {
+      exp?: unknown;
+      role?: unknown;
+      name?: unknown;
+    };
+    if (typeof payload.exp !== "number" || payload.role !== "officer") {
+      return { valid: false, name: "District Duty Officer" };
+    }
+    if (Date.now() >= (payload.exp - 60) * 1000) {
+      return { valid: false, name: "District Duty Officer" };
+    }
+    const name =
+      typeof payload.name === "string" && payload.name.trim()
+        ? payload.name
+        : "District Duty Officer";
+    return { valid: true, name };
   } catch {
-    return true;
+    return { valid: false, name: "District Duty Officer" };
   }
 }
 
 interface AuthState {
   token: string | null;
+  sessionId: number;
   officerName: string;
   loading: boolean;
   error: string | null;
-  reauth: (name?: string) => Promise<void>;
-  signedOut: boolean;
+  login: (passcode: string) => Promise<boolean>;
   signOut: () => void;
+  getSessionId: () => number;
+  isSessionCurrent: (sessionId: number) => boolean;
+  getActiveToken: () => string | null;
 }
 
 const AuthContext = createContext<AuthState | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const signedOutRef = useRef(localStorage.getItem(SIGNED_OUT_KEY) === "1");
-  const [signedOut, setSignedOut] = useState(signedOutRef.current);
-  const [token, setToken] = useState<string | null>(() => {
-    if (signedOutRef.current) return null;
+  const [initial] = useState(() => {
     const stored = localStorage.getItem(TOKEN_STORAGE_KEY);
-    if (stored && !isTokenExpired(stored)) {
-      return stored;
-    }
-    if (stored) {
+    const parsed = parseValidOfficerToken(stored);
+    if (stored && !parsed.valid) {
       localStorage.removeItem(TOKEN_STORAGE_KEY);
     }
-    return null;
+    return { token: parsed.valid ? stored : null, name: parsed.name };
   });
-  const [officerName, setOfficerName] = useState<string>("District Duty Officer");
-  const [loading, setLoading] = useState<boolean>(!token && !signedOut);
-  const [error, setError] = useState<string | null>(null);
-  const refreshInFlightRef = useRef<Promise<string | null> | null>(null);
 
-  const refreshToken = useCallback(async (name = "District Duty Officer"): Promise<string | null> => {
-    if (signedOutRef.current) return null;
-    if (refreshInFlightRef.current) {
-      return refreshInFlightRef.current;
-    }
-    const run = (async () => {
-      setLoading(true);
-      setError(null);
-      localStorage.removeItem(TOKEN_STORAGE_KEY);
-      try {
-        const res = await api.getOfficerToken(name);
-        if (signedOutRef.current) return null;
-        localStorage.setItem(TOKEN_STORAGE_KEY, res.access_token);
-        setToken(res.access_token);
-        setOfficerName(res.display_name);
-        return res.access_token;
-      } catch (err) {
-        if (signedOutRef.current) return null;
-        setToken(null);
-        setError(err instanceof Error ? err.message : "Failed to connect to backend");
-        return null;
-      } finally {
-        setLoading(false);
-        refreshInFlightRef.current = null;
-      }
-    })();
-    refreshInFlightRef.current = run;
-    return run;
+  // Synchronous session state ensures in-flight async continuations cannot write after 401/signOut.
+  const sessionRef = useRef<{ id: number; token: string | null }>({
+    id: initial.token ? 1 : 0,
+    token: initial.token,
+  });
+  const [sessionId, setSessionId] = useState<number>(sessionRef.current.id);
+  const [token, setToken] = useState<string | null>(initial.token);
+  const [officerName, setOfficerName] = useState<string>(initial.name);
+  const [loading, setLoading] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const invalidateSessionSync = useCallback(() => {
+    const nextId = sessionRef.current.id + 1;
+    sessionRef.current = { id: nextId, token: null };
+    setSessionId(nextId);
+    localStorage.removeItem(TOKEN_STORAGE_KEY);
   }, []);
 
-  const reauth = useCallback(
-    async (name = "District Duty Officer") => {
-      signedOutRef.current = false;
-      localStorage.removeItem(SIGNED_OUT_KEY);
-      setSignedOut(false);
-      await refreshToken(name);
-    },
-    [refreshToken]
-  );
+  const login = useCallback(async (passcode: string): Promise<boolean> => {
+    setLoading(true);
+    setError(null);
+    invalidateSessionSync();
+    const attemptId = sessionRef.current.id;
+    try {
+      const res = await api.loginOfficer(passcode);
+      if (sessionRef.current.id !== attemptId) return false;
+      const nextId = sessionRef.current.id + 1;
+      sessionRef.current = {
+        id: nextId,
+        token: res.access_token,
+      };
+      localStorage.setItem(TOKEN_STORAGE_KEY, res.access_token);
+      setSessionId(nextId);
+      setToken(res.access_token);
+      setOfficerName(res.display_name || "District Duty Officer");
+      setLoading(false);
+      return true;
+    } catch (err) {
+      if (sessionRef.current.id !== attemptId) return false;
+      invalidateSessionSync();
+      setToken(null);
+      setError(err instanceof Error ? err.message : "Authentication failed");
+      setLoading(false);
+      return false;
+    }
+  }, [invalidateSessionSync]);
 
   const signOut = useCallback(() => {
-    signedOutRef.current = true;
-    localStorage.setItem(SIGNED_OUT_KEY, "1");
-    localStorage.removeItem(TOKEN_STORAGE_KEY);
-    setSignedOut(true);
+    invalidateSessionSync();
     setToken(null);
     setError(null);
     setLoading(false);
-  }, []);
+  }, [invalidateSessionSync]);
 
-  useEffect(() => {
-    registerTokenRefresher(() => refreshToken());
-    return () => registerTokenRefresher(null);
-  }, [refreshToken]);
+  const getSessionId = useCallback(() => sessionRef.current.id, []);
 
-  useEffect(() => {
-    if (!token && !error && !signedOut) {
-      void reauth();
-    }
-  }, [token, error, reauth, signedOut]);
+  const isSessionCurrent = useCallback(
+    (capturedSessionId: number) =>
+      sessionRef.current.id === capturedSessionId && sessionRef.current.token !== null,
+    []
+  );
+
+  const getActiveToken = useCallback(() => sessionRef.current.token, []);
+
+  // Layout effect registers before child useEffects (loadCore/SSE) run on initial mount.
+  useLayoutEffect(() => {
+    return registerUnauthorizedHandler({
+      onUnauthorized: (originSessionId: number) => {
+        if (sessionRef.current.id !== originSessionId || sessionRef.current.token === null) {
+          return;
+        }
+        invalidateSessionSync();
+        setToken(null);
+        setError("Officer session expired or was rejected. Please sign in again.");
+        setLoading(false);
+      },
+      resolveSessionId: (requestToken: string | null) =>
+        requestToken && sessionRef.current.token === requestToken
+          ? sessionRef.current.id
+          : -1,
+    });
+  }, [invalidateSessionSync]);
 
   return (
-    <AuthContext.Provider value={{ token, officerName, loading, error, reauth, signedOut, signOut }}>
+    <AuthContext.Provider
+      value={{
+        token,
+        sessionId,
+        officerName,
+        loading,
+        error,
+        login,
+        signOut,
+        getSessionId,
+        isSessionCurrent,
+        getActiveToken,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

@@ -140,7 +140,8 @@ Hackfusion/
 | Domain | Method & Endpoint | Auth | Purpose |
 | :--- | :--- | :--- | :--- |
 | **System & Auth** | `GET /api/health` | Public | Health check, DB mode & active integration flags |
-| | `POST /api/auth/demo-token` | Public | Issue role-scoped JWT (`citizen`, `officer`, `admin`) |
+| | `POST /api/auth/demo-token` | Public | Issue citizen-scoped demo JWT (rejects elevated roles with `403`) |
+| | `POST /api/auth/officer-login` | Passcode | Verify `DEMO_OFFICER_PASSCODE` and issue server-controlled officer JWT |
 | **Reference** | `GET /api/categories` | Public | All 30 statutory categories & policy flags |
 | | `GET /api/departments` | Officer | All 20 Nanded departments & mock webhooks |
 | | `GET /api/grievances/history` | Officer | Query 800 baseline historical grievances |
