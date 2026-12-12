@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 import uuid
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
@@ -17,15 +17,23 @@ from app.routers.admin import router as admin_router
 from app.routers.grievances import router as grievances_router
 from app.routers.media import router as media_router
 from app.routers.reference import router as reference_router
-from app.schemas import DemoTokenRequest, DemoTokenResponse
-from app.security import create_access_token
+from app.schemas import DemoTokenRequest, DemoTokenResponse, OfficerLoginRequest
+from app.security import (
+    OfficerLoginRateLimiter,
+    create_access_token,
+    extract_client_ip,
+    verify_officer_passcode,
+)
 from app.services.sla_service import sweep_open_grievances
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    repo = get_repo()
-    cfg = get_settings()
+    settings_provider = app.dependency_overrides.get(get_settings, get_settings)
+    cfg: Settings = settings_provider()
+    cfg.validate_security_config()
+    repo_provider = app.dependency_overrides.get(get_repo, get_repo)
+    repo = repo_provider()
     stop_event = asyncio.Event()
     sweeper_task: asyncio.Task[None] | None = None
 
@@ -58,8 +66,14 @@ async def lifespan(app: FastAPI):
         repo.close()
 
 
-def create_app() -> FastAPI:
-    settings = get_settings()
+def create_app(settings_override: Settings | None = None) -> FastAPI:
+    settings = settings_override or get_settings()
+    if settings_override is not None:
+        settings.validate_security_config()
+    login_limiter = OfficerLoginRateLimiter(
+        max_attempts=settings.officer_login_max_attempts,
+        window_seconds=settings.officer_login_window_seconds,
+    )
     app = FastAPI(
         title="Nivaran — Agentic AI Grievance Redressal API",
         version="0.1.0",
@@ -109,21 +123,63 @@ def create_app() -> FastAPI:
         body: DemoTokenRequest,
         cfg: Settings = Depends(get_settings),
     ) -> DemoTokenResponse:
-        uid = body.user_id or (
-            "officer-demo-01" if body.role == "officer" else f"citizen-{uuid.uuid4().hex[:8]}"
-        )
-        name = body.name or (
-            "District Duty Officer" if body.role == "officer" else "Nanded Citizen"
-        )
+        if body.role != "citizen":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Officer authentication requires POST /api/auth/officer-login with valid credentials.",
+            )
+        # shortcut: WP-01B will replace deterministic citizen demo identity with verified ownership
+        uid = body.user_id or f"citizen-{uuid.uuid4().hex[:8]}"
+        name = body.name or "Nanded Citizen"
         token = create_access_token(
             user_id=uid,
-            role=body.role,
+            role="citizen",
             display_name=name,
             phone=body.phone,
-            department_id=body.department_id,
             settings=cfg,
+            expires_hours=cfg.citizen_token_expire_hours,
         )
-        return DemoTokenResponse(access_token=token, role=body.role, display_name=name)
+        return DemoTokenResponse(access_token=token, role="citizen", display_name=name)
+
+    @app.post("/api/auth/officer-login", response_model=DemoTokenResponse, tags=["auth"])
+    def login_officer(
+        body: OfficerLoginRequest,
+        request: Request,
+        cfg: Settings = Depends(get_settings),
+    ) -> DemoTokenResponse:
+        """Issue a server-controlled officer JWT only after verifying DEMO_OFFICER_PASSCODE."""
+        client_ip = extract_client_ip(request, cfg)
+        allowed, retry_after = login_limiter.check_allowed(client_ip)
+        if not allowed:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many failed officer login attempts. Please wait before retrying.",
+                headers={"Retry-After": str(retry_after)},
+            )
+        if not cfg.demo_officer_passcode.strip():
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Officer demo authentication is not configured on the server.",
+            )
+        if not verify_officer_passcode(body.passcode, cfg):
+            login_limiter.record_failure(client_ip)
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid officer passcode.",
+            )
+        login_limiter.reset(client_ip)
+        token = create_access_token(
+            user_id="officer-demo-01",
+            role="officer",
+            display_name="District Duty Officer",
+            settings=cfg,
+            expires_hours=cfg.officer_token_expire_hours,
+        )
+        return DemoTokenResponse(
+            access_token=token,
+            role="officer",
+            display_name="District Duty Officer",
+        )
 
     return app
 

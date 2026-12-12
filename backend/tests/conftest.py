@@ -13,6 +13,9 @@ from app.main import create_app
 @pytest.fixture()
 def settings() -> Settings:
     return Settings(
+        app_env="development",
+        jwt_secret="test-jwt-secret-key-at-least-32-chars-wp01a",
+        demo_officer_passcode="test-officer-passcode-wp01a",
         database_url="",
         gemini_api_key="",
         elevenlabs_api_key="",
@@ -49,9 +52,9 @@ def citizen_headers(client: TestClient) -> dict[str, str]:
 
 
 @pytest.fixture()
-def officer_headers(client: TestClient) -> dict[str, str]:
+def officer_headers(client: TestClient, settings: Settings) -> dict[str, str]:
     tok = client.post(
-        "/api/auth/demo-token",
-        json={"role": "officer", "user_id": "officer-test-01", "name": "Duty Officer"},
+        "/api/auth/officer-login",
+        json={"passcode": settings.demo_officer_passcode},
     ).json()["access_token"]
     return {"Authorization": f"Bearer {tok}"}

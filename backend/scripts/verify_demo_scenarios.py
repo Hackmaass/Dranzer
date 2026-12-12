@@ -38,6 +38,9 @@ def main() -> int:
     if not (s.has_postgres and s.has_gemini and s.has_elevenlabs and s.has_langfuse):
         print("ERROR: All live keys (Supabase, Gemini, ElevenLabs, Langfuse) must be set in .env.")
         return 1
+    if not s.demo_officer_passcode.strip():
+        print("ERROR: DEMO_OFFICER_PASSCODE must be set in .env to run officer verification.")
+        return 1
 
     app = create_app()
     traces: list[tuple[str, str]] = []
@@ -57,12 +60,8 @@ def main() -> int:
         cit_headers = {"Authorization": f"Bearer {citizen_resp.json()['access_token']}"}
 
         officer_resp = client.post(
-            "/api/auth/demo-token",
-            json={
-                "role": "officer",
-                "user_id": "officer-live-demo",
-                "name": "Nanded Duty Officer",
-            },
+            "/api/auth/officer-login",
+            json={"passcode": s.demo_officer_passcode},
         )
         assert officer_resp.status_code == 200, officer_resp.text
         off_headers = {"Authorization": f"Bearer {officer_resp.json()['access_token']}"}

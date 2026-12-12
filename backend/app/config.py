@@ -6,6 +6,13 @@ from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_DEV_JWT_SECRET = "hackfusion-dev-change-this-secret-before-demo"
+DEMO_PASSCODE_MIN_LENGTH = 16
+
+
+def is_placeholder_secret(value: str) -> bool:
+    lowered = (value or "").strip().lower()
+    return any(tok in lowered for tok in ("replace-with", "change-this", "your-", "placeholder"))
 
 
 class Settings(BaseSettings):
@@ -18,9 +25,15 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "Nivaran"
-    app_env: str = "development"
+    app_env: str = ""
     backend_port: int = 8000
-    jwt_secret: str = "hackfusion-dev-change-this-secret-before-demo"
+    jwt_secret: str = DEFAULT_DEV_JWT_SECRET
+    demo_officer_passcode: str = ""
+    officer_token_expire_hours: int = 8
+    citizen_token_expire_hours: int = 24
+    officer_login_max_attempts: int = 5
+    officer_login_window_seconds: int = 300
+    trusted_proxy_ips: str = ""
     allowed_origins: str = "http://localhost:5173,http://localhost:8081,http://localhost:19006"
 
     # Supabase / PostgreSQL
@@ -70,6 +83,10 @@ class Settings(BaseSettings):
         return [o.strip() for o in self.allowed_origins.split(",") if o.strip()]
 
     @property
+    def trusted_proxy_ip_set(self) -> set[str]:
+        return {ip.strip() for ip in self.trusted_proxy_ips.split(",") if ip.strip()}
+
+    @property
     def has_postgres(self) -> bool:
         return bool(self.database_url.strip())
 
@@ -84,6 +101,34 @@ class Settings(BaseSettings):
     @property
     def has_langfuse(self) -> bool:
         return bool(self.langfuse_public_key.strip() and self.langfuse_secret_key.strip())
+
+    def is_development_env(self) -> bool:
+        return self.app_env.strip().lower() in {"development", "dev", "local"}
+
+    def validate_security_config(self) -> None:
+        """Fail closed unless explicit development mode (development, dev, or local) has safe deployed secrets."""
+        if self.is_development_env():
+            return
+        env_label = self.app_env.strip() or "<omitted>"
+        secret = (self.jwt_secret or "").strip()
+        if (
+            not secret
+            or secret == DEFAULT_DEV_JWT_SECRET
+            or len(secret) < 32
+            or is_placeholder_secret(secret)
+        ):
+            raise RuntimeError(
+                f"Unsafe or missing JWT_SECRET for APP_ENV={env_label}. "
+                "Set APP_ENV=development for local dev, or configure a random JWT_SECRET (>=32 chars)."
+            )
+        passcode = (self.demo_officer_passcode or "").strip()
+        if passcode and (
+            len(passcode) < DEMO_PASSCODE_MIN_LENGTH or is_placeholder_secret(passcode)
+        ):
+            raise RuntimeError(
+                f"Unsafe DEMO_OFFICER_PASSCODE for APP_ENV={env_label}. "
+                f"Leave empty to disable officer demo login or configure a random secret (>= {DEMO_PASSCODE_MIN_LENGTH} chars)."
+            )
 
 
 @lru_cache(maxsize=1)

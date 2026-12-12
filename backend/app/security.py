@@ -2,17 +2,22 @@
 
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+import hmac
+import math
 import re
+from threading import Lock
+import time
 from typing import Any, Literal
 import uuid
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError, jwt
 
-from app.config import Settings, get_settings
+from app.config import Settings, get_settings, is_placeholder_secret
 
 ALGORITHM = "HS256"
 bearer_scheme = HTTPBearer(auto_error=False)
@@ -67,18 +72,128 @@ def decode_access_token(token: str, settings: Settings | None = None) -> Authent
 
     role = payload.get("role")
     sub = payload.get("sub")
-    if role not in {"citizen", "officer"} or not sub:
+    exp = payload.get("exp")
+    iat = payload.get("iat")
+    if (
+        role not in {"citizen", "officer"}
+        or not isinstance(sub, str)
+        or not sub.strip()
+        or not isinstance(exp, (int, float))
+        or not isinstance(iat, (int, float))
+    ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Malformed authentication claims",
         )
     return AuthenticatedUser(
-        user_id=str(sub),
+        user_id=sub.strip(),
         role=role,
         display_name=str(payload.get("name") or sub),
         phone=payload.get("phone"),
         department_id=payload.get("department_id"),
     )
+
+
+def verify_officer_passcode(submitted: str, settings: Settings) -> bool:
+    """Verify the shared demo officer passcode using constant-time comparison."""
+    expected = settings.demo_officer_passcode.strip()
+    if not expected or not submitted or is_placeholder_secret(expected):
+        return False
+    return hmac.compare_digest(submitted.encode("utf-8"), expected.encode("utf-8"))
+
+
+def extract_client_ip(request: Request, settings: Settings) -> str:
+    """Resolve client IP without blindly trusting spoofable X-Forwarded-For headers."""
+    peer_ip = request.client.host if request.client else "unknown"
+    trusted = settings.trusted_proxy_ip_set
+    if peer_ip in trusted:
+        raw_xff = request.headers.get("x-forwarded-for", "")
+        hops = [h.strip() for h in raw_xff.split(",") if h.strip()]
+        for hop in reversed(hops):
+            if hop not in trusted:
+                return hop
+    return peer_ip
+
+
+class OfficerLoginRateLimiter:
+    """Thread-safe bounded sliding-window failed-attempt limiter per client IP.
+
+    shortcut: In-memory per worker process (`--workers 1`); use shared Redis if horizontally scaled.
+    """
+
+    def __init__(
+        self,
+        *,
+        max_attempts: int = 5,
+        window_seconds: int = 300,
+        max_tracked_keys: int = 2048,
+    ) -> None:
+        self._max_attempts = max(1, int(max_attempts))
+        self._window_seconds = max(1, int(window_seconds))
+        self._max_tracked_keys = max(1, int(max_tracked_keys))
+        self._lock = Lock()
+        self._failures: dict[str, deque[float]] = {}
+
+    def _prune(self, bucket: deque[float], now: float) -> None:
+        cutoff = now - self._window_seconds
+        while bucket and bucket[0] <= cutoff:
+            bucket.popleft()
+
+    def _cleanup_expired_locked(self, now: float) -> None:
+        stale_keys = []
+        for k, bucket in self._failures.items():
+            self._prune(bucket, now)
+            if not bucket:
+                stale_keys.append(k)
+        for k in stale_keys:
+            del self._failures[k]
+        # Evict lowest-attempt non-locked entries first so multi-IP floods cannot flush active lockouts.
+        while len(self._failures) >= self._max_tracked_keys:
+            evictable = [
+                k for k, bucket in self._failures.items() if len(bucket) < self._max_attempts
+            ]
+            if not evictable:
+                break
+            victim_key = min(evictable, key=lambda k: (len(self._failures[k]), self._failures[k][-1]))
+            del self._failures[victim_key]
+
+    def check_allowed(self, key: str) -> tuple[bool, int]:
+        now = time.monotonic()
+        with self._lock:
+            bucket = self._failures.get(key)
+            if not bucket:
+                if len(self._failures) >= self._max_tracked_keys:
+                    self._cleanup_expired_locked(now)
+                    if len(self._failures) >= self._max_tracked_keys:
+                        # Table saturated exclusively with active lockouts; fail safe briefly.
+                        earliest_unlock = min((b[0] for b in self._failures.values() if b), default=now)
+                        retry_after = max(1, math.ceil(self._window_seconds - (now - earliest_unlock)))
+                        return False, retry_after
+                return True, 0
+            self._prune(bucket, now)
+            if not bucket:
+                del self._failures[key]
+                return True, 0
+            if len(bucket) < self._max_attempts:
+                return True, 0
+            retry_after = max(1, math.ceil(self._window_seconds - (now - bucket[0])))
+            return False, retry_after
+
+    def record_failure(self, key: str) -> None:
+        now = time.monotonic()
+        with self._lock:
+            if key not in self._failures and len(self._failures) >= self._max_tracked_keys:
+                self._cleanup_expired_locked(now)
+                if len(self._failures) >= self._max_tracked_keys:
+                    # Preserve active lockouts rather than letting flood traffic push them out.
+                    return
+            bucket = self._failures.setdefault(key, deque())
+            self._prune(bucket, now)
+            bucket.append(now)
+
+    def reset(self, key: str) -> None:
+        with self._lock:
+            self._failures.pop(key, None)
 
 
 def get_current_user(
