@@ -63,6 +63,7 @@ Orchestrated cleanly in `backend/app/agents/graph.py` via `StateGraph(GrievanceP
 | `departments` | 20 Nanded administrative offices | Mock webhook IDs (`MOCK-WEBHOOK-Dxxx`), service scopes & jurisdiction mapping |
 | `categories` | 30 statutory grievance categories | Dynamic policy flags: `sensitive`, `identity_hiding`, `auto_resolution_allowed`, `sla_days` |
 | `historical_grievances` | 800 historical Nanded grievances | `VECTOR(768)` + HNSW index (`idx_hist_embedding_hnsw` using `vector_cosine_ops`) |
+| `citizen_accounts` | Verified citizen identity index (`auth_user_id UUID PK`, HMAC-SHA256 `phone_lookup_hash UNIQUE`) | **Row-Level Security (`ENABLE ROW LEVEL SECURITY`)** isolates direct PostgREST access; binds returning verified citizens to persistent UUIDs without storing plaintext phone numbers in the identity index |
 | `citizen_vault` | Sensitive Citizen PII (`full_name`, `phone`, `email`, exact lat/lng) | **Row-Level Security (`ENABLE ROW LEVEL SECURITY`)** blocks PostgREST reads; exposed only via `ANON-xxxx` alias unless authorized officer triage accesses `/api/admin/grievances/{id}/full` |
 | `duplicate_groups` | Suggested / Confirmed / Dismissed incident clusters | Preserves every individual ticket FK while grouping repeat locality spikes |
 | `grievances` | Live operational grievances | Tracks `location_precision` (`EXACT_CIVIC` vs `TALUKA_CENTROID`), `VECTOR(768)` HNSW index (`idx_grievances_embedding_hnsw`), policy flags, SLA watchdog & dispute counts |

@@ -140,7 +140,10 @@ Hackfusion/
 | Domain | Method & Endpoint | Auth | Purpose |
 | :--- | :--- | :--- | :--- |
 | **System & Auth** | `GET /api/health` | Public | Health check, DB mode & active integration flags |
-| | `POST /api/auth/demo-token` | Public | Issue citizen-scoped demo JWT (rejects elevated roles with `403`) |
+| | `POST /api/auth/citizen/otp/start` | Public | Start SMS OTP verification via Twilio Verify (`E.164`, rate-limited) |
+| | `POST /api/auth/citizen/otp/verify` | OTP | Verify SMS OTP, resolve/create `citizen_accounts` UUID, issue registered citizen JWT |
+| | `POST /api/auth/citizen/anonymous` | Public | Mint ephemeral server `uuid4` anonymous citizen session (`is_anonymous=true`) |
+| | `POST /api/auth/demo-token` | Public | Backward-compatible alias that ignores client IDs/phones and mints anonymous citizen session (`403` on non-citizen roles) |
 | | `POST /api/auth/officer-login` | Passcode | Verify `DEMO_OFFICER_PASSCODE` and issue server-controlled officer JWT |
 | **Reference** | `GET /api/categories` | Public | All 30 statutory categories & policy flags |
 | | `GET /api/departments` | Officer | All 20 Nanded departments & mock webhooks |

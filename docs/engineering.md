@@ -25,7 +25,8 @@ cp .env.example .env
 
 Key configuration blocks (`backend/app/config.py`):
 
-- **Core Runtime & RBAC:** `APP_ENV` (`development` | `staging` | `production`), `BACKEND_PORT` (`8000`), `JWT_SECRET` (`>=32` random chars outside dev), `DEMO_OFFICER_PASSCODE` (`>=16` random chars when officer demo auth is enabled), `OFFICER_TOKEN_EXPIRE_HOURS` (`8`), `TRUSTED_PROXY_IPS`, `ALLOWED_ORIGINS`
+- **Core Runtime & RBAC:** `APP_ENV` (`development` | `staging` | `production`), `BACKEND_PORT` (`8000`), `JWT_SECRET` (`>=32` random chars outside dev), `DEMO_OFFICER_PASSCODE` (`>=16` random chars when officer demo auth is enabled), `OFFICER_TOKEN_EXPIRE_HOURS` (`8`), `ANONYMOUS_TOKEN_EXPIRE_HOURS` (`8`), `CITIZEN_IDENTITY_PEPPER` (`>=32` random chars distinct from `JWT_SECRET` for HMAC-SHA256 `phone_lookup_hash`), `TRUSTED_PROXY_IPS`, `ALLOWED_ORIGINS`
+- **Citizen Phone OTP (`Twilio Verify`):** `CITIZEN_OTP_PROVIDER` (`twilio` required in deployed envs; `mock` + `DEV_CITIZEN_MOCK_OTP` dev-only), `CITIZEN_OTP_MAX_ATTEMPTS` (`5`), `CITIZEN_OTP_WINDOW_SECONDS` (`300`), `TWILIO_API_KEY_SID`, `TWILIO_API_KEY_SECRET`, `TWILIO_VERIFY_SERVICE_SID`. *(IP and phone-hash OTP rate limiters run in-process via `OfficerLoginRateLimiter` — keep single uvicorn worker `--workers 1` for single-node accuracy.)*
 - **Database (`Supabase PostgreSQL + pgvector`):** `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_STORAGE_BUCKET`
   *(Leave `DATABASE_URL` blank for instant local/test execution against the CSV-seeded in-memory `RLock` repository.)*
 - **AI & Multimodal Speech:** `GEMINI_API_KEY` (`gemini-2.5-flash` + `gemini-embedding-2` at `768` dimensions), `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID`, `ELEVENLABS_MODEL_ID`
@@ -42,7 +43,17 @@ git check-ignore -v .env
 
 ## 3. Supabase Schema & Historical Dataset Seeding
 
-1. Apply [`database/schema.sql`](../database/schema.sql) in the **Supabase SQL Editor** (enables `vector` and `pgcrypto`, creates tables, HNSW vector indexes, RLS on `citizen_vault`, and `match_*` similarity RPCs).
+1. Apply [`database/schema.sql`](../database/schema.sql) in the **Supabase SQL Editor** (enables `vector` and `pgcrypto`, creates tables including RLS-enabled `citizen_accounts` and `citizen_vault`, HNSW vector indexes, and `match_*` similarity RPCs).
+   For existing deployed databases upgrading to WP-01B, apply the additive migration:
+   ```sql
+   CREATE TABLE IF NOT EXISTS citizen_accounts (
+       auth_user_id UUID PRIMARY KEY,
+       phone_lookup_hash TEXT NOT NULL UNIQUE,
+       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+   );
+   ALTER TABLE citizen_accounts ENABLE ROW LEVEL SECURITY;
+   ```
 2. Seed the 20 departments, 30 statutory categories, and 800 baseline Nanded grievances with `gemini-embedding-2` 768-dim vectors:
 
 ```bash
@@ -66,6 +77,8 @@ uv run pytest -v
 | `tests/test_policy_gate.py` | Verifies deterministic override across all sensitive categories (`C010`, `C017`, `C018`, `C026`, `C030`), confidence `< 0.85` holds, routine auto-workflow gating, and live DB policy updates |
 | `tests/test_privacy.py` | Verifies regex PII scrubbing, Langfuse payload redaction, Pillow EXIF GPS stripping, taluka centroid GPS clamping, and `WITHHELD_SAFETY_LOCK` on sensitive alerts |
 | `tests/test_duplicates.py` | Verifies vector similarity grouping (`duplicate_groups`) while preserving separate individual `grievance_id` records |
+| `tests/test_auth.py` | Verifies officer passcode login, rate limiting, fail-closed `APP_ENV` / `JWT_SECRET` / `CITIZEN_IDENTITY_PEPPER` config checks, and JWT validation |
+| `tests/test_citizen_auth.py` | Verifies citizen E.164 normalization, Twilio Verify REST contract, OTP rate limiting, persistent `citizen_accounts` UUIDs, legacy continuity after OTP, anonymous isolation, and cross-citizen/officer ownership boundaries |
 | `tests/test_lifecycle.py` | Verifies mandatory confirmation gate, citizen dispute/reopen flow (`auto_resolution_allowed = False`), RBAC role boundaries, ElevenLabs/fallback TTS audio, full dossier, custom outreach, and Command Assistant |
 
 ### Live Integration Verification Scripts
