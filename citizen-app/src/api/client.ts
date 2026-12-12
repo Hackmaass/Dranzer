@@ -55,12 +55,47 @@ export interface CitizenGrievance {
   created_at: string;
 }
 
-async function apiRequest<T>(
+export interface CitizenAuthTokenResponse {
+  access_token: string;
+  token_type: string;
+  role: "citizen" | "officer";
+  display_name: string;
+  auth_type: "registered" | "anonymous" | "officer";
+  is_anonymous: boolean;
+}
+
+export interface CitizenAuthBridge {
+  onUnauthorized: (originSessionId: number) => void;
+  resolveSessionId: (requestToken: string | null) => number;
+}
+
+let citizenAuthBridge: CitizenAuthBridge | null = null;
+
+export function registerCitizenAuthBridge(bridge: CitizenAuthBridge | null): () => void {
+  citizenAuthBridge = bridge;
+  return () => {
+    if (citizenAuthBridge === bridge) {
+      citizenAuthBridge = null;
+    }
+  };
+}
+
+async function fetchWithCitizenSession(
   baseUrl: string,
   path: string,
   token: string | null,
   init: RequestInit = {}
-): Promise<T> {
+): Promise<Response> {
+  const requiresSessionTracking = Boolean(token) && !path.startsWith("/api/auth/");
+  let originBridge: CitizenAuthBridge | null = null;
+  let originSessionId = -1;
+  if (requiresSessionTracking) {
+    originBridge = citizenAuthBridge;
+    if (!originBridge) {
+      throw new Error("Citizen session handler is not initialized yet.");
+    }
+    originSessionId = originBridge.resolveSessionId(token);
+  }
   const isFormData = typeof FormData !== "undefined" && init.body instanceof FormData;
   const headers: Record<string, string> = {
     ...(isFormData ? {} : { "Content-Type": "application/json" }),
@@ -70,9 +105,39 @@ async function apiRequest<T>(
     headers.Authorization = `Bearer ${token}`;
   }
   const res = await fetch(`${baseUrl.replace(/\/$/, "")}${path}`, { ...init, headers });
+  if (
+    res.status === 401 &&
+    requiresSessionTracking &&
+    originBridge &&
+    citizenAuthBridge === originBridge
+  ) {
+    originBridge.onUnauthorized(originSessionId);
+  }
+  return res;
+}
+
+async function parseErrorMessage(res: Response): Promise<string> {
+  const errText = await res.text();
+  try {
+    const parsed = JSON.parse(errText) as { detail?: unknown };
+    if (typeof parsed.detail === "string" && parsed.detail.trim()) {
+      return parsed.detail;
+    }
+  } catch {
+    // Fallback to raw text for non-JSON error responses.
+  }
+  return errText || `HTTP ${res.status}`;
+}
+
+async function apiRequest<T>(
+  baseUrl: string,
+  path: string,
+  token: string | null,
+  init: RequestInit = {}
+): Promise<T> {
+  const res = await fetchWithCitizenSession(baseUrl, path, token, init);
   if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(errText || `HTTP ${res.status}`);
+    throw new Error(await parseErrorMessage(res));
   }
   return (await res.json()) as T;
 }
@@ -81,19 +146,30 @@ export const citizenApi = {
   checkHealth: (baseUrl: string) =>
     apiRequest<{ status: string; mode?: string }>(baseUrl, "/api/health", null),
 
-  getCitizenToken: (
-    baseUrl: string,
-    payload: { user_id?: string; name: string; phone?: string }
-  ) =>
-    apiRequest<{ access_token: string; display_name: string }>(
+  startCitizenOtp: (baseUrl: string, payload: { phone: string }) =>
+    apiRequest<{ status: "pending"; message: string }>(
       baseUrl,
-      "/api/auth/demo-token",
+      "/api/auth/citizen/otp/start",
       null,
       {
         method: "POST",
-        body: JSON.stringify({ role: "citizen", ...payload }),
+        body: JSON.stringify(payload),
       }
     ),
+
+  verifyCitizenOtp: (
+    baseUrl: string,
+    payload: { phone: string; code: string; name?: string }
+  ) =>
+    apiRequest<CitizenAuthTokenResponse>(baseUrl, "/api/auth/citizen/otp/verify", null, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  signInAnonymous: (baseUrl: string) =>
+    apiRequest<CitizenAuthTokenResponse>(baseUrl, "/api/auth/citizen/anonymous", null, {
+      method: "POST",
+    }),
 
   uploadImage: async (
     baseUrl: string,
@@ -190,16 +266,12 @@ export const citizenApi = {
     token: string,
     payload: { text: string; language: "en" | "mr" | "hi" }
   ): Promise<{ bytes: ArrayBuffer; contentType: string }> => {
-    const res = await fetch(`${baseUrl.replace(/\/$/, "")}/api/tts`, {
+    const res = await fetchWithCitizenSession(baseUrl, "/api/tts", token, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
       body: JSON.stringify(payload),
     });
     if (!res.ok) {
-      throw new Error(`TTS failed: HTTP ${res.status}`);
+      throw new Error(await parseErrorMessage(res));
     }
     const bytes = await res.arrayBuffer();
     const contentType = res.headers.get("content-type") || "audio/mpeg";

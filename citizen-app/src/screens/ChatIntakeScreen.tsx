@@ -30,8 +30,18 @@ export function ChatIntakeScreen({
   onSubmitted,
   renderTtsButton,
 }: ChatIntakeScreenProps) {
-  const { baseUrl, token, citizenName, citizenPhone } = useCitizenAuth();
+  const {
+    baseUrl,
+    token,
+    authMode,
+    citizenName,
+    citizenPhone,
+    getSessionId,
+    isSessionCurrent,
+    getActiveToken,
+  } = useCitizenAuth();
   const t = TRANSLATIONS[language];
+  const isAnonymousSession = authMode === "anonymous";
 
   const [text, setText] = useState("");
   const [taluka, setTaluka] = useState("Nanded");
@@ -42,7 +52,8 @@ export function ChatIntakeScreen({
   const [photoMime, setPhotoMime] = useState<string | null>(null);
   const [audioBase64, setAudioBase64] = useState<string | null>(null);
   const [audioMime, setAudioMime] = useState<string | null>(null);
-  const [anonymous, setAnonymous] = useState(false);
+  const [anonymous, setAnonymous] = useState(isAnonymousSession);
+  const effectiveAnonymous = isAnonymousSession || anonymous;
 
   const [draft, setDraft] = useState<IntakeDraftResponse | null>(null);
   const [uploadedImageUrl, setUploadedImageUrl] = useState<string | null>(null);
@@ -51,7 +62,9 @@ export function ChatIntakeScreen({
   const [lastCreated, setLastCreated] = useState<CitizenGrievance | null>(null);
 
   const handlePrepareDraft = async () => {
-    if (!token) return;
+    const reqSession = getSessionId();
+    const activeToken = getActiveToken();
+    if (!activeToken || !token) return;
     setBusy(true);
     setError(null);
     setLastCreated(null);
@@ -63,20 +76,21 @@ export function ChatIntakeScreen({
       if (photoUri) {
         const uploaded = await citizenApi.uploadImage(
           baseUrl,
-          token,
+          activeToken,
           photoUri,
           photoMime || "image/jpeg",
-          anonymous
+          effectiveAnonymous
         );
+        if (!isSessionCurrent(reqSession)) return;
         imgUrl = uploaded.image_url;
-        if (!anonymous && effLat === null && uploaded.exif_lat !== null) {
+        if (!effectiveAnonymous && effLat === null && uploaded.exif_lat !== null) {
           effLat = uploaded.exif_lat;
           effLng = uploaded.exif_lng;
         }
       }
       setUploadedImageUrl(imgUrl);
 
-      const res = await citizenApi.createIntakeDraft(baseUrl, token, {
+      const res = await citizenApi.createIntakeDraft(baseUrl, activeToken, {
         complaint_text: text,
         language,
         taluka,
@@ -86,22 +100,28 @@ export function ChatIntakeScreen({
         image_url: imgUrl,
         audio_base64: audioBase64,
         audio_mime_type: audioMime,
-        anonymous,
+        anonymous: effectiveAnonymous,
       });
+      if (!isSessionCurrent(reqSession)) return;
       setDraft(res);
     } catch (err) {
+      if (!isSessionCurrent(reqSession)) return;
       setError(err instanceof Error ? err.message : "Failed to prepare draft");
     } finally {
-      setBusy(false);
+      if (isSessionCurrent(reqSession)) {
+        setBusy(false);
+      }
     }
   };
 
   const handleConfirmSubmit = async () => {
-    if (!token || !draft) return;
+    const reqSession = getSessionId();
+    const activeToken = getActiveToken();
+    if (!activeToken || !token || !draft) return;
     setBusy(true);
     setError(null);
     try {
-      const created = await citizenApi.submitConfirmedGrievance(baseUrl, token, {
+      const created = await citizenApi.submitConfirmedGrievance(baseUrl, activeToken, {
         raw_complaint_text: draft.transcript_text || text,
         english_complaint_text: draft.english_complaint_text,
         original_language: draft.detected_language || language,
@@ -116,11 +136,12 @@ export function ChatIntakeScreen({
         audio_mime_type: audioMime,
         sentiment: draft.sentiment,
         confidence_score: draft.confidence_score,
-        anonymous: anonymous || draft.identity_hiding_preview,
-        citizen_name: anonymous ? undefined : citizenName,
-        citizen_phone: anonymous ? undefined : citizenPhone,
+        anonymous: effectiveAnonymous || draft.identity_hiding_preview,
+        citizen_name: effectiveAnonymous ? undefined : citizenName || undefined,
+        citizen_phone: effectiveAnonymous ? undefined : citizenPhone || undefined,
         confirmed_by_citizen: true,
       });
+      if (!isSessionCurrent(reqSession)) return;
       setLastCreated(created);
       setDraft(null);
       setText("");
@@ -129,9 +150,12 @@ export function ChatIntakeScreen({
       setUploadedImageUrl(null);
       onSubmitted(created);
     } catch (err) {
+      if (!isSessionCurrent(reqSession)) return;
       setError(err instanceof Error ? err.message : "Submission failed");
     } finally {
-      setBusy(false);
+      if (isSessionCurrent(reqSession)) {
+        setBusy(false);
+      }
     }
   };
 
@@ -202,16 +226,19 @@ export function ChatIntakeScreen({
               setPhotoUri(uri);
               setPhotoMime(mime);
             }}
-            hideIdentity={anonymous}
+            hideIdentity={effectiveAnonymous}
           />
 
           <View style={styles.switchRow}>
             <Text style={styles.switchLabel}>{t.anonymousToggle}</Text>
             <Switch
-              value={anonymous}
-              onValueChange={setAnonymous}
+              value={effectiveAnonymous}
+              disabled={isAnonymousSession}
+              onValueChange={(val) => {
+                if (!isAnonymousSession) setAnonymous(val);
+              }}
               trackColor={{ false: "#cbd5e1", true: "#93c5fd" }}
-              thumbColor={anonymous ? "#2563eb" : "#f8fafc"}
+              thumbColor={effectiveAnonymous ? "#2563eb" : "#f8fafc"}
             />
           </View>
 

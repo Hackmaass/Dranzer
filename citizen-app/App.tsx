@@ -31,11 +31,17 @@ function CitizenShell() {
     baseUrl,
     setBaseUrl,
     token,
+    sessionId,
+    authMode,
     citizenName,
-    citizenPhone,
+    otpPendingPhone,
+    statusMessage,
     loading,
     error,
-    signInDemo,
+    requestOtp,
+    verifyOtp,
+    signInAnonymous,
+    resetOtpFlow,
     signOut,
   } = useCitizenAuth();
 
@@ -44,11 +50,21 @@ function CitizenShell() {
   const [tab, setTab] = useState<Tab>("submit");
   const [language, setLanguage] = useState<AppLanguage>("en");
   const [recentTicket, setRecentTicket] = useState<CitizenGrievance | null>(null);
-  const [nameInput, setNameInput] = useState(citizenName);
-  const [phoneInput, setPhoneInput] = useState(citizenPhone);
+  const [nameInput, setNameInput] = useState("");
+  const [phoneInput, setPhoneInput] = useState("");
+  const [otpInput, setOtpInput] = useState("");
   const [showServerUrl, setShowServerUrl] = useState(false);
   const [serverLive, setServerLive] = useState<"checking" | "online" | "offline">("checking");
   const t = TRANSLATIONS[language];
+
+  useEffect(() => {
+    if (!token) {
+      setEntered(false);
+      setTab("submit");
+      setRecentTicket(null);
+      setOtpInput("");
+    }
+  }, [token]);
 
   useEffect(() => {
     let active = true;
@@ -127,26 +143,64 @@ function CitizenShell() {
                 </Text>
               </View>
 
-              <Text style={styles.label}>Your name</Text>
-              <TextInput
-                accessibilityLabel="Your name"
-                value={nameInput}
-                onChangeText={setNameInput}
-                style={styles.input}
-                placeholder="Asha Patil"
-                placeholderTextColor={COMMAND_THEME.inkSubtle}
-              />
+              {otpPendingPhone ? (
+                <>
+                  <Text style={styles.label}>
+                    Verification code sent to {otpPendingPhone}
+                  </Text>
+                  <TextInput
+                    accessibilityLabel="Verification code"
+                    value={otpInput}
+                    onChangeText={setOtpInput}
+                    keyboardType="number-pad"
+                    style={styles.input}
+                    placeholder="Enter SMS OTP code"
+                    placeholderTextColor={COMMAND_THEME.inkSubtle}
+                  />
+                  <View style={styles.otpLinkRow}>
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      disabled={loading}
+                      onPress={() => {
+                        setOtpInput("");
+                        resetOtpFlow();
+                      }}
+                    >
+                      <Text style={styles.serverToggleText}>Change number</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      disabled={loading}
+                      onPress={() => void requestOtp(otpPendingPhone)}
+                    >
+                      <Text style={styles.serverToggleText}>Resend OTP</Text>
+                    </TouchableOpacity>
+                  </View>
+                </>
+              ) : (
+                <>
+                  <Text style={styles.label}>Mobile number (SMS verification)</Text>
+                  <TextInput
+                    accessibilityLabel="Mobile number"
+                    value={phoneInput}
+                    onChangeText={setPhoneInput}
+                    keyboardType="phone-pad"
+                    style={styles.input}
+                    placeholder="+919876543210"
+                    placeholderTextColor={COMMAND_THEME.inkSubtle}
+                  />
 
-              <Text style={styles.label}>Mobile number</Text>
-              <TextInput
-                accessibilityLabel="Mobile number"
-                value={phoneInput}
-                onChangeText={setPhoneInput}
-                keyboardType="phone-pad"
-                style={styles.input}
-                placeholder="+919876543210"
-                placeholderTextColor={COMMAND_THEME.inkSubtle}
-              />
+                  <Text style={styles.label}>Your name (optional)</Text>
+                  <TextInput
+                    accessibilityLabel="Your name"
+                    value={nameInput}
+                    onChangeText={setNameInput}
+                    style={styles.input}
+                    placeholder="Full name for grievance updates"
+                    placeholderTextColor={COMMAND_THEME.inkSubtle}
+                  />
+                </>
+              )}
 
               <TouchableOpacity
                 onPress={() => setShowServerUrl((v) => !v)}
@@ -172,24 +226,50 @@ function CitizenShell() {
                 </View>
               ) : null}
 
+              {statusMessage ? <Text style={styles.statusText}>{statusMessage}</Text> : null}
               {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
               <TouchableOpacity
                 style={styles.primaryBtn}
                 accessibilityRole="button"
                 disabled={loading}
-                onPress={() => void signInDemo(nameInput, phoneInput)}
+                onPress={() => {
+                  if (otpPendingPhone) {
+                    void verifyOtp(otpPendingPhone, otpInput, nameInput);
+                  } else {
+                    void requestOtp(phoneInput);
+                  }
+                }}
               >
                 <Text style={styles.primaryBtnText}>
-                  {loading ? "Signing in…" : "Sign in to portal →"}
+                  {loading
+                    ? "Please wait…"
+                    : otpPendingPhone
+                      ? "Verify & sign in →"
+                      : "Send verification code →"}
                 </Text>
               </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.secondaryBtn}
+                accessibilityRole="button"
+                disabled={loading}
+                onPress={() => void signInAnonymous()}
+              >
+                <Text style={styles.secondaryBtnText}>Continue Anonymously</Text>
+              </TouchableOpacity>
+              <Text style={styles.anonNote}>
+                No mobile number required. Anonymous grievances are limited to this session.
+              </Text>
             </View>
           </View>
         </ScrollView>
       </SafeAreaView>
     );
   }
+
+  const displayIdentity =
+    citizenName || (authMode === "anonymous" ? "Anonymous Citizen" : "Verified Citizen");
 
   if (!entered) {
     return (
@@ -201,9 +281,11 @@ function CitizenShell() {
               <View style={styles.welcomeMark}>
                 <Image source={require("./assets/icon.png")} style={[styles.welcomeLogo, wide && styles.welcomeLogoWide]} />
               </View>
-              <Text style={styles.welcomeStatus}>SIGNED IN</Text>
+              <Text style={styles.welcomeStatus}>
+                {authMode === "anonymous" ? "ANONYMOUS SESSION" : "VERIFIED CITIZEN"}
+              </Text>
               <Text accessibilityRole="header" style={[styles.welcomeTitle, wide && styles.welcomeHeadingWide]}>Welcome,</Text>
-              <Text style={[styles.welcomeName, wide && styles.welcomeHeadingWide]}>{citizenName}</Text>
+              <Text style={[styles.welcomeName, wide && styles.welcomeHeadingWide]}>{displayIdentity}</Text>
               <Text style={[styles.subtitle, styles.centered, wide && styles.welcomeSubtitleWide]}>Nanded District Grievance Portal</Text>
               <TouchableOpacity accessibilityRole="button" style={styles.welcomeButton} onPress={() => setEntered(true)}>
                 <Text style={[styles.primaryBtnText, styles.welcomeButtonText]}>Enter Portal →</Text>
@@ -233,6 +315,7 @@ function CitizenShell() {
           setEntered(false);
           setTab("submit");
           setRecentTicket(null);
+          setOtpInput("");
           signOut();
         }} style={styles.logoutBtn}>
           <Text style={styles.logoutText}>Log out</Text>
@@ -243,10 +326,16 @@ function CitizenShell() {
         <View style={styles.dashboardStrip}>
           <Entrance style={styles.bannerEntrance}>
             <View style={styles.citizenBanner}>
-              <View style={styles.citizenAvatar}><Text style={styles.citizenAvatarText}>{Array.from(citizenName)[0]?.toUpperCase()}</Text></View>
+              <View style={styles.citizenAvatar}>
+                <Text style={styles.citizenAvatarText}>
+                  {Array.from(displayIdentity)[0]?.toUpperCase() || "C"}
+                </Text>
+              </View>
               <View style={styles.citizenBannerIdentity}>
-                <Text style={styles.bannerCaption}>CITIZEN PORTAL</Text>
-                <Text style={styles.bannerName}>{citizenName}</Text>
+                <Text style={styles.bannerCaption}>
+                  {authMode === "anonymous" ? "ANONYMOUS SESSION" : "VERIFIED CITIZEN"}
+                </Text>
+                <Text style={styles.bannerName}>{displayIdentity}</Text>
               </View>
               {wide && <View style={styles.bannerActions}>
                 <TouchableOpacity accessibilityRole="button" style={styles.bannerTickets} accessibilityState={{ selected: tab === "tickets" }} onPress={() => setTab("tickets")}>
@@ -261,6 +350,7 @@ function CitizenShell() {
         </View>
         {tab === "submit" ? (
           <ChatIntakeScreen
+            key={`intake-${sessionId}`}
             language={language}
             onChangeLanguage={setLanguage}
             onSubmitted={(ticket) => {
@@ -270,6 +360,7 @@ function CitizenShell() {
           />
         ) : (
           <MyTicketsScreen
+            key={`tickets-${sessionId}`}
             language={language}
             initialSelectedTicket={recentTicket}
             onClearInitialSelected={() => setRecentTicket(null)}
@@ -487,7 +578,13 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COMMAND_THEME.skyBorder,
   },
+  statusText: { color: COMMAND_THEME.primaryDeep, fontSize: 12, marginTop: 10 },
   errorText: { color: COMMAND_THEME.dangerText, fontSize: 12, marginTop: 10 },
+  otpLinkRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginTop: 8,
+  },
   primaryBtn: {
     marginTop: 18,
     backgroundColor: COMMAND_THEME.primary,
@@ -496,6 +593,23 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   primaryBtnText: { fontFamily: bodyFont, color: "#ffffff", fontWeight: "800", fontSize: 15 },
+  secondaryBtn: {
+    marginTop: 10,
+    backgroundColor: COMMAND_THEME.surfaceMuted,
+    borderWidth: 1,
+    borderColor: COMMAND_THEME.borderStrong,
+    paddingVertical: 12,
+    borderRadius: 10,
+    alignItems: "center",
+  },
+  secondaryBtnText: { fontFamily: bodyFont, color: COMMAND_THEME.ink, fontWeight: "700", fontSize: 14 },
+  anonNote: {
+    fontFamily: bodyFont,
+    fontSize: 11,
+    color: COMMAND_THEME.inkMuted,
+    textAlign: "center",
+    marginTop: 8,
+  },
   header: {
     paddingHorizontal: 16,
     paddingVertical: 12,
