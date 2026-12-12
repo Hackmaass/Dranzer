@@ -387,18 +387,37 @@ export interface SlaSweepResponse {
   swept_at: string;
 }
 
-let refreshTokenFn: (() => Promise<string | null>) | null = null;
+export interface AuthSessionBridge {
+  onUnauthorized: (originSessionId: number) => void;
+  resolveSessionId: (requestToken: string | null) => number;
+}
 
-export function registerTokenRefresher(fn: (() => Promise<string | null>) | null) {
-  refreshTokenFn = fn;
+let authBridge: AuthSessionBridge | null = null;
+
+export function registerUnauthorizedHandler(bridge: AuthSessionBridge | null): () => void {
+  authBridge = bridge;
+  return () => {
+    if (authBridge === bridge) {
+      authBridge = null;
+    }
+  };
 }
 
 async function fetchWithAuthRetry(
   path: string,
   token: string | null,
-  init: RequestInit = {},
-  allowRefresh = true
+  init: RequestInit = {}
 ): Promise<Response> {
+  const requiresSessionTracking = Boolean(token) && !path.startsWith("/api/auth/");
+  let originBridge: AuthSessionBridge | null = null;
+  let originSessionId = -1;
+  if (requiresSessionTracking) {
+    originBridge = authBridge;
+    if (!originBridge) {
+      throw new Error("Officer session handler is not initialized yet.");
+    }
+    originSessionId = originBridge.resolveSessionId(token);
+  }
   const headers: Record<string, string> = {
     ...(init.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
     ...(init.headers as Record<string, string> | undefined),
@@ -407,19 +426,23 @@ async function fetchWithAuthRetry(
     headers.Authorization = `Bearer ${token}`;
   }
   const res = await fetch(`${API_BASE_URL}${path}`, { ...init, headers });
-  if (
-    res.status === 401 &&
-    allowRefresh &&
-    token &&
-    refreshTokenFn &&
-    !path.startsWith("/api/auth/")
-  ) {
-    const freshToken = await refreshTokenFn();
-    if (freshToken) {
-      return fetchWithAuthRetry(path, freshToken, init, false);
-    }
+  if (res.status === 401 && requiresSessionTracking && originBridge && authBridge === originBridge) {
+    originBridge.onUnauthorized(originSessionId);
   }
   return res;
+}
+
+async function parseErrorMessage(res: Response): Promise<string> {
+  const text = await res.text();
+  try {
+    const parsed = JSON.parse(text) as { detail?: unknown };
+    if (typeof parsed.detail === "string" && parsed.detail.trim()) {
+      return parsed.detail;
+    }
+  } catch {
+    // Fallback to plain response text when error body is non-JSON
+  }
+  return text || `HTTP ${res.status}`;
 }
 
 async function request<T>(
@@ -429,18 +452,17 @@ async function request<T>(
 ): Promise<T> {
   const res = await fetchWithAuthRetry(path, token, init);
   if (!res.ok) {
-    const msg = await res.text();
-    throw new Error(msg || `HTTP ${res.status}`);
+    throw new Error(await parseErrorMessage(res));
   }
   return (await res.json()) as T;
 }
 
 export const api = {
-  getOfficerToken: (name = "District Duty Officer") =>
+  loginOfficer: (passcode: string) =>
     request<{ access_token: string; display_name: string }>(
-      "/api/auth/demo-token",
+      "/api/auth/officer-login",
       null,
-      { method: "POST", body: JSON.stringify({ role: "officer", name }) }
+      { method: "POST", body: JSON.stringify({ passcode }) }
     ),
 
   getCategories: (token: string) => request<Category[]>("/api/categories", token),

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Landmark } from "lucide-react";
 import { Layout, type AdminTab } from "./components/Layout";
 import {
@@ -24,8 +24,87 @@ import { OutreachHubPage } from "./pages/OutreachHubPage";
 import { QueuePage } from "./pages/QueuePage";
 import { SlaAlertsPage } from "./pages/SlaAlertsPage";
 
+function OfficerLoginCard({
+  loading,
+  error,
+  onLogin,
+}: {
+  loading: boolean;
+  error: string | null;
+  onLogin: (passcode: string) => Promise<boolean>;
+}) {
+  const [passcode, setPasscode] = useState("");
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    const submitted = passcode;
+    setPasscode("");
+    if (!submitted.trim()) return;
+    await onLogin(submitted);
+  };
+
+  return (
+    <main className="command-shell min-h-screen grid place-items-center p-5">
+      <section className="district-panel w-full max-w-sm p-7 space-y-4">
+        <div className="command-mark size-11 grid place-items-center">
+          <Landmark className="size-6" aria-hidden="true" />
+        </div>
+        <div className="space-y-1">
+          <h1 className="district-section-title">Officer Sign In</h1>
+          <p className="text-sm text-slate-700">
+            Enter the server-configured Nivaran Duty Officer passcode to access the Command Centre.
+          </p>
+        </div>
+
+        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3">
+          <div>
+            <label htmlFor="officer-passcode" className="block text-xs font-semibold text-slate-700 mb-1">
+              Officer Passcode
+            </label>
+            <input
+              id="officer-passcode"
+              type="password"
+              autoComplete="current-password"
+              required
+              value={passcode}
+              onChange={(e) => setPasscode(e.target.value)}
+              placeholder="Enter officer demo passcode"
+              className="w-full rounded-xl border border-blue-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+            />
+          </div>
+
+          {error && (
+            <div className="p-2.5 rounded-lg border border-rose-300 bg-rose-50 text-xs font-medium text-rose-900">
+              {error}
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={loading || !passcode.trim()}
+            className="w-full px-4 py-2.5 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-50"
+          >
+            {loading ? "Verifying..." : "Sign in to Command Centre"}
+          </button>
+        </form>
+      </section>
+    </main>
+  );
+}
+
 function DashboardShell() {
-  const { token, officerName, loading: authLoading, error: authError, reauth, signedOut, signOut } = useAuth();
+  const {
+    token,
+    sessionId,
+    officerName,
+    loading: authLoading,
+    error: authError,
+    login,
+    signOut,
+    getSessionId,
+    isSessionCurrent,
+    getActiveToken,
+  } = useAuth();
   const [activeTab, setActiveTab] = useState<AdminTab>("overview");
   const [activeTicketId, setActiveTicketId] = useState<string | null>(null);
   const [queueDeptFilter, setQueueDeptFilter] = useState("");
@@ -48,59 +127,90 @@ function DashboardShell() {
     [departments]
   );
 
+  // Refs prevent reference data hydration from changing loadCore identity and double-fetching queue.
+  const categoriesRef = useRef(categories);
+  categoriesRef.current = categories;
+  const departmentsRef = useRef(departments);
+  departmentsRef.current = departments;
+
   const loadCore = useCallback(async (silent = false) => {
-    if (!token) return;
+    const reqSession = getSessionId();
+    const activeToken = getActiveToken();
+    if (!activeToken || !isSessionCurrent(reqSession)) return;
     if (!silent) setRefreshing(true);
     try {
       const [qData, catData, deptData] = await Promise.all([
-        api.getQueue(token),
-        categories.length ? Promise.resolve(categories) : api.getCategories(token),
-        departments.length ? Promise.resolve(departments) : api.getDepartments(token),
+        api.getQueue(activeToken),
+        categoriesRef.current.length
+          ? Promise.resolve(categoriesRef.current)
+          : api.getCategories(activeToken),
+        departmentsRef.current.length
+          ? Promise.resolve(departmentsRef.current)
+          : api.getDepartments(activeToken),
       ]);
+      if (!isSessionCurrent(reqSession)) return;
       setQueue(qData);
-      if (!categories.length) setCategories(catData);
-      if (!departments.length) setDepartments(deptData);
+      if (!categoriesRef.current.length) setCategories(catData);
+      if (!departmentsRef.current.length) setDepartments(deptData);
     } catch (err) {
+      if (!isSessionCurrent(reqSession)) return;
       setBanner(err instanceof Error ? err.message : "Failed to fetch queue");
     } finally {
-      if (!silent) setRefreshing(false);
+      if (!silent && isSessionCurrent(reqSession)) setRefreshing(false);
     }
-  }, [token, categories, departments]);
+  }, [getActiveToken, getSessionId, isSessionCurrent]);
 
-  const tokenRef = useRef<string | null>(token);
-  tokenRef.current = token;
   const loadCoreRef = useRef(loadCore);
   loadCoreRef.current = loadCore;
 
   useEffect(() => {
     if (token) {
       void loadCore(false);
+    } else {
+      setActiveTab("overview");
+      setQueue([]);
+      setActiveTicketId(null);
+      setQueueDeptFilter("");
+      setQueueSearchFilter("");
+      setBanner(null);
+      setRefreshing(false);
+      setRunningDemo(false);
+      setLiveStatus("connecting");
     }
   }, [token, loadCore]);
 
   useEffect(() => {
-    if (!token) return;
+    if (!token || !isSessionCurrent(sessionId)) return;
+    const streamSessionId = sessionId;
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-    const unsubscribe = subscribeAdminEvents(() => tokenRef.current, {
-      onStatusChange: (status) => setLiveStatus(status),
-      onEvent: (event) => {
-        const msg =
-          typeof event.data?.message === "string" && event.data.message.trim()
-            ? event.data.message
-            : `Live update: ${event.type}`;
-        setBanner(msg);
-        if (debounceTimer) clearTimeout(debounceTimer);
-        debounceTimer = setTimeout(() => {
-          void loadCoreRef.current(true);
-          setLiveVersion((v) => v + 1);
-        }, 350);
-      },
-    });
+    const unsubscribe = subscribeAdminEvents(
+      () => (isSessionCurrent(streamSessionId) ? getActiveToken() : null),
+      {
+        onStatusChange: (status) => {
+          if (!isSessionCurrent(streamSessionId)) return;
+          setLiveStatus(status);
+        },
+        onEvent: (event) => {
+          if (!isSessionCurrent(streamSessionId)) return;
+          const msg =
+            typeof event.data?.message === "string" && event.data.message.trim()
+              ? event.data.message
+              : `Live update: ${event.type}`;
+          setBanner(msg);
+          if (debounceTimer) clearTimeout(debounceTimer);
+          debounceTimer = setTimeout(() => {
+            if (!isSessionCurrent(streamSessionId)) return;
+            void loadCoreRef.current(true);
+            setLiveVersion((v) => (isSessionCurrent(streamSessionId) ? v + 1 : v));
+          }, 350);
+        },
+      }
+    );
     return () => {
       if (debounceTimer) clearTimeout(debounceTimer);
       unsubscribe();
     };
-  }, [Boolean(token)]);
+  }, [token, sessionId, getActiveToken, isSessionCurrent]);
 
   const handleSelectTab = (tab: AdminTab) => {
     setActiveTicketId(null);
@@ -119,14 +229,18 @@ function DashboardShell() {
   };
 
   const handleRunDemo = async () => {
-    if (!token) return;
+    const reqSession = getSessionId();
+    const activeToken = getActiveToken();
+    if (!activeToken || !isSessionCurrent(reqSession)) return;
     setRunningDemo(true);
     setBanner(null);
     try {
-      const res = await api.runDemoScenarios(token);
+      const res = await api.runDemoScenarios(activeToken);
+      if (!isSessionCurrent(reqSession)) return;
       if (res.scenarios && res.scenarios.length > 0) {
         const created = res.scenarios.map((item) => item.grievance).reverse();
         setQueue((prev) => {
+          if (!isSessionCurrent(reqSession)) return prev;
           const seen = new Set(created.map((g) => g.grievance_id));
           return [...created, ...prev.filter((g) => !seen.has(g.grievance_id))];
         });
@@ -134,58 +248,34 @@ function DashboardShell() {
       setBanner(`Created ${res.created_count} live demonstration cases.`);
       void loadCore();
     } catch (err) {
+      if (!isSessionCurrent(reqSession)) return;
       setBanner(err instanceof Error ? err.message : "Demo run failed");
     } finally {
-      setRunningDemo(false);
+      if (isSessionCurrent(reqSession)) setRunningDemo(false);
     }
   };
 
-  const handleTicketUpdated = (updated: Grievance) => {
-    setQueue((prev) =>
-      prev.map((item) => (item.grievance_id === updated.grievance_id ? updated : item))
-    );
-  };
+  const handleTicketUpdated = useCallback(
+    (updated: Grievance) => {
+      if (!isSessionCurrent(sessionId)) return;
+      setQueue((prev) => {
+        if (!isSessionCurrent(sessionId)) return prev;
+        return prev.map((item) => (item.grievance_id === updated.grievance_id ? updated : item));
+      });
+    },
+    [sessionId, isSessionCurrent]
+  );
 
-  if (authLoading) {
-    return (
-      <div className="p-8 text-sm text-slate-600">
-        Connecting to Nivaran Command Centre...
-      </div>
-    );
-  }
+  const handleRefreshFromChild = useCallback(
+    (silent = false) => {
+      if (!isSessionCurrent(sessionId)) return;
+      void loadCore(silent);
+    },
+    [sessionId, isSessionCurrent, loadCore]
+  );
 
-  if (signedOut) {
-    return (
-      <main className="command-shell min-h-screen grid place-items-center p-5">
-        <section className="district-panel w-full max-w-sm p-7 space-y-4">
-          <div className="command-mark size-11 grid place-items-center">
-            <Landmark className="size-6" aria-hidden="true" />
-          </div>
-          <h1 className="district-section-title">Officer Sign In</h1>
-          <p className="text-sm text-slate-700">You’re logged out of Nivaran Command.</p>
-          <button type="button" className="complaints-view" onClick={() => void reauth()}>
-            Sign in as demo officer
-          </button>
-        </section>
-      </main>
-    );
-  }
-
-  if (authError || !token) {
-    return (
-      <div className="p-8 max-w-md mx-auto">
-        <div className="p-4 border border-rose-300 bg-rose-50 rounded text-sm text-rose-800 space-y-3">
-          <div>Backend unavailable: {authError || "No token"}</div>
-          <button
-            type="button"
-            onClick={() => void reauth()}
-            className="px-3 py-1.5 bg-slate-900 text-white rounded text-xs"
-          >
-            Retry Connection
-          </button>
-        </div>
-      </div>
-    );
+  if (!token) {
+    return <OfficerLoginCard loading={authLoading} error={authError} onLogin={login} />;
   }
 
   const stats = {
@@ -211,10 +301,10 @@ function DashboardShell() {
       onRunDemo={() => void handleRunDemo()}
       onExportCsv={() => exportQueueBriefCsv(queue, catMap, deptMap)}
       onSignOut={() => {
+        signOut();
         handleSelectTab("overview");
         setQueue([]);
         setBanner(null);
-        signOut();
       }}
     >
       {banner && (
@@ -296,7 +386,7 @@ function DashboardShell() {
             <DuplicatesPage
               token={token}
               categories={categories}
-              onRefreshParent={() => void loadCore()}
+              onRefreshParent={() => handleRefreshFromChild(false)}
               onSelectTicketId={(id) => setActiveTicketId(id)}
             />
           )}
@@ -306,7 +396,7 @@ function DashboardShell() {
               categories={categories}
               departments={departments}
               liveVersion={liveVersion}
-              onRefreshParent={() => void loadCore(true)}
+              onRefreshParent={() => handleRefreshFromChild(true)}
               onSelectTicket={(g) => setActiveTicketId(g.grievance_id)}
             />
           )}
