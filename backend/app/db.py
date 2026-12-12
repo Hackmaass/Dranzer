@@ -19,6 +19,7 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
 from app.config import Settings, get_settings
+from app.security import normalize_e164_phone
 
 
 def _parse_bool(val: Any) -> bool:
@@ -58,6 +59,7 @@ class DatabaseRepository:
         self._departments: dict[str, dict[str, Any]] = {}
         self._categories: dict[str, dict[str, Any]] = {}
         self._historical: list[dict[str, Any]] = []
+        self._citizen_accounts: dict[str, dict[str, Any]] = {}
         self._vault: dict[str, dict[str, Any]] = {}
         self._duplicate_groups: dict[str, dict[str, Any]] = {}
         self._grievances: dict[str, dict[str, Any]] = {}
@@ -811,8 +813,106 @@ class DatabaseRepository:
         }
 
     # ------------------------------------------------------------------
-    # Citizen Vault (Isolated PII)
+    # Verified Citizen Accounts & Citizen Vault (Isolated PII)
     # ------------------------------------------------------------------
+    @staticmethod
+    def _vault_phones_match(phones: list[str | None], verified_e164: str) -> bool:
+        matched = False
+        for raw in phones:
+            if not raw or not str(raw).strip():
+                continue
+            try:
+                if normalize_e164_phone(str(raw)) != verified_e164:
+                    return False
+                matched = True
+            except ValueError:
+                return False
+        return matched
+
+    def get_or_create_citizen_account(
+        self,
+        *,
+        phone_lookup_hash: str,
+        verified_e164_phone: str,
+        legacy_candidate_ids: tuple[str, ...] = (),
+    ) -> str:
+        """Atomically resolve or create the persistent auth_user_id for a verified phone."""
+        if self._pool is not None:
+            with self._pool.connection() as conn:
+                with conn.transaction():
+                    existing = conn.execute(
+                        """
+                        UPDATE citizen_accounts
+                        SET updated_at = NOW()
+                        WHERE phone_lookup_hash = %s
+                        RETURNING auth_user_id
+                        """,
+                        (phone_lookup_hash,),
+                    ).fetchone()
+                    if existing:
+                        return str(existing["auth_user_id"])
+
+                    chosen_id: str | None = None
+                    for candidate in legacy_candidate_ids:
+                        taken = conn.execute(
+                            "SELECT 1 FROM citizen_accounts WHERE auth_user_id = %s::uuid",
+                            (candidate,),
+                        ).fetchone()
+                        if taken:
+                            continue
+                        vault_rows = conn.execute(
+                            "SELECT phone FROM citizen_vault WHERE auth_user_id = %s::uuid",
+                            (candidate,),
+                        ).fetchall()
+                        if vault_rows and self._vault_phones_match(
+                            [r.get("phone") for r in vault_rows], verified_e164_phone
+                        ):
+                            chosen_id = candidate
+                            break
+
+                    final_id = chosen_id or str(uuid.uuid4())
+                    row = conn.execute(
+                        """
+                        INSERT INTO citizen_accounts (auth_user_id, phone_lookup_hash)
+                        VALUES (%s::uuid, %s)
+                        ON CONFLICT (phone_lookup_hash) DO UPDATE
+                            SET updated_at = NOW()
+                        RETURNING auth_user_id
+                        """,
+                        (final_id, phone_lookup_hash),
+                    ).fetchone()
+                    return str(row["auth_user_id"])
+
+        with self._lock:
+            now = datetime.now(timezone.utc)
+            existing = self._citizen_accounts.get(phone_lookup_hash)
+            if existing:
+                existing["updated_at"] = now
+                return str(existing["auth_user_id"])
+
+            claimed_ids = {str(a["auth_user_id"]) for a in self._citizen_accounts.values()}
+            chosen_id = None
+            for candidate in legacy_candidate_ids:
+                if candidate in claimed_ids:
+                    continue
+                vault_rows = [
+                    v for v in self._vault.values() if str(v.get("auth_user_id")) == candidate
+                ]
+                if vault_rows and self._vault_phones_match(
+                    [v.get("phone") for v in vault_rows], verified_e164_phone
+                ):
+                    chosen_id = candidate
+                    break
+
+            auth_user_id = chosen_id or str(uuid.uuid4())
+            self._citizen_accounts[phone_lookup_hash] = {
+                "auth_user_id": auth_user_id,
+                "phone_lookup_hash": phone_lookup_hash,
+                "created_at": now,
+                "updated_at": now,
+            }
+            return auth_user_id
+
     def create_citizen_vault(
         self,
         *,

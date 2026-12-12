@@ -6,7 +6,7 @@ from datetime import date, datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class DemoTokenRequest(BaseModel):
@@ -15,6 +15,21 @@ class DemoTokenRequest(BaseModel):
     name: str | None = None
     phone: str | None = None
     department_id: str | None = None
+
+
+class CitizenOtpStartRequest(BaseModel):
+    phone: str = Field(min_length=8, max_length=32)
+
+
+class CitizenOtpStartResponse(BaseModel):
+    status: Literal["pending"] = "pending"
+    message: str
+
+
+class CitizenOtpVerifyRequest(BaseModel):
+    phone: str = Field(min_length=8, max_length=32)
+    code: str = Field(min_length=4, max_length=12)
+    name: str | None = Field(default=None, max_length=120)
 
 
 class OfficerLoginRequest(BaseModel):
@@ -26,6 +41,20 @@ class DemoTokenResponse(BaseModel):
     token_type: str = "bearer"
     role: Literal["citizen", "officer"]
     display_name: str
+    auth_type: Literal["registered", "anonymous", "officer"]
+    is_anonymous: bool
+
+    @model_validator(mode="after")
+    def _validate_auth_invariants(self) -> "DemoTokenResponse":
+        if self.role == "officer":
+            if self.auth_type != "officer" or self.is_anonymous:
+                raise ValueError("Officer token responses must have auth_type='officer' and is_anonymous=False.")
+        else:
+            if self.auth_type not in {"registered", "anonymous"}:
+                raise ValueError("Citizen token responses must use auth_type 'registered' or 'anonymous'.")
+            if self.is_anonymous != (self.auth_type == "anonymous"):
+                raise ValueError("is_anonymous must match citizen auth_type.")
+        return self
 
 
 class CategoryOut(BaseModel):

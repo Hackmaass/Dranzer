@@ -95,6 +95,18 @@ CREATE TABLE IF NOT EXISTS citizen_vault (
 ALTER TABLE citizen_vault ENABLE ROW LEVEL SECURITY;
 
 -- ------------------------------------------------------------------------------
+-- 4b. Verified Citizen Accounts (Keyed HMAC Identity Mapping; No Raw Phone/PII)
+-- ------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS citizen_accounts (
+    auth_user_id UUID PRIMARY KEY,
+    phone_lookup_hash TEXT NOT NULL UNIQUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE citizen_accounts ENABLE ROW LEVEL SECURITY;
+
+-- ------------------------------------------------------------------------------
 -- 5. Duplicate Incident Groups (Preserves every individual grievance ID)
 -- ------------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS duplicate_groups (

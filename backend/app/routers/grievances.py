@@ -25,8 +25,12 @@ from app.security import (
     AuthenticatedUser,
     generate_anon_alias,
     get_current_user,
+    require_citizen,
+    require_grievance_owner,
+    require_grievance_reader,
     require_officer,
     scrub_pii,
+    to_auth_uuid,
 )
 from app.services.audit_service import record_audit_event
 from app.services.embedding_service import EmbeddingService
@@ -41,13 +45,6 @@ from app.services.notification_service import (
 router = APIRouter(prefix="/api/grievances", tags=["grievances"])
 
 
-def _to_auth_uuid(user_id: str) -> str:
-    try:
-        return str(uuid.UUID(user_id))
-    except ValueError:
-        return str(uuid.uuid5(uuid.NAMESPACE_DNS, f"nivaran:{user_id}"))
-
-
 def _load_local_image_bytes(image_url: str | None) -> bytes | None:
     if not image_url or not image_url.startswith("/uploads/"):
         return None
@@ -60,7 +57,7 @@ def _load_local_image_bytes(image_url: str | None) -> bytes | None:
 @router.post("/intake-draft", response_model=IntakeDraftResponse)
 def create_intake_draft(
     body: IntakeDraftRequest,
-    _user: AuthenticatedUser = Depends(get_current_user),
+    user: AuthenticatedUser = Depends(get_current_user),
     cfg: Settings = Depends(get_settings),
     repo: DatabaseRepository = Depends(get_repo),
 ) -> IntakeDraftResponse:
@@ -89,7 +86,12 @@ def create_intake_draft(
     )
 
     cat = repo.get_category(str(analysis.get("suggested_category_id", "C001"))) or categories[0]
-    hide_identity = bool(cat["identity_hiding"] or body.anonymous)
+    hide_identity = bool(
+        cat["identity_hiding"]
+        or body.anonymous
+        or user.is_anonymous
+        or user.auth_type == "anonymous"
+    )
     geo = resolve_location_with_privacy(
         taluka=body.taluka,
         locality=body.locality,
@@ -98,12 +100,19 @@ def create_intake_draft(
         hide_identity=hide_identity,
     )
 
+    transcript = str(analysis.get("transcript_text") or body.complaint_text)
+    english_text = str(analysis.get("english_complaint_text") or body.complaint_text)
+    summary_text = str(analysis.get("ai_summary") or cat["subcategory"])
+    if hide_identity:
+        known_phones = [user.phone] if user.phone else []
+        transcript = scrub_pii(transcript, known_phones=known_phones)
+        english_text = scrub_pii(english_text, known_phones=known_phones)
+        summary_text = scrub_pii(summary_text, known_phones=known_phones)
+
     return IntakeDraftResponse(
         detected_language=str(analysis.get("detected_language", "en")),
-        transcript_text=str(analysis.get("transcript_text") or body.complaint_text),
-        english_complaint_text=str(
-            analysis.get("english_complaint_text") or body.complaint_text
-        ),
+        transcript_text=transcript,
+        english_complaint_text=english_text,
         suggested_category_id=cat["category_id"],
         suggested_category=cat["category"],
         suggested_subcategory=cat["subcategory"],
@@ -115,7 +124,7 @@ def create_intake_draft(
         sentiment=str(analysis.get("sentiment") or "Concerned"),
         confidence_score=float(analysis.get("confidence_score", 0.85)),
         missing_details=list(analysis.get("missing_details") or []),
-        ai_summary=str(analysis.get("ai_summary") or cat["subcategory"]),
+        ai_summary=summary_text,
         ai_image_assessment=analysis.get("ai_image_assessment"),
         requires_human_review_preview=bool(
             cat["sensitive"] or cat["identity_hiding"] or not cat["auto_resolution_allowed"]
@@ -146,20 +155,36 @@ def submit_confirmed_grievance(
         )
 
     alias = generate_anon_alias()
-    effective_hide = bool(cat["identity_hiding"] or body.anonymous)
+    hide_pii = bool(
+        cat["identity_hiding"]
+        or body.anonymous
+        or user.is_anonymous
+        or user.auth_type == "anonymous"
+    )
+    effective_hide = hide_pii
+    # Authoritative verified phone comes solely from the server-verified JWT claim, never client payload.
+    verified_phone = None if hide_pii else user.phone
+    generic_names = {"Anonymous Citizen", "Verified Citizen", "Citizen"}
+    display_name_pii = (
+        None if user.display_name in generic_names else user.display_name
+    )
     vault_id = repo.create_citizen_vault(
-        auth_user_id=_to_auth_uuid(user.user_id),
+        auth_user_id=to_auth_uuid(user.user_id),
         anonymized_alias=alias,
-        full_name=None if body.anonymous else (body.citizen_name or user.display_name),
-        phone=None if body.anonymous else (body.citizen_phone or user.phone),
-        email=None if body.anonymous else body.citizen_email,
-        precise_address=None if body.anonymous else body.precise_address,
-        precise_lat=body.geo_lat,
-        precise_lng=body.geo_lng,
+        full_name=None if hide_pii else (body.citizen_name or display_name_pii),
+        phone=verified_phone,
+        email=None if hide_pii else body.citizen_email,
+        precise_address=None if hide_pii else body.precise_address,
+        precise_lat=None if hide_pii else body.geo_lat,
+        precise_lng=None if hide_pii else body.geo_lng,
     )
 
-    known_names = [n for n in [body.citizen_name, user.display_name] if n]
-    known_phones = [p for p in [body.citizen_phone, user.phone] if p]
+    known_names = [n for n in [body.citizen_name, display_name_pii] if n]
+    known_phones = [
+        p
+        for p in [verified_phone, None if user.is_anonymous else user.phone, body.citizen_phone]
+        if p
+    ]
     known_emails = [e for e in [body.citizen_email] if e]
 
     scrubbed_raw = scrub_pii(
@@ -188,8 +213,8 @@ def submit_confirmed_grievance(
             "grievance_id": grievance_id,
             "vault_id": vault_id,
             "anonymized_alias": alias,
-            "citizen_phone": None if body.anonymous else (body.citizen_phone or user.phone),
-            "citizen_email": None if body.anonymous else body.citizen_email,
+            "citizen_phone": verified_phone,
+            "citizen_email": None if hide_pii else body.citizen_email,
             "anonymous": effective_hide,
             "original_language": body.original_language,
             "raw_complaint_text": scrubbed_raw,
@@ -218,11 +243,11 @@ def submit_confirmed_grievance(
 
 @router.get("/my", response_model=list[GrievanceOut])
 def list_my_grievances(
-    user: AuthenticatedUser = Depends(get_current_user),
+    citizen: AuthenticatedUser = Depends(require_citizen),
     repo: DatabaseRepository = Depends(get_repo),
 ) -> list[dict]:
     """Return tickets submitted by the authenticated citizen."""
-    return repo.list_grievances_by_auth_user(_to_auth_uuid(user.user_id))
+    return repo.list_grievances_by_auth_user(to_auth_uuid(citizen.user_id))
 
 
 @router.get("/{grievance_id}", response_model=GrievanceOut)
@@ -236,9 +261,7 @@ def get_grievance_detail(
     if not row:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Grievance not found")
     vault = repo.get_citizen_vault(str(row["vault_id"])) if row.get("vault_id") else None
-    if user.role == "citizen":
-        if not vault or str(vault.get("auth_user_id")) != _to_auth_uuid(user.user_id):
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
+    require_grievance_reader(user, vault)
     row["anonymized_alias"] = vault.get("anonymized_alias") if vault else None
     return row
 
@@ -361,7 +384,7 @@ def update_grievance_status(
 def confirm_or_dispute_resolution(
     grievance_id: str,
     body: DisputeRequest,
-    user: AuthenticatedUser = Depends(get_current_user),
+    citizen: AuthenticatedUser = Depends(require_citizen),
     cfg: Settings = Depends(get_settings),
     repo: DatabaseRepository = Depends(get_repo),
 ) -> dict:
@@ -371,9 +394,7 @@ def confirm_or_dispute_resolution(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Grievance not found")
 
     vault = repo.get_citizen_vault(str(existing["vault_id"])) if existing.get("vault_id") else None
-    if user.role == "citizen":
-        if not vault or str(vault.get("auth_user_id")) != _to_auth_uuid(user.user_id):
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
+    require_grievance_owner(citizen, vault)
 
     if body.action == "confirm":
         updated = repo.update_grievance(
