@@ -6,9 +6,18 @@
 
 **Nivaran** is a production-deployed, multi-surface civic grievance intelligence and command system built for **Nanded District** (HackFusion 4.0). It connects citizens directly to municipal/district authorities across **Android (`Expo React Native`)**, an **Officer Command Centre (`React + TypeScript + Vite`)**, and a **5-Node LangGraph + FastAPI + Supabase (`pgvector`) AI Orchestration Backend**.
 
-> **Live Web Command Centre (Vercel):** [`https://nivaran-command-centre.vercel.app`](https://nivaran-command-centre.vercel.app)  
+> **Live Officer Command Centre (Vercel):** [`https://nivaran-command-centre.vercel.app`](https://nivaran-command-centre.vercel.app)  
 > **Backend API & OpenAPI Docs (AWS EC2):** [`https://nivaran.3.105.246.159.sslip.io/docs`](https://nivaran.3.105.246.159.sslip.io/docs) *(EC2 dashboard mirror also live at [`https://nivaran.3.105.246.159.sslip.io`](https://nivaran.3.105.246.159.sslip.io))*  
 > **Android App Build (Expo EAS):** [`670fb4bd-8eaf-444e-aa75-7069b3d199f1`](https://expo.dev/accounts/atharvchaskar/projects/nivaran-citizen/builds/670fb4bd-8eaf-444e-aa75-7069b3d199f1) · [Download Direct `.apk`](https://expo.dev/artifacts/eas/hG73kbL0P4z9jUfEiuY91J9e35veo7CyS18edVjWbYI.apk)
+
+### Architecture & Tech Choices at a Glance
+| Layer | Service / Stack | Why Chosen |
+| :--- | :--- | :--- |
+| **Officer Web (`admin-web/`)** | **React 19 + Vite + Tailwind + Leaflet** on **Vercel** | Global CDN, automatic deploys on push to `main`, offloads static builds from EC2. |
+| **Backend & Agents (`backend/`)** | **FastAPI + LangGraph** on **AWS EC2 (`3.105.246.159`)** | Always-on 24/7 (`t3.small`, 0 cold starts) for live SSE, `300s` SLA sweeper & rate limiters — avoids Render Free sleep (`512 MB`) & Vercel Serverless timeouts/500 MB cap. |
+| **Database & Vector Search** | **Supabase PostgreSQL + `pgvector` (768d HNSW) + RLS** | Single ACID database combining relational policy joins, RLS `citizen_vault` isolation, and cosine vector similarity (`match_*` RPCs) without managing a separate vector DB. |
+| **AI, Speech & Tracing** | **Gemini 2.5 Flash, `gemini-embedding-2`, ElevenLabs, Langfuse** | Unified 768d multimodal embeddings (`en`/`mr`/`hi`/audio/image), multilingual TTS, and public PII-free Langfuse traces. *(Heavy CV/video/ML offloads to **Modal** GPU.)* |
+| **Citizen Mobile (`citizen-app/`)** | **Expo SDK 58 (React Native) + EAS** | Native voice/GPS/photo intake synced every `15s` with the live Command Centre, automated via GitHub Actions (`EXPO_TOKEN`). |
 
 ---
 
@@ -104,15 +113,18 @@ Hackfusion/
 │   ├── tests/                         # 51 pytest verification tests (auth/RBAC, policy gate, privacy/EXIF, duplicates, lifecycle)
 │   └── Dockerfile                     # Python 3.12 + uv frozen production container
 │
-├── database/schema.sql            # PostgreSQL 16 + pgvector schema, HNSW vector indexes, RLS & RPC similarity functions
-├── data/                          # Official Nanded civic datasets (30 categories, 20 depts, 800 historical records)
-├── docker-compose.yml             # Orchestrated local/EC2 stack (backend :8000 + admin-web :5173)
+├── .github/workflows/                 # ci-cd.yml (checks + EC2 deploy) & android-eas.yml (Expo EAS)
+├── database/schema.sql                # PostgreSQL 16 + pgvector schema, HNSW vector indexes, RLS & RPC similarity functions
+├── data/                              # Official Nanded civic datasets (30 categories, 20 depts, 800 historical records)
+├── docker-compose.yml                 # Orchestrated local/EC2 stack (backend :8000 + admin-web :5173)
 └── docs/
-    ├── architecture.md            # Deep-dive system, vector, security & UI engineering specification
-    ├── engineering.md             # Developer workflows, testing, seed scripts & EC2/EAS deployment runbooks
-    ├── datasets.md                # Exploratory audit of official CSV baselines & auto-close governance findings
-    ├── IMPLEMENTATION_PLAN.md     # Phased delivery roadmap & completed capability tracker
-    └── HACKFUSION_REQUIREMENTS.md # Problem statement & evaluation rubric specification
+    ├── problem.md                     # Compact HackFusion 4.0 PS, dataset rules, rubric & compliance audit
+    ├── architecture.md                # System topology, core data structures, pgvector schema & stack rationale
+    ├── my_solution.md                 # Existing system status + Hybrid ML, Video/STT, Self-Evolving & n8n roadmap
+    ├── engineering.md                 # Developer workflows, testing, seed scripts & CI/CD runbooks
+    ├── datasets.md                    # Exploratory audit of official CSV baselines & auto-close governance findings
+    ├── IMPLEMENTATION_PLAN.md         # Phased delivery roadmap & completed capability tracker
+    └── HACKFUSION_REQUIREMENTS.md     # Full problem statement & evaluation rubric specification
 ```
 
 ---
@@ -202,29 +214,28 @@ npx tsc --noEmit
 npx expo start
 ```
 
-See [`docs/architecture.md`](docs/architecture.md) for deep technical internals, [`docs/engineering.md`](docs/engineering.md) for EC2, CI/CD, Supabase seeding, and Expo EAS `.apk` build runbooks, and [`docs/datasets.md`](docs/datasets.md) for dataset intelligence.
+See [`docs/problem.md`](docs/problem.md) for HackFusion 4.0 rules/datasets, [`docs/architecture.md`](docs/architecture.md) for data structures & tech rationale, [`docs/my_solution.md`](docs/my_solution.md) for current state + Hybrid ML/Video/STT roadmap, and [`docs/engineering.md`](docs/engineering.md) for ops & CI/CD runbooks.
 
 ---
 
-## Team Deployment & CI/CD Cycle
+## Team Deployment & Direct-Push CI/CD Cycle
 
-Collaborators deploy **without needing EC2 `.pem` keys or `.env` files locally** — all automated production deployments go through GitHub Actions on `Atharvchaskar008/Nivaran`:
+This repository stays on personal GitHub (`Atharvchaskar008/Nivaran` — no GitHub Organization) so all collaborators (`Atharvchaskar008`, `NickXBT`, `prathamesh-lang`, `Hackmaass`) deploy **directly by pushing to `main`**, without needing EC2 `.pem` keys or `.env` files locally:
 
-1. **Branch from latest `main`:**
+1. **Pull latest `main` and push directly:**
    ```bash
-   git fetch origin && git checkout -b feat/your-change origin/main
+   git pull --rebase origin main
+   git push origin main
    ```
-2. **Open a Pull Request into `main`:**
-   - [`.github/workflows/ci-cd.yml`](.github/workflows/ci-cd.yml) runs `Backend tests` (`uv run --frozen pytest -q`), `Officer dashboard build` (`npm run build`), and `Citizen app typecheck` (`npx tsc --noEmit`).
-3. **Merge PR to `main` → Auto-Deploy Frontend (Vercel), Backend (EC2) & Android (EAS):**
-   - Merging into `main` triggers **Vercel** (`admin-web/`, Root Directory `admin-web` → `https://nivaran-command-centre.vercel.app`) and **Deploy to EC2** (`~/Hackfusion-4.0` → `https://nivaran.3.105.246.159.sslip.io`), verifying `/api/health` and `/`.
-   - *(Docs-only commits matching `**.md`, `docs/**`, or `LICENSE` skip EC2 rebuilds via `paths-ignore`; use **Actions → CI & Deploy → Run workflow** for manual deploys.)*
-4. **Citizen Android `.apk` Builds (`citizen-app/`):**
-   - [`.github/workflows/android-eas.yml`](.github/workflows/android-eas.yml) runs TypeScript checks on `citizen-app/**` changes and automatically queues `eas build --platform android --profile preview` via `EXPO_TOKEN` (or teammates invited on Expo can run `cd citizen-app && eas build -p android --profile preview` manually).
-5. **Officer Command Centre Login:**
-   - After PR #2 (`officer-login`), both `https://nivaran-command-centre.vercel.app` and `https://nivaran.3.105.246.159.sslip.io` require the server-configured `DEMO_OFFICER_PASSCODE` (ask the repo owner for the live passcode; never commit `.env` or passcodes to Git).
+   *(Run local checks first if touching code: `cd backend && uv run --frozen pytest -q`, `cd admin-web && npm run build`, `cd citizen-app && npx tsc --noEmit`.)*
+2. **Automatic Deployment & Safety Gates:**
+   - **Vercel** (`admin-web/`) builds and deploys [`https://nivaran-command-centre.vercel.app`](https://nivaran-command-centre.vercel.app) automatically (~20s) — broken builds keep the prior site intact.
+   - **GitHub Actions ([`ci-cd.yml`](.github/workflows/ci-cd.yml))** runs all 3 verification jobs first and deploys `backend` to EC2 (`~/Hackfusion-4.0`, [`https://nivaran.3.105.246.159.sslip.io`](https://nivaran.3.105.246.159.sslip.io)) only if all checks pass. *(Commits touching only `*.md`, `docs/**`, or `LICENSE` skip EC2 rebuilds.)*
+   - **GitHub Actions ([`android-eas.yml`](.github/workflows/android-eas.yml))** typechecks `citizen-app/` and queues a new Expo EAS `.apk` build automatically via `EXPO_TOKEN` whenever `citizen-app/**` changes.
+3. **Officer Command Centre Login:**
+   - Both [`https://nivaran-command-centre.vercel.app`](https://nivaran-command-centre.vercel.app) and [`https://nivaran.3.105.246.159.sslip.io`](https://nivaran.3.105.246.159.sslip.io) use the server-configured `DEMO_OFFICER_PASSCODE` (ask the repo owner privately; never commit `.env` or passcodes to Git).
 
-See [`docs/engineering.md`](docs/engineering.md) (Section 6) for the complete deployment status, EC2 setup, and pre-merge checklist for open PR #3.
+See [`docs/engineering.md`](docs/engineering.md) (Section 6) for EC2/Vercel infrastructure details and pre-merge notes on open branch `feat/wp-01b-citizen-identity` (PR #3).
 
 ---
 

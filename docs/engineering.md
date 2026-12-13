@@ -137,27 +137,26 @@ npx eas build:list --platform android --limit 5
 - **Automated Web CI/CD Active:** [`.github/workflows/ci-cd.yml`](../.github/workflows/ci-cd.yml) is wired with GitHub repository secrets (`EC2_HOST`, `EC2_USER`, `EC2_SSH_KEY`) and a read-only GitHub Deploy Key (`ec2-nivaran-readonly`) on EC2 so the private repo pulls over SSH cleanly.
 - **Automated Android CI/CD Active:** [`.github/workflows/android-eas.yml`](../.github/workflows/android-eas.yml) runs `npx tsc --noEmit` on `citizen-app/**` changes and automatically queues EAS preview `.apk` builds using `EXPO_TOKEN`.
 
-### B. How Teammates Deploy Directly (Without EC2 SSH Keys or `.env` Files)
-Teammates do **not** need the EC2 `.pem`/SSH key or server `.env` file on their laptops.
+### B. How Teammates Deploy Directly (No PR Gate, No EC2 Keys Needed)
+All collaborators on `Atharvchaskar008/Nivaran` (`Atharvchaskar008`, `NickXBT`, `prathamesh-lang`, `Hackmaass`) can push directly to `main` — no GitHub Organization, SSH key, or server `.env` file needed locally.
 
-1. **Sync with latest `main` before starting work:**
+1. **Sync latest `main` before coding and right before pushing:**
    ```bash
-   git fetch origin
-   git checkout -b feat/my-task origin/main
+   git pull --rebase origin main
    ```
-2. **Verify locally before pushing (optional, same checks run in CI):**
+2. **Verify locally before pushing (same checks enforced by CI & Vercel):**
    - Backend: `cd backend && uv run --frozen pytest -q`
    - Officer Web: `cd admin-web && npm run build`
    - Citizen App: `cd citizen-app && npx tsc --noEmit`
-3. **Push branch & open a Pull Request into `Atharvchaskar008/Nivaran:main`:**
-   - GitHub Actions runs all three checks (`Backend tests`, `Officer dashboard build`, `Citizen app typecheck`) without touching production.
-   - *(Note: Pushing directly to a personal fork's `main` will NOT deploy to EC2 because `EC2_*` secrets and EC2's `origin` live on `Atharvchaskar008/Nivaran`.)*
-4. **Merge PR into `main` → Automatic Production Deploy:**
-   - Merging runs all 3 checks again and executes **Deploy to EC2**: `git pull --ff-only origin main` + `docker compose up -d --build` + `/api/health` and `/` verification.
-   - Commits that only edit `*.md`, `docs/**`, or `LICENSE` skip EC2 rebuilds via `paths-ignore`. Use **GitHub → Actions → CI & Deploy → Run workflow** if you need a manual redeploy.
-   - Keep `~/Hackfusion-4.0` clean on EC2 — never edit tracked files directly on the server, because `git pull --ff-only` intentionally fails loudly rather than overwriting server edits.
-5. **Deploying Android `.apk` Updates (`citizen-app/`):**
-   - **Automated (once `EXPO_TOKEN` secret is added):** Any merge to `main` touching `citizen-app/**` (or manual **Actions → Android APK Build (Expo EAS) → Run workflow**) queues `eas build --platform android --profile preview --non-interactive --no-wait`.
+3. **Push directly to `Atharvchaskar008/Nivaran:main`:**
+   ```bash
+   git push origin main
+   ```
+   - **Vercel** builds `admin-web/` and deploys [`https://nivaran-command-centre.vercel.app`](https://nivaran-command-centre.vercel.app) (~20s; keeps prior site live if build fails).
+   - **GitHub Actions (`CI & Deploy`)** runs all 3 verification checks first and deploys `backend` to EC2 (`~/Hackfusion-4.0`, `git pull --ff-only origin main` + `docker compose up -d --build`) only if all 3 pass.
+   - *(Commits touching only `*.md`, `docs/**`, or `LICENSE` skip EC2 rebuilds via `paths-ignore`. Use **GitHub → Actions → CI & Deploy → Run workflow** for manual deploys. Never push to a personal fork's `main` expecting production deploy, and never edit tracked files directly on EC2.)*
+4. **Deploying Android `.apk` Updates (`citizen-app/`):**
+   - **Automated:** Pushing changes inside `citizen-app/**` to `main` (or manual **Actions → Android APK Build (Expo EAS) → Run workflow**) triggers `npx tsc --noEmit` and queues `eas build --platform android --profile preview --non-interactive --no-wait` via `EXPO_TOKEN`.
    - **Manual CLI (for teammates invited on `expo.dev`):** Run `cd citizen-app && eas login && eas build -p android --profile preview`, then update the `.apk` link in [`README.md`](../README.md).
 
 ### C. Required Secrets & Infrastructure Inventory (Values Never Committed)
