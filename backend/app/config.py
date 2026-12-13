@@ -42,6 +42,14 @@ class Settings(BaseSettings):
     supabase_anon_key: str = ""
     supabase_service_role_key: str = ""
     supabase_storage_bucket: str = "grievance-attachments"
+    require_remote_storage: bool = False
+
+    # Modal GPU Inference & Circuit Breaker (Tier-2 ML / Video / Indic STT)
+    modal_ml_endpoint: str = ""
+    modal_api_token: str = ""
+    modal_timeout_seconds: float = 4.0
+    modal_cb_failure_threshold: int = 3
+    modal_cb_recovery_seconds: int = 60
 
     # Google Gemini
     gemini_api_key: str = ""
@@ -99,6 +107,14 @@ class Settings(BaseSettings):
         return bool(self.elevenlabs_api_key.strip())
 
     @property
+    def has_remote_storage(self) -> bool:
+        return bool(self.supabase_url.strip() and self.supabase_service_role_key.strip())
+
+    @property
+    def has_modal(self) -> bool:
+        return bool(self.modal_ml_endpoint.strip())
+
+    @property
     def has_langfuse(self) -> bool:
         return bool(self.langfuse_public_key.strip() and self.langfuse_secret_key.strip())
 
@@ -120,6 +136,11 @@ class Settings(BaseSettings):
             raise RuntimeError(
                 f"Unsafe or missing JWT_SECRET for APP_ENV={env_label}. "
                 "Set APP_ENV=development for local dev, or configure a random JWT_SECRET (>=32 chars)."
+            )
+        if self.require_remote_storage and not self.has_remote_storage:
+            raise RuntimeError(
+                "REQUIRE_REMOTE_STORAGE=true requires SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY "
+                "to prevent ephemeral local /uploads disk exhaustion."
             )
         passcode = (self.demo_officer_passcode or "").strip()
         if passcode and (

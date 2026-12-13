@@ -14,17 +14,17 @@ flowchart TB
     end
 
     subgraph EC2["AWS EC2 (t3.small · 3.105.246.159 · 24/7 Awake)"]
-        Caddy["Caddy HTTPS (:443, sslip.io TLS)"]
-        API["FastAPI (:8000, single worker)\nSSE EventBus · 300s SLA Sweeper · Rate Limiters"]
+        Caddy["Caddy HTTPS (:443, sslip.io TLS, DNS-ready API_BASE_URL)"]
+        API["FastAPI (:8000, 1200m mem_limit, json-file log rotation)\nSSE EventBus · 300s SLA Sweeper · Rate Limiters · Modal Circuit Breaker"]
         LG["5-Node LangGraph Pipeline\nintake -> rag_duplicate -> policy_gate -> sla_watchdog -> action_explain"]
     end
 
     subgraph DataAndAI["Persistence, Observability & AI Services"]
-        PG["Supabase PostgreSQL + pgvector\nRLS citizen_vault · HNSW 768d · match_* RPCs"]
+        PG["Supabase PostgreSQL + pgvector + Storage\nRLS citizen_vault · schema_migrations · HNSW 768d · match_* RPCs"]
         Gen["Gemini 2.5 Flash & gemini-embedding-2 (768d)"]
         TTS["ElevenLabs TTS & Twilio / WhatsApp"]
         LF["Langfuse (Async Non-Blocking Trace Flush)"]
-        ML["Planned Tier-2: Modal GPU (YOLOv8 / Faster-Whisper / Video)\n+ n8n Automation Webhooks"]
+        ML["Planned Tier-2: Modal GPU (YOLOv8 / Faster-Whisper / Video)\nWrapped in ModalCircuitBreaker (fallback -> Gemini/Pillow) + n8n Webhooks"]
     end
 
     Mob -->|HTTPS REST| Caddy
@@ -57,10 +57,12 @@ A typed dictionary (`TypedDict`) passed sequentially across the 5 compiled LangG
 - **`work_orders` & `notifications_outbox`:** Records `MOCK-WEBHOOK-Dxxx` payloads and delivery states (`SIMULATED_SENT`, `LIVE_SENT`, `WITHHELD_SAFETY_LOCK`, `SKIPPED_ANONYMOUS`).
 - **`audit_logs`:** Append-only hash-chained ledger (`prev_hash` → canonical SHA-256 `entry_hash` via `audit_service.py`), recording `actor` (`AI_SYSTEM`, `HUMAN_OFFICER`, `CITIZEN`), `model_name`, `confidence_score`, and `policy_rule_applied`.
 
-### C. Dual-Mode Repository & In-Process Concurrency (`backend/app/db.py`, `event_bus.py`, `security.py`)
-- **`DatabaseRepository`:** Uses `psycopg_pool.ConnectionPool(min_size=1, max_size=8)` + `register_vector` in production, and falls back to an in-memory CSV store guarded by `threading.RLock()` when `DATABASE_URL` is blank (powering 51 deterministic offline `pytest` checks).
-- **`AdminEventBus` (`event_bus.py`):** Thread-safe in-memory pub/sub pushing events via `loop.call_soon_threadsafe` into bounded `asyncio.Queue(maxsize=128)` per officer SSE stream (`/api/admin/events`).
+### C. Repository, Concurrency, Migrations & Resilience (`db.py`, `event_bus.py`, `modal_client.py`, `run_migrations.py`)
+- **`DatabaseRepository`:** Uses `psycopg_pool.ConnectionPool(min_size=1, max_size=8)` + `register_vector` in production, and falls back to an in-memory CSV store guarded by `threading.RLock()` when `DATABASE_URL` is blank (powering deterministic offline `pytest` checks). Attachment uploads target Supabase Storage (`REQUIRE_REMOTE_STORAGE=true` blocks ephemeral `/uploads` fallback in deployed DB environments).
+- **`AdminEventBus` (`event_bus.py`):** Thread-safe in-memory pub/sub pushing events via `loop.call_soon_threadsafe` into bounded `asyncio.Queue(maxsize=128)` per officer SSE stream (`/api/admin/events`, `20s` keepalives).
 - **`OfficerLoginRateLimiter` (`security.py`):** Thread-safe sliding-window `deque[float]` limiter bounded to `2048` IPs (`TRUSTED_PROXY_IPS=172.18.0.1` for Caddy).
+- **`ModalCircuitBreaker` (`modal_client.py`):** Three-state (`CLOSED -> OPEN -> HALF_OPEN`) timeout/circuit breaker wrapping future Modal GPU calls (`MODAL_TIMEOUT_SECONDS=4.0`), failing over transparently to Gemini/Pillow so slow cold starts never fail citizen intake.
+- **SQL Migration Ledger (`run_migrations.py` & `database/migrations/`):** Runs numbered idempotent SQL (`001_initial_schema.sql`, etc.) under a PostgreSQL advisory lock and `schema_migrations` checksum table prior to backend traffic cutover.
 - **Non-Blocking Observability (`observability.py`):** `TraceSession` flushes Langfuse spans on a daemon thread (`_safe_flush`) so tracing adds zero HTTP tail latency.
 
 ---
@@ -70,7 +72,7 @@ A typed dictionary (`TypedDict`) passed sequentially across the 5 compiled LangG
 | Component | Chosen Technology | Why It Fits Nivaran (And Why Alternatives Lost) |
 | :--- | :--- | :--- |
 | **Officer Frontend** | **Vercel** (`admin-web/`) | Global CDN (`100 GB/mo` free), instant `vite build` deploys on push, and removes frontend container builds from EC2. Cross-origin API calls are secured cleanly via `ALLOWED_ORIGINS` and `VITE_API_BASE_URL`. |
-| **Core Backend** | **AWS EC2 `t3.small`** (`backend/`) | **Always-on 24/7 (2 vCPU, 2 GiB RAM, 0 cold starts).** Required for long-lived SSE (`AdminEventBus`), the `300s` background `_sla_sweep_loop`, and process-local rate limiters — which break on **Vercel Serverless** (500 MB cap, ephemeral, cuts off SSE), **Render Free** (512 MB RAM, sleeps after 15 min), and **AWS App Runner** (closed to new customers, 120s HTTP timeout). |
+| **Core Backend** | **AWS EC2 `t3.small`** (`backend/`) | **Always-on 24/7 (`2 vCPU`, `2 GiB RAM`, `0` cold starts, `~32–65s` Docker rebuilds).** Required for long-lived SSE (`AdminEventBus`), the `300s` `_sla_sweep_loop`, and process-local rate limiters — avoiding **Render Free** (`512 MB RAM`, `0.1 CPU`, `15 min` sleep -> `30–60s` cold start, `3–8+ min` Docker build, `500` build-min/mo cap), **Vercel Serverless** (`500 MB` cap, cuts off SSE), and **AWS App Runner** (closed to new customers, `120s` timeout). Container `mem_limit` (`1200m`), log rotation, and `docker image/builder prune` guard the 19 GB EC2 disk. |
 | **Database & Vectors** | **Supabase PostgreSQL + `pgvector`** | Keeps ACID relational joins (`categories`/`departments`), RLS PII isolation (`citizen_vault`), file storage, and 768-dim HNSW vector search (`match_*` RPCs) in **one database**, avoiding synchronization drift between Postgres and a separate vector DB (Pinecone/Qdrant). |
 | **Agent Orchestration** | **LangGraph + Langfuse** | Deterministic edge transitions (`START -> intake -> rag_duplicate -> policy_gate -> sla_watchdog -> action_explain -> END`) guarantee `policy_gate_node` can never be skipped by an LLM, while Langfuse emits public, PII-free trace links per ticket. |
 | **AI & Speech** | **Gemini 2.5 Flash + `gemini-embedding-2` + ElevenLabs** | Unified 768d multimodal embedding space across English, Marathi, Hindi, audio, and images, paired with multilingual ElevenLabs audio (`TTSService`). *(Heavier custom CV/video/Indic-STT models offload to **Modal GPU** `$30/mo` starter credits so EC2 stays lean.)* |
@@ -82,4 +84,4 @@ A typed dictionary (`TypedDict`) passed sequentially across the 5 compiled LangG
 
 1. **Deterministic Policy Gate (`policy_gate.py`):** Forces `human_review_required=True` and `ai_auto_closed=False` if `sensitive`, `identity_hiding`, `not auto_resolution_allowed`, `confidence < 0.85`, or duplicate cluster matched.
 2. **Zero-Leakage Privacy:** `scrub_pii()` runs before Gemini, embeddings, and Langfuse; `Pillow` re-encodes images to strip EXIF GPS when `hide_identity=True`; `geo_service.py` clamps coords to taluka centroids; `WITHHELD_SAFETY_LOCK` blocks external WhatsApp/SMS/calls on sensitive cases; `dispute` permanently sets `auto_resolution_allowed=False`.
-3. **Direct-Push CI/CD (`Atharvchaskar008/Nivaran`):** Collaborators push directly to `main` (`git pull --rebase origin main && git push origin main` — no Git Org or PR gate). Vercel deploys `admin-web/`, `ci-cd.yml` runs 51 pytest checks + builds before SSH-deploying `backend` to `~/Hackfusion-4.0` on EC2 (`ec2-nivaran-readonly` key), and `android-eas.yml` runs `tsc --noEmit` + queues EAS `.apk` builds via `EXPO_TOKEN`.
+3. **Direct-Push CI/CD & DevOps Guardrails (`Atharvchaskar008/Nivaran`):** Collaborators push directly to `main` (`git pull --rebase origin main && git push origin main` — no Git Org or PR gate). Vercel deploys `admin-web/` (`~13–19s`); `ci-cd.yml` runs MIT Gitleaks secret scanning (`.gitleaks.toml`), 56 pytest checks, migration/startup preflight, selective backend/web Docker rebuilds on EC2 (`~/Hackfusion-4.0`, `ec2-nivaran-readonly` key), and automatic Docker disk pruning; `android-eas.yml` runs `tsc --noEmit` + queues EAS `.apk` builds via `EXPO_TOKEN`. `API_BASE_URL` defaults to `https://nivaran.3.105.246.159.sslip.io` and can switch via one GitHub variable when custom DNS is pointed.

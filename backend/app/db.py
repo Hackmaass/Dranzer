@@ -1364,7 +1364,7 @@ class DatabaseRepository:
     # ------------------------------------------------------------------
     def upload_attachment_bytes(self, filename: str, data: bytes, content_type: str) -> str:
         safe_name = f"{uuid.uuid4().hex}_{Path(filename).name}"
-        if self.settings.supabase_url and self.settings.supabase_service_role_key:
+        if self.settings.has_remote_storage:
             bucket = self.settings.supabase_storage_bucket
             url = f"{self.settings.supabase_url.rstrip('/')}/storage/v1/object/{bucket}/{safe_name}"
             headers = {
@@ -1376,6 +1376,12 @@ class DatabaseRepository:
             resp = httpx.post(url, content=data, headers=headers, timeout=15.0)
             resp.raise_for_status()
             return f"supabase://{bucket}/{safe_name}"
+
+        if self.settings.require_remote_storage:
+            raise RuntimeError(
+                "Supabase Storage credentials missing while REQUIRE_REMOTE_STORAGE=true; "
+                "refusing local /uploads fallback."
+            )
 
         upload_dir = Path("uploads")
         upload_dir.mkdir(parents=True, exist_ok=True)

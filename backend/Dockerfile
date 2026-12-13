@@ -12,9 +12,10 @@ RUN cd /app/backend && uv sync --frozen --no-dev --no-install-project
 
 COPY backend /app/backend
 COPY data /app/data
+COPY database /app/database
 
 WORKDIR /app/backend
 
 EXPOSE 8000
 
-CMD ["uv", "run", "--no-sync", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["sh", "-c", "exec uv run --no-sync uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

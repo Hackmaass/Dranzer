@@ -26,8 +26,9 @@ cp .env.example .env
 Key configuration blocks (`backend/app/config.py`):
 
 - **Core Runtime & RBAC:** `APP_ENV` (`development` | `staging` | `production`), `BACKEND_PORT` (`8000`), `JWT_SECRET` (`>=32` random chars outside dev), `DEMO_OFFICER_PASSCODE` (`>=16` random chars when officer demo auth is enabled), `OFFICER_TOKEN_EXPIRE_HOURS` (`8`), `TRUSTED_PROXY_IPS`, `ALLOWED_ORIGINS`
-- **Database (`Supabase PostgreSQL + pgvector`):** `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_STORAGE_BUCKET`
+- **Database & Storage (`Supabase PostgreSQL + pgvector`):** `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_STORAGE_BUCKET`, `REQUIRE_REMOTE_STORAGE` (when `true`, refuses ephemeral local `/uploads` fallback if Supabase Storage keys are absent)
   *(Leave `DATABASE_URL` blank for instant local/test execution against the CSV-seeded in-memory `RLock` repository.)*
+- **Modal GPU Circuit Breaker (Optional Tier-2 ML):** `MODAL_ML_ENDPOINT`, `MODAL_API_TOKEN`, `MODAL_TIMEOUT_SECONDS` (`4.0`), `MODAL_CB_FAILURE_THRESHOLD` (`3`), `MODAL_CB_RECOVERY_SECONDS` (`60`)
 - **AI & Multimodal Speech:** `GEMINI_API_KEY` (`gemini-2.5-flash` + `gemini-embedding-2` at `768` dimensions), `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID`, `ELEVENLABS_MODEL_ID`
 - **Observability:** `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_HOST`
 - **Outreach Channels:** `NOTIFICATION_MODE` (`mock` default or `live`), `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`
@@ -40,13 +41,16 @@ git check-ignore -v .env
 
 ---
 
-## 3. Supabase Schema & Historical Dataset Seeding
+## 3. Supabase Schema, Idempotent Migrations & Historical Seeding
 
-1. Apply [`database/schema.sql`](../database/schema.sql) in the **Supabase SQL Editor** (enables `vector` and `pgcrypto`, creates tables, HNSW vector indexes, RLS on `citizen_vault`, and `match_*` similarity RPCs).
-2. Seed the 20 departments, 30 statutory categories, and 800 baseline Nanded grievances with `gemini-embedding-2` 768-dim vectors:
+1. Baseline schema lives in [`database/schema.sql`](../database/schema.sql) and incremental numbered SQL migrations live in [`database/migrations/`](../database/migrations/) (`001_initial_schema.sql`, etc.).
+2. `backend/scripts/run_migrations.py` tracks applied migrations in `schema_migrations` under a PostgreSQL advisory lock (`--check` validates sequential numbering offline in CI; live deploy executes pending SQL transactions before container cutover).
+3. Seed the 20 departments, 30 statutory categories, and 800 baseline Nanded grievances with `gemini-embedding-2` 768-dim vectors:
 
 ```bash
 cd backend
+uv run python scripts/run_migrations.py --check
+uv run python scripts/preflight_check.py
 uv run python scripts/seed_supabase.py
 ```
 
@@ -67,6 +71,8 @@ uv run pytest -v
 | `tests/test_privacy.py` | Verifies regex PII scrubbing, Langfuse payload redaction, Pillow EXIF GPS stripping, taluka centroid GPS clamping, and `WITHHELD_SAFETY_LOCK` on sensitive alerts |
 | `tests/test_duplicates.py` | Verifies vector similarity grouping (`duplicate_groups`) while preserving separate individual `grievance_id` records |
 | `tests/test_lifecycle.py` | Verifies mandatory confirmation gate, citizen dispute/reopen flow (`auto_resolution_allowed = False`), RBAC role boundaries, ElevenLabs/fallback TTS audio, full dossier, custom outreach, and Command Assistant |
+| `tests/test_auth.py` | Verifies fail-closed JWT/passcode startup validation, officer login rate limiting, token tampering rejection, and RBAC boundary isolation |
+| `tests/test_devops_guardrails.py` | Verifies SQL migration ordering/skip logic, `REQUIRE_REMOTE_STORAGE` ephemeral disk protection, and `ModalCircuitBreaker` state transitions & fallback |
 
 ### Live Integration Verification Scripts
 
@@ -134,6 +140,9 @@ npx eas build:list --platform android --limit 5
 - **Merged Features Live on Production:**
   - **PR #1 (`NickXBT/officer-dashboard-redesign`):** Complete UI/UX redesign across both `admin-web` and `citizen-app`.
   - **PR #2 (`fix/wp-01a-officer-auth`):** Server-enforced Officer Passcode login (`POST /api/auth/officer-login`), fail-closed `validate_security_config()`, rate limiting (`TRUSTED_PROXY_IPS=172.18.0.1`), and officer session isolation (`51` pytest checks).
+- **Production Guardrails in `docker-compose.yml` & `ci-cd.yml`:**
+  - Containers enforce `restart: unless-stopped`, memory/CPU bounds (`1200m` / `1.5` CPU on `backend`, `192m` / `0.5` CPU on `admin-web`), and bounded `json-file` log rotation (`20m` x `3`), with `.dockerignore` shrinking build context.
+  - `ci-cd.yml` runs MIT Gitleaks secret scanning (`.gitleaks.toml`), `56` pytests, migration/startup preflight, selective container rebuilds (skipping unused rebuilds), automated `docker image/builder prune`, and supports seamless custom-DNS cutover via repository variable `API_BASE_URL` (defaulting to `https://nivaran.3.105.246.159.sslip.io`).
 - **Automated Web CI/CD Active:** [`.github/workflows/ci-cd.yml`](../.github/workflows/ci-cd.yml) is wired with GitHub repository secrets (`EC2_HOST`, `EC2_USER`, `EC2_SSH_KEY`) and a read-only GitHub Deploy Key (`ec2-nivaran-readonly`) on EC2 so the private repo pulls over SSH cleanly.
 - **Automated Android CI/CD Active:** [`.github/workflows/android-eas.yml`](../.github/workflows/android-eas.yml) runs `npx tsc --noEmit` on `citizen-app/**` changes and automatically queues EAS preview `.apk` builds using `EXPO_TOKEN`.
 

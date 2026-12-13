@@ -14,7 +14,7 @@
 | Layer | Service / Stack | Why Chosen |
 | :--- | :--- | :--- |
 | **Officer Web (`admin-web/`)** | **React 19 + Vite + Tailwind + Leaflet** on **Vercel** | Global CDN, automatic deploys on push to `main`, offloads static builds from EC2. |
-| **Backend & Agents (`backend/`)** | **FastAPI + LangGraph** on **AWS EC2 (`3.105.246.159`)** | Always-on 24/7 (`t3.small`, 0 cold starts) for live SSE, `300s` SLA sweeper & rate limiters — avoids Render Free sleep (`512 MB`) & Vercel Serverless timeouts/500 MB cap. |
+| **Backend & Agents (`backend/`)** | **FastAPI + LangGraph** on **AWS EC2 (`3.105.246.159`)** | Always-on 24/7 (`t3.small`, `0` cold starts, `~32–65s` rebuilds) for live SSE, `300s` SLA sweeper, Modal GPU circuit breaker & rate limiters — avoids Render Free sleep (`512 MB`, `3–8+ min` Docker build, `500` build-min cap) & Vercel Serverless timeouts. |
 | **Database & Vector Search** | **Supabase PostgreSQL + `pgvector` (768d HNSW) + RLS** | Single ACID database combining relational policy joins, RLS `citizen_vault` isolation, and cosine vector similarity (`match_*` RPCs) without managing a separate vector DB. |
 | **AI, Speech & Tracing** | **Gemini 2.5 Flash, `gemini-embedding-2`, ElevenLabs, Langfuse** | Unified 768d multimodal embeddings (`en`/`mr`/`hi`/audio/image), multilingual TTS, and public PII-free Langfuse traces. *(Heavy CV/video/ML offloads to **Modal** GPU.)* |
 | **Citizen Mobile (`citizen-app/`)** | **Expo SDK 58 (React Native) + EAS** | Native voice/GPS/photo intake synced every `15s` with the live Command Centre, automated via GitHub Actions (`EXPO_TOKEN`). |
@@ -230,7 +230,7 @@ This repository stays on personal GitHub (`Atharvchaskar008/Nivaran` — no GitH
    *(Run local checks first if touching code: `cd backend && uv run --frozen pytest -q`, `cd admin-web && npm run build`, `cd citizen-app && npx tsc --noEmit`.)*
 2. **Automatic Deployment & Safety Gates:**
    - **Vercel** (`admin-web/`) builds and deploys [`https://nivaran-command-centre.vercel.app`](https://nivaran-command-centre.vercel.app) automatically (~20s) — broken builds keep the prior site intact.
-   - **GitHub Actions ([`ci-cd.yml`](.github/workflows/ci-cd.yml))** runs all 3 verification jobs first and deploys `backend` to EC2 (`~/Hackfusion-4.0`, [`https://nivaran.3.105.246.159.sslip.io`](https://nivaran.3.105.246.159.sslip.io)) only if all checks pass. *(Commits touching only `*.md`, `docs/**`, or `LICENSE` skip EC2 rebuilds.)*
+   - **GitHub Actions ([`ci-cd.yml`](.github/workflows/ci-cd.yml))** runs Gitleaks secret scanning, `56` backend tests + SQL migration/startup preflight, `admin-web` build, and `citizen-app` typecheck before applying pending migrations and selectively rebuilding containers on EC2 (`~/Hackfusion-4.0`, [`https://nivaran.3.105.246.159.sslip.io`](https://nivaran.3.105.246.159.sslip.io)) + pruning Docker layers. *(Commits touching only `*.md`, `docs/**`, or `LICENSE` skip EC2 rebuilds.)*
    - **GitHub Actions ([`android-eas.yml`](.github/workflows/android-eas.yml))** typechecks `citizen-app/` and queues a new Expo EAS `.apk` build automatically via `EXPO_TOKEN` whenever `citizen-app/**` changes.
 3. **Officer Command Centre Login:**
    - Both [`https://nivaran-command-centre.vercel.app`](https://nivaran-command-centre.vercel.app) and [`https://nivaran.3.105.246.159.sslip.io`](https://nivaran.3.105.246.159.sslip.io) use the server-configured `DEMO_OFFICER_PASSCODE` (ask the repo owner privately; never commit `.env` or passcodes to Git).

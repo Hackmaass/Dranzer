@@ -111,9 +111,11 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
             "database": db_status,
             "integrations": {
                 "postgres": cfg.has_postgres,
+                "remote_storage": cfg.has_remote_storage,
                 "gemini": cfg.has_gemini,
                 "elevenlabs": cfg.has_elevenlabs,
                 "langfuse": cfg.has_langfuse,
+                "modal": cfg.has_modal,
                 "notification_mode": cfg.notification_mode,
             },
         }
