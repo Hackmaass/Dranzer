@@ -129,7 +129,8 @@ npx eas build:list --platform android --limit 5
 ## 6. Automated CI/CD, Team Deployment Cycle & Current Status
 
 ### A. What Is Completed & Live Right Now
-- **Production Web & API (`https://nivaran.3.105.246.159.sslip.io`):** Running on AWS EC2 (`ubuntu@3.105.246.159`, locked via Elastic IP on `i-0a261fca98b8184e9`, repo directory `/home/ubuntu/Hackfusion-4.0`) with `APP_ENV=production`, Supabase PostgreSQL + `pgvector` (`30` categories, `800` embedded historical rows), Gemini, ElevenLabs, and Langfuse enabled.
+- **Production Officer Frontend (`https://nivaran-command-centre.vercel.app`):** Hosted on Vercel (`admin-web/` root directory, `VITE_API_BASE_URL=https://nivaran.3.105.246.159.sslip.io`) with automatic GitHub PR previews and production deploys on merge to `main`.
+- **Production API & Fallback Web (`https://nivaran.3.105.246.159.sslip.io`):** Running 24/7 on AWS EC2 (`ubuntu@3.105.246.159`, locked via Elastic IP on `i-0a261fca98b8184e9`, repo directory `/home/ubuntu/Hackfusion-4.0`) with `APP_ENV=production`, `ALLOWED_ORIGINS` allowing Vercel, Supabase PostgreSQL + `pgvector` (`30` categories, `800` embedded historical rows), Gemini, ElevenLabs, and Langfuse enabled.
 - **Merged Features Live on Production:**
   - **PR #1 (`NickXBT/officer-dashboard-redesign`):** Complete UI/UX redesign across both `admin-web` and `citizen-app`.
   - **PR #2 (`fix/wp-01a-officer-auth`):** Server-enforced Officer Passcode login (`POST /api/auth/officer-login`), fail-closed `validate_security_config()`, rate limiting (`TRUSTED_PROXY_IPS=172.18.0.1`), and officer session isolation (`51` pytest checks).
