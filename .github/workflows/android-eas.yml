@@ -1,0 +1,64 @@
+# Nivaran Android APK Build (Expo EAS)
+#
+# Automatically runs when citizen-app/** changes on main (or via workflow_dispatch).
+# Requires the EXPO_TOKEN repository secret (expo.dev -> Account -> Access Tokens).
+# If EXPO_TOKEN is not configured yet, this workflow still succeeds and skips the
+# cloud EAS queue step with a notice so teammate pushes are never blocked.
+
+name: Android APK Build (Expo EAS)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "citizen-app/**"
+      - ".github/workflows/android-eas.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: android-eas-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  eas-build-android:
+    name: Citizen app check & EAS Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: citizen-app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: citizen-app/package-lock.json
+
+      - run: npm ci
+      - run: npx tsc --noEmit
+
+      - name: Check EXPO_TOKEN secret
+        id: check_token
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          if [ -n "${EXPO_TOKEN}" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::EXPO_TOKEN secret is not set yet; skipping automatic EAS APK build. Add EXPO_TOKEN in GitHub Secrets to enable zero-touch Android builds."
+          fi
+
+      - name: Setup Expo and EAS CLI
+        if: steps.check_token.outputs.configured == 'true'
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          packager: npm
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Queue EAS Android preview APK build
+        if: steps.check_token.outputs.configured == 'true'
+        run: eas build --platform android --profile preview --non-interactive --no-wait

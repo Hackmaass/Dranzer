@@ -8,7 +8,7 @@
 
 > **Live Web Command Centre:** [`https://nivaran.3.27.224.177.sslip.io`](https://nivaran.3.27.224.177.sslip.io)  
 > **Interactive OpenAPI Docs:** [`https://nivaran.3.27.224.177.sslip.io/docs`](https://nivaran.3.27.224.177.sslip.io/docs)  
-> **Android App Build (Expo EAS):** [`4d1dc2fa-6b8d-42c7-95be-162cf32a8754`](https://expo.dev/accounts/atharvchaskar/projects/nivaran-citizen/builds/4d1dc2fa-6b8d-42c7-95be-162cf32a8754) · [Download Direct `.apk`](https://expo.dev/artifacts/eas/7-mFrp53zuueJuHoR-Rdnh-MncNmqQx6wuA2c5XtG-c.apk)
+> **Android App Build (Expo EAS):** [`37316410-9ee2-48e7-adac-7897730cc423`](https://expo.dev/accounts/atharvchaskar/projects/nivaran-citizen/builds/37316410-9ee2-48e7-adac-7897730cc423) · [Download Direct `.apk`](https://expo.dev/artifacts/eas/DmGpbOMG6i8z2WChIpjtnJwB3PFeqNzQ0v7BNKQe3Js.apk)
 
 ---
 
@@ -101,7 +101,7 @@ Hackfusion/
 │   ├── app/services/                  # DB repository (PG + CSV fallback), Gemini, Embeddings, ElevenLabs TTS,
 │   │                                  # WhatsApp/Twilio Outreach & Voice Gather, Command Assistant, Audit Hasher, Langfuse
 │   ├── scripts/                       # seed_supabase.py, verify_demo_scenarios.py, verify_live_stack.py
-│   ├── tests/                         # 19 pytest verification tests (policy gate, privacy/EXIF, duplicates, lifecycle/outreach)
+│   ├── tests/                         # 51 pytest verification tests (auth/RBAC, policy gate, privacy/EXIF, duplicates, lifecycle)
 │   └── Dockerfile                     # Python 3.12 + uv frozen production container
 │
 ├── database/schema.sql            # PostgreSQL 16 + pgvector schema, HNSW vector indexes, RLS & RPC similarity functions
@@ -120,7 +120,7 @@ Hackfusion/
 ## Key Platform Capabilities
 
 ### 1. Citizen Mobile App (Android `.apk` & Web)
-- **Installable Android Build:** [`https://expo.dev/accounts/atharvchaskar/projects/nivaran-citizen/builds/4d1dc2fa-6b8d-42c7-95be-162cf32a8754`](https://expo.dev/accounts/atharvchaskar/projects/nivaran-citizen/builds/4d1dc2fa-6b8d-42c7-95be-162cf32a8754) ([Direct APK](https://expo.dev/artifacts/eas/7-mFrp53zuueJuHoR-Rdnh-MncNmqQx6wuA2c5XtG-c.apk))
+- **Installable Android Build:** [`https://expo.dev/accounts/atharvchaskar/projects/nivaran-citizen/builds/37316410-9ee2-48e7-adac-7897730cc423`](https://expo.dev/accounts/atharvchaskar/projects/nivaran-citizen/builds/37316410-9ee2-48e7-adac-7897730cc423) ([Direct APK](https://expo.dev/artifacts/eas/DmGpbOMG6i8z2WChIpjtnJwB3PFeqNzQ0v7BNKQe3Js.apk))
 - **Multilingual AI Intake:** Natural-language input in **English, मराठी, or हिन्दी**, paired with on-device voice note recording (`expo-audio` → Gemini 2.5 Flash transcription/translation).
 - **Mandatory Draft Confirmation Gate:** Citizens inspect AI-extracted category, normalized English text, location (`taluka` + `locality`), urgency, image advisory, and missing details before clicking **Confirm & Submit**.
 - **Privacy & Anonymous Reporting:** Toggling *Hide my identity* strips image EXIF GPS tags and coarsens spatial coordinates to the taluka centroid.
@@ -184,7 +184,7 @@ docker compose up -d --build
 
 ### 2. Local Development (Backend + Web + Mobile)
 ```bash
-# Backend + Unit Suite (19/19 deterministic offline-capable tests)
+# Backend + Unit Suite (51 deterministic offline-capable tests)
 cd backend
 uv sync
 uv run pytest -v
@@ -202,7 +202,29 @@ npx tsc --noEmit
 npx expo start
 ```
 
-See [`docs/architecture.md`](docs/architecture.md) for deep technical internals, [`docs/engineering.md`](docs/engineering.md) for EC2, Supabase seeding, and Expo EAS `.apk` build pipelines, and [`docs/datasets.md`](docs/datasets.md) for dataset intelligence.
+See [`docs/architecture.md`](docs/architecture.md) for deep technical internals, [`docs/engineering.md`](docs/engineering.md) for EC2, CI/CD, Supabase seeding, and Expo EAS `.apk` build runbooks, and [`docs/datasets.md`](docs/datasets.md) for dataset intelligence.
+
+---
+
+## Team Deployment & CI/CD Cycle
+
+Collaborators deploy **without needing EC2 `.pem` keys or `.env` files locally** — all automated production deployments go through GitHub Actions on `Atharvchaskar008/Nivaran`:
+
+1. **Branch from latest `main`:**
+   ```bash
+   git fetch origin && git checkout -b feat/your-change origin/main
+   ```
+2. **Open a Pull Request into `main`:**
+   - [`.github/workflows/ci-cd.yml`](.github/workflows/ci-cd.yml) runs `Backend tests` (`uv run --frozen pytest -q`), `Officer dashboard build` (`npm run build`), and `Citizen app typecheck` (`npx tsc --noEmit`).
+3. **Merge PR to `main` → Auto-Deploy Web & Backend:**
+   - Merging into `main` triggers **Deploy to EC2** over SSH into `~/Hackfusion-4.0`, runs `git pull --ff-only origin main` + `docker compose up -d --build` (with `VITE_API_BASE_URL=https://nivaran.3.27.224.177.sslip.io`), and verifies `/api/health` and `/`.
+   - *(Docs-only commits matching `**.md`, `docs/**`, or `LICENSE` skip EC2 rebuilds via `paths-ignore`; use **Actions → CI & Deploy → Run workflow** for manual deploys.)*
+4. **Citizen Android `.apk` Builds (`citizen-app/`):**
+   - [`.github/workflows/android-eas.yml`](.github/workflows/android-eas.yml) runs TypeScript checks on `citizen-app/**` changes and automatically queues `eas build --platform android --profile preview` once `EXPO_TOKEN` is added to repository secrets (or teammates invited on Expo can run `cd citizen-app && eas build -p android --profile preview` manually).
+5. **Officer Command Centre Login:**
+   - After PR #2 (`officer-login`), `https://nivaran.3.27.224.177.sslip.io` requires the server-configured `DEMO_OFFICER_PASSCODE` (ask the repo owner for the live passcode; never commit `.env` or passcodes to Git).
+
+See [`docs/engineering.md`](docs/engineering.md) (Section 6) for the complete deployment status, EC2 setup, and pre-merge checklist for open PR #3.
 
 ---
 
