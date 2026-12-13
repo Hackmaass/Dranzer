@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import math
 from typing import Any
@@ -12,6 +11,7 @@ from google.genai import types
 
 from app.config import Settings
 from app.security import scrub_pii
+from app.services.media_service import decode_audio_payload
 
 
 def _deterministic_fallback_embedding(text: str, dims: int = 768) -> list[float]:
@@ -59,10 +59,10 @@ class EmbeddingService:
         if safe_text:
             contents.append(safe_text)
         if audio_base64:
-            raw_audio = base64.b64decode(audio_base64.split(",")[-1])
-            contents.append(
-                types.Part.from_bytes(data=raw_audio, mime_type=audio_mime_type or "audio/mp4")
-            )
+            decoded = decode_audio_payload(audio_base64, audio_mime_type)
+            if decoded is not None:
+                raw_audio, norm_mime = decoded
+                contents.append(types.Part.from_bytes(data=raw_audio, mime_type=norm_mime))
         if image_bytes:
             contents.append(
                 types.Part.from_bytes(data=image_bytes, mime_type=image_mime_type or "image/jpeg")

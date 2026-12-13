@@ -11,6 +11,49 @@ from PIL import ExifTags, Image
 ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/jpg", "image/png", "image/webp"}
 MAX_IMAGE_BYTES = 10 * 1024 * 1024  # 10 MB
 
+ALLOWED_AUDIO_TYPES = {
+    "audio/webm",
+    "audio/mp4",
+    "audio/mpeg",
+    "audio/ogg",
+    "audio/wav",
+    "audio/aac",
+    "audio/flac",
+}
+_AUDIO_MIME_ALIASES = {
+    "audio/m4a": "audio/mp4",
+    "audio/x-m4a": "audio/mp4",
+    "audio/mp3": "audio/mpeg",
+    "audio/x-wav": "audio/wav",
+}
+
+
+def normalize_audio_mime(audio_mime_type: str | None) -> str:
+    """Strip codec parameters (e.g. ';codecs=opus') and normalize audio MIME types for Gemini."""
+    base = (audio_mime_type or "").split(";", 1)[0].strip().lower()
+    if not base:
+        return "audio/mp4"
+    mapped = _AUDIO_MIME_ALIASES.get(base, base)
+    return mapped if mapped in ALLOWED_AUDIO_TYPES else "audio/mp4"
+
+
+def decode_audio_payload(
+    audio_base64: str | None,
+    audio_mime_type: str | None,
+) -> tuple[bytes, str] | None:
+    """Decode base64 audio payload (with optional data URI prefix) and normalize its MIME."""
+    if not audio_base64 or not audio_base64.strip():
+        return None
+    import base64
+
+    try:
+        raw_audio = base64.b64decode(audio_base64.split(",")[-1], validate=False)
+    except Exception:
+        return None
+    if not raw_audio:
+        return None
+    return raw_audio, normalize_audio_mime(audio_mime_type)
+
 _GPS_TAG_ID = next((k for k, v in ExifTags.TAGS.items() if v == "GPSInfo"), 34853)
 
 

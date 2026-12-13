@@ -1,5 +1,5 @@
 import { citizenHeadingFont, citizenBodyFont } from "../theme";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   ScrollView,
   StyleSheet,
@@ -9,7 +9,12 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { citizenApi, type CitizenGrievance, type IntakeDraftResponse } from "../api/client";
+import {
+  citizenApi,
+  type CategoryItem,
+  type CitizenGrievance,
+  type IntakeDraftResponse,
+} from "../api/client";
 import { EvidencePicker } from "../components/EvidencePicker";
 import { LanguageSelector } from "../components/LanguageSelector";
 import { TtsPlayButton } from "../components/TtsPlayButton";
@@ -44,11 +49,29 @@ export function ChatIntakeScreen({
   const [audioMime, setAudioMime] = useState<string | null>(null);
   const [anonymous, setAnonymous] = useState(false);
 
+  const [categories, setCategories] = useState<CategoryItem[]>([]);
   const [draft, setDraft] = useState<IntakeDraftResponse | null>(null);
+  const [editedTranscript, setEditedTranscript] = useState("");
+  const [selectedCategoryId, setSelectedCategoryId] = useState("");
   const [uploadedImageUrl, setUploadedImageUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lastCreated, setLastCreated] = useState<CitizenGrievance | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    citizenApi
+      .getCategories(baseUrl)
+      .then((rows) => {
+        if (active && Array.isArray(rows)) setCategories(rows);
+      })
+      .catch(() => {
+        // Optional category list fallback handled gracefully on Draft card
+      });
+    return () => {
+      active = false;
+    };
+  }, [baseUrl]);
 
   const handlePrepareDraft = async () => {
     if (!token) return;
@@ -89,6 +112,8 @@ export function ChatIntakeScreen({
         anonymous,
       });
       setDraft(res);
+      setEditedTranscript(res.transcript_text || text);
+      setSelectedCategoryId(res.suggested_category_id);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to prepare draft");
     } finally {
@@ -98,14 +123,24 @@ export function ChatIntakeScreen({
 
   const handleConfirmSubmit = async () => {
     if (!token || !draft) return;
+    const finalTranscript = editedTranscript.trim() || draft.transcript_text || text;
+    if (finalTranscript.length < 5) {
+      setError("Please type or edit at least 5 characters describing the issue before submitting.");
+      return;
+    }
+    const chosenCatId = selectedCategoryId || draft.suggested_category_id;
+    const chosenCat = categories.find((c) => c.category_id === chosenCatId);
+    const transcriptChanged = finalTranscript !== (draft.transcript_text || "").trim();
+    const forceHide = Boolean(anonymous || draft.identity_hiding_preview || chosenCat?.identity_hiding);
+
     setBusy(true);
     setError(null);
     try {
       const created = await citizenApi.submitConfirmedGrievance(baseUrl, token, {
-        raw_complaint_text: draft.transcript_text || text,
-        english_complaint_text: draft.english_complaint_text,
+        raw_complaint_text: finalTranscript,
+        english_complaint_text: transcriptChanged ? finalTranscript : draft.english_complaint_text,
         original_language: draft.detected_language || language,
-        category_id: draft.suggested_category_id,
+        category_id: chosenCatId,
         broad_location_taluka: draft.broad_location_taluka,
         broad_location_locality: draft.broad_location_locality,
         geo_lat: draft.geo_lat,
@@ -116,7 +151,7 @@ export function ChatIntakeScreen({
         audio_mime_type: audioMime,
         sentiment: draft.sentiment,
         confidence_score: draft.confidence_score,
-        anonymous: anonymous || draft.identity_hiding_preview,
+        anonymous: forceHide,
         citizen_name: anonymous ? undefined : citizenName,
         citizen_phone: anonymous ? undefined : citizenPhone,
         confirmed_by_citizen: true,
@@ -232,10 +267,44 @@ export function ChatIntakeScreen({
           <Text style={styles.title}>{t.confirmCardTitle}</Text>
 
           <View style={styles.draftBox}>
+            <Text style={styles.bold}>Transcript (Edit if voice heard wrong):</Text>
+            <TextInput
+              multiline
+              numberOfLines={3}
+              value={editedTranscript}
+              onChangeText={setEditedTranscript}
+              style={styles.draftInput}
+            />
+
             <Text style={styles.draftRow}>
               <Text style={styles.bold}>Category: </Text>
-              {draft.suggested_category_id} — {draft.suggested_category} ({draft.suggested_subcategory})
+              {(categories.find((c) => c.category_id === selectedCategoryId)?.category_id || draft.suggested_category_id)} —{" "}
+              {(categories.find((c) => c.category_id === selectedCategoryId)?.subcategory || draft.suggested_subcategory)}
             </Text>
+
+            {categories.length > 0 ? (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.chipRow}
+              >
+                {categories.map((cat) => {
+                  const active = (selectedCategoryId || draft.suggested_category_id) === cat.category_id;
+                  return (
+                    <TouchableOpacity
+                      key={cat.category_id}
+                      onPress={() => setSelectedCategoryId(cat.category_id)}
+                      style={[styles.catChip, active && styles.catChipActive]}
+                    >
+                      <Text style={[styles.catChipText, active && styles.catChipTextActive]}>
+                        {cat.category_id}: {cat.subcategory}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            ) : null}
+
             <Text style={styles.draftRow}>
               <Text style={styles.bold}>Location: </Text>
               {draft.broad_location_locality}, {draft.broad_location_taluka}
@@ -260,7 +329,8 @@ export function ChatIntakeScreen({
                 Missing details suggested: {draft.missing_details.join("; ")}
               </Text>
             ) : null}
-            {draft.requires_human_review_preview ? (
+            {draft.requires_human_review_preview ||
+            categories.find((c) => c.category_id === selectedCategoryId)?.sensitive ? (
               <Text style={styles.privacyTag}>
                 Policy Note: Sensitive / human-review category (auto-close disabled).
               </Text>
@@ -376,6 +446,43 @@ const styles = StyleSheet.create({
     borderColor: "#bfdbfe",
     padding: 12,
     gap: 6,
+  },
+  draftInput: {
+    borderWidth: 1,
+    borderColor: "#93c5fd",
+    borderRadius: 8,
+    padding: 8,
+    backgroundColor: "#ffffff",
+    fontFamily: citizenBodyFont,
+    fontSize: 15,
+    color: "#0f172a",
+    minHeight: 64,
+    textAlignVertical: "top",
+  },
+  chipRow: {
+    gap: 6,
+    paddingVertical: 4,
+  },
+  catChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: "#bfdbfe",
+    backgroundColor: "#ffffff",
+  },
+  catChipActive: {
+    backgroundColor: "#2563eb",
+    borderColor: "#2563eb",
+  },
+  catChipText: {
+    fontFamily: citizenBodyFont,
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#1e3a8a",
+  },
+  catChipTextActive: {
+    color: "#ffffff",
   },
   draftRow: { fontFamily: citizenBodyFont, fontSize: 16, color: "#0a0a0a", lineHeight: 23 },
   bold: { fontWeight: "700", color: "#1e3a8a" },

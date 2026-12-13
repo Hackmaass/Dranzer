@@ -8,6 +8,19 @@ export function getDefaultApiBaseUrl(): string {
   return PRODUCTION_COMMAND_CENTRE_URL;
 }
 
+export interface CategoryItem {
+  category_id: string;
+  category: string;
+  subcategory: string;
+  responsible_department_id: string;
+  responsible_department: string;
+  sla_days: number;
+  sensitive: boolean;
+  identity_hiding: boolean;
+  default_priority: string;
+  auto_resolution_allowed: boolean;
+}
+
 export interface IntakeDraftResponse {
   detected_language: string;
   transcript_text: string;
@@ -80,6 +93,9 @@ async function apiRequest<T>(
 export const citizenApi = {
   checkHealth: (baseUrl: string) =>
     apiRequest<{ status: string; mode?: string }>(baseUrl, "/api/health", null),
+
+  getCategories: (baseUrl: string) =>
+    apiRequest<CategoryItem[]>(baseUrl, "/api/categories", null),
 
   getCitizenToken: (
     baseUrl: string,
@@ -189,7 +205,7 @@ export const citizenApi = {
     baseUrl: string,
     token: string,
     payload: { text: string; language: "en" | "mr" | "hi" }
-  ): Promise<{ bytes: ArrayBuffer; contentType: string }> => {
+  ): Promise<{ bytes: ArrayBuffer; contentType: string; provider: string }> => {
     const res = await fetch(`${baseUrl.replace(/\/$/, "")}/api/tts`, {
       method: "POST",
       headers: {
@@ -203,6 +219,7 @@ export const citizenApi = {
     }
     const bytes = await res.arrayBuffer();
     const contentType = res.headers.get("content-type") || "audio/mpeg";
-    return { bytes, contentType };
+    const provider = res.headers.get("x-tts-provider") || "unknown";
+    return { bytes, contentType, provider };
   },
 };

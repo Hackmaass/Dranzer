@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-import base64
 import json
+import logging
+import re
 from typing import Any
 
 from google import genai
@@ -11,39 +12,50 @@ from google.genai import types
 
 from app.config import Settings
 from app.security import scrub_pii
+from app.services.geo_service import NANDED_TALUKA_CENTROIDS
+from app.services.media_service import decode_audio_payload
+
+logger = logging.getLogger(__name__)
 
 _KEYWORD_CATEGORY_HINTS: list[tuple[tuple[str, ...], str]] = [
-    (("exposed wire", "live wire", "electric shock", "short circuit", "sparking wire", "तार", "करंट", "बिजली"), "C010"),
-    (("harassment", "stalking", "women safety", "molest", "eve teasing", "महिला", "छेड़छाड़", "छेडछाड"), "C017"),
+    (("exposed wire", "exposed electric wire", "live wire", "live electric", "electric wire", "electric shock", "short circuit", "sparking wire", "sparking", "तार", "करंट", "बिजली", "स्पार्किंग", "वीज"), "C010"),
+    (("harassment", "stalking", "women safety", "molest", "eve teasing", "महिला", "छेड़छाड़", "छेडछाड", "पाठलाग"), "C017"),
     (("child", "minor", "child labour", "child abuse", "बाल", "मुलगा", "मुलगी"), "C018"),
     (("threat", "attack", "violence", "weapon", "assault", "public safety", "धमकी", "हल्ला"), "C026"),
-    (("medical", "hiv", "confidential", "abortion", "mental health", "clinic privacy", "गोपनीय", "आरोग्य"), "C030"),
-    (("pothole", "road", "highway", "tar", "खड्डा", "रस्ता", "सड़क"), "C001"),
-    (("footpath", "sidewalk", "pavement", "पदपथ"), "C002"),
-    (("leak", "pipeline", "pipe", "water leaking", "पाइप", "गळती", "लीकेज"), "C003"),
-    (("irregular water", "no water", "water supply", "पाणी", "पानी"), "C004"),
-    (("dirty water", "contaminated", "water quality", "अस्वच्छ पाणी", "गंदा पानी"), "C005"),
-    (("garbage", "waste", "trash", "collection", "कचरा"), "C006"),
-    (("dump", "litter", "garbage pile", "कचरा ढीग"), "C007"),
-    (("drain", "drainage", "flood", "waterlogging", "sewer", "नाला", "गटार", "नाली"), "C008"),
-    (("streetlight", "street light", "lamp", "dark road", "दिवा", "बत्ती"), "C009"),
-    (("ration", "pds", "grain", "wheat", "rice", "राशन", "रेशन"), "C025"),
-    (("bus", "shelter", "bus stop", "transport", "बस"), "C021"),
-    (("school", "classroom", "washroom", "शाळा", "स्कूल"), "C020"),
-    (("welfare", "pension", "scheme", "योजना"), "C019"),
-    (("certificate", "residence", "revenue", "record", "प्रमाणपत्र", "सातबारा"), "C013"),
-    (("land record", "mutation", "ferfar", "फेरफार"), "C014"),
-    (("veterinary", "livestock", "cattle", "पशु"), "C024"),
-    (("canal", "irrigation", "कालवा", "सिंचन"), "C023"),
-    (("crop", "fertilizer", "agriculture", "शेती", "किसान"), "C022"),
-    (("storm", "flooding", "cyclone", "पूर", "वादळ"), "C027"),
-    (("gram panchayat", "village", "panchayat", "ग्रामपंचायत"), "C015"),
-    (("park", "garden", "playground", "उद्यान"), "C016"),
-    (("toilet", "sanitation", "स्वच्छता", "शौचालय"), "C012"),
-    (("hospital", "phc", "health centre", "दवाखाना", "अस्पताल"), "C011"),
-    (("repeated", "unresolved", "still not fixed", "पुन्हा", "बार बार"), "C029"),
+    (("medical", "hiv", "confidential", "abortion", "mental health", "clinic privacy", "गोपनीय"), "C030"),
     (("wrong department", "misrouted"), "C028"),
+    (("repeated", "unresolved", "still not fixed", "पुन्हा", "बार बार"), "C029"),
+    (("storm", "flooding", "cyclone", "पूर", "वादळ", "अतिवृष्टी"), "C027"),
+    (("streetlight", "street light", "lamp", "dark road", "दिवा", "बत्ती", "अंधार", "अंधारात"), "C009"),
+    (("footpath", "sidewalk", "pavement", "पदपथ"), "C002"),
+    (("pothole", "tar road", "damaged road", "खड्डा", "खड्डे", "रस्ता", "सड़क"), "C001"),
+    (("dirty water", "contaminated", "muddy", "water quality", "अस्वच्छ पाणी", "गंदा पानी", "दुर्गंधी"), "C005"),
+    (("irregular water", "no water", "water supply", "पानी सप्लाई", "अनियमित पाणी", "नल", "पाणी पुरवठा"), "C004"),
+    (("leak", "pipeline", "pipe", "water leaking", "पाइप", "पाईपलाईन", "गळती", "लीकेज"), "C003"),
+    (("drain", "drainage", "waterlogging", "sewer", "नाला", "गटार", "नाली"), "C008"),
+    (("dump", "litter", "garbage pile", "open dumping", "कचरा ढीग"), "C007"),
+    (("garbage", "waste", "trash", "waste collection", "कचरा", "कचरा गाडी"), "C006"),
+    (("toilet", "sanitation", "स्वच्छता", "शौचालय"), "C012"),
+    (("hospital", "phc", "health centre", "doctor", "दवाखाना", "अस्पताल", "आरोग्य केंद्र"), "C011"),
+    (("land record", "mutation", "ferfar", "फेरफार"), "C014"),
+    (("certificate", "residence", "revenue", "record", "प्रमाणपत्र", "दाखला", "उत्पन्नाचा"), "C013"),
+    (("gram panchayat", "gramsevak", "panchayat", "ग्रामपंचायत", "ग्रामसेवक"), "C015"),
+    (("park", "garden", "playground", "उद्यान", "बगीचा"), "C016"),
+    (("welfare", "pension", "scheme", "योजना", "पेन्शन"), "C019"),
+    (("school", "classroom", "शालेय", "शाळा", "स्कूल", "वर्ग"), "C020"),
+    (("bus", "shelter", "bus stop", "transport", "बस"), "C021"),
+    (("canal", "irrigation", "कालवा", "सिंचन"), "C023"),
+    (("crop", "fertilizer", "agriculture", "शेती", "किसान", "खत", "शेतकरी", "पीक"), "C022"),
+    (("veterinary", "livestock", "cattle", "पशु", "वैद्यकीय"), "C024"),
+    (("ration", "pds", "grain", "wheat", "rice", "राशन", "रेशन", "धान्य"), "C025"),
 ]
+
+
+def _matches_keyword(text: str, kw: str) -> bool:
+    """Match keywords on word/script boundaries to avoid mid-word collisions ('park' != 'sparking', 'पूर' != 'अर्धापूर')."""
+    if any("\u0900" <= ch <= "\u097f" for ch in kw):
+        return re.search(rf"(?<![\u0900-\u097f]){re.escape(kw)}(?![\u0900-\u097f])", text) is not None
+    return re.search(rf"(?<![a-z0-9]){re.escape(kw)}(?:s|es|ed|ing)?(?![a-z0-9])", text) is not None
 
 
 class GeminiService:
@@ -66,20 +78,44 @@ class GeminiService:
         has_image: bool,
         language: str,
     ) -> dict[str, Any]:
-        safe_text = scrub_pii(complaint_text or "")
+        cat_map = {c["category_id"]: c for c in categories}
+        safe_text = scrub_pii(complaint_text or "").strip()
         if not safe_text and has_audio:
-            safe_text = "Spoken grievance audio submitted for multimodal transcription."
+            # Never default untranscribed audio to C001 (Potholes); route to coordination review with low confidence.
+            fallback_cid = "C028" if "C028" in cat_map else (categories[0]["category_id"] if categories else "C028")
+            cat = cat_map.get(fallback_cid, {})
+            return {
+                "detected_language": language if language != "auto" else "mr",
+                "transcript_text": "[Voice recording needs manual text verification]",
+                "english_complaint_text": "Spoken audio complaint awaiting manual transcript and category verification.",
+                "suggested_category_id": cat.get("category_id", fallback_cid),
+                "urgency": "MEDIUM",
+                "sentiment": "Concerned",
+                "confidence_score": 0.35,
+                "missing_details": [
+                    "Voice audio could not be transcribed automatically; please edit transcript text and pick the matching category before submitting."
+                ],
+                "ai_summary": f"Voice grievance awaiting citizen transcript confirmation in {locality or taluka or 'Nanded'}.",
+                "ai_image_assessment": (
+                    "AI Visual Assessment (Recommendation Only, not verified fact): Complaint attachment received for officer review."
+                    if has_image
+                    else None
+                ),
+            }
+
         lower = safe_text.lower()
 
-        matched_id = "C001"
-        matched_conf = 0.78
+        matched_id: str | None = None
+        matched_conf = 0.55
         for keywords, cid in _KEYWORD_CATEGORY_HINTS:
-            if any(kw in lower for kw in keywords):
+            if any(_matches_keyword(lower, kw) for kw in keywords):
                 matched_id = cid
                 matched_conf = 0.90
                 break
 
-        cat_map = {c["category_id"]: c for c in categories}
+        if matched_id is None:
+            matched_id = "C028" if "C028" in cat_map else (categories[0]["category_id"] if categories else "C028")
+
         cat = cat_map.get(matched_id) or (categories[0] if categories else {})
 
         detected_lang = language if language != "auto" else (
@@ -92,6 +128,8 @@ class GeminiService:
             missing.append("Nearby locality or landmark")
         if len(safe_text.strip()) < 20:
             missing.append("More detail about when the issue started or severity")
+        if matched_conf < 0.85:
+            missing.append("Low automatic confidence — verify suggested category before confirming")
 
         img_note = (
             "AI Visual Assessment (Recommendation Only, not verified fact): Complaint attachment received for officer review."
@@ -103,7 +141,7 @@ class GeminiService:
             "detected_language": detected_lang,
             "transcript_text": safe_text,
             "english_complaint_text": safe_text,
-            "suggested_category_id": cat.get("category_id", "C001"),
+            "suggested_category_id": cat.get("category_id", matched_id),
             "urgency": cat.get("default_priority", "MEDIUM"),
             "sentiment": "Urgent" if cat.get("sensitive") else "Concerned",
             "confidence_score": matched_conf,
@@ -142,9 +180,14 @@ class GeminiService:
             f"- {c['category_id']}: {c['category']} -> {c['subcategory']}"
             for c in categories
         )
+        taluka_list = ", ".join(NANDED_TALUKA_CENTROIDS.keys())
         prompt = f"""
 You are Nivaran's Civic Grievance Intake Agent for Nanded district, Maharashtra.
-Analyze the citizen's complaint (text, optional spoken audio in Marathi/Hindi/English, and/or optional photo).
+Analyze the citizen's complaint (text, optional spoken audio in Marathi/Hindi/Marathwada dialect/Hinglish/English, and/or optional photo).
+Audio guidance:
+- Listen carefully to Marathi, Hindi, Hinglish, or rural spoken audio; transcribe verbatim in original script into transcript_text before normalizing accurately into english_complaint_text.
+- Canonical Nanded talukas: {taluka_list}.
+- If audio is silent or unintelligible and complaint_text is empty, set confidence_score <= 0.40 and add a missing_details note asking the citizen to type or re-record. Never fabricate complaint details.
 NEVER include personal names, phone numbers, emails, or house numbers in any output field.
 
 Allowed Categories (choose the single best category_id):
@@ -172,13 +215,19 @@ Return strict JSON matching this schema:
 """
         parts: list[Any] = [prompt]
         if audio_base64:
-            raw_audio = base64.b64decode(audio_base64.split(",")[-1])
-            parts.append(
-                types.Part.from_bytes(
-                    data=raw_audio,
-                    mime_type=audio_mime_type or "audio/mp4",
+            decoded_audio = decode_audio_payload(audio_base64, audio_mime_type)
+            if decoded_audio is None or len(decoded_audio[0]) < 128:
+                return self._heuristic_intake(
+                    complaint_text=scrubbed_input,
+                    categories=categories,
+                    taluka=taluka,
+                    locality=locality,
+                    has_audio=True,
+                    has_image=bool(image_bytes),
+                    language=language,
                 )
-            )
+            raw_audio, norm_audio_mime = decoded_audio
+            parts.append(types.Part.from_bytes(data=raw_audio, mime_type=norm_audio_mime))
         if image_bytes:
             parts.append(
                 types.Part.from_bytes(
@@ -202,7 +251,8 @@ Return strict JSON matching this schema:
                 str(data.get("english_complaint_text") or data["transcript_text"])
             )
             return data
-        except Exception:
+        except Exception as exc:
+            logger.warning("Gemini intake fallback triggered (%s)", type(exc).__name__)
             return self._heuristic_intake(
                 complaint_text=scrubbed_input,
                 categories=categories,

@@ -43,6 +43,9 @@ export function TtsPlayButton({
   const nativePlayerRef = useRef<AudioPlayer | null>(null);
 
   const stopPlayback = async () => {
+    if (Platform.OS === "web" && typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
     if (webAudioRef.current) {
       webAudioRef.current.pause();
       webAudioRef.current = null;
@@ -79,11 +82,28 @@ export function TtsPlayButton({
     setLoading(true);
     setError(null);
     try {
-      const { bytes, contentType } = await citizenApi.synthesizeTts(
+      const { bytes, contentType, provider } = await citizenApi.synthesizeTts(
         baseUrl,
         token,
         { text, language }
       );
+      if (provider === "fallback_silent") {
+        if (Platform.OS === "web" && typeof window !== "undefined" && "speechSynthesis" in window) {
+          const utter = new window.SpeechSynthesisUtterance(text);
+          utter.lang = language === "mr" ? "mr-IN" : language === "hi" ? "hi-IN" : "en-IN";
+          utter.onend = () => setPlaying(false);
+          utter.onerror = () => {
+            setPlaying(false);
+            setError("Browser speech synthesis unavailable.");
+          };
+          window.speechSynthesis.cancel();
+          window.speechSynthesis.speak(utter);
+          setPlaying(true);
+          return;
+        }
+        setError("ElevenLabs TTS audio offline — please read the written summary above.");
+        return;
+      }
       if (bytes.byteLength === 0) {
         setError("TTS returned empty audio (check ELEVENLABS_API_KEY).");
         return;

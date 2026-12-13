@@ -88,8 +88,9 @@ def create_intake_draft(
         image_bytes=img_bytes,
     )
 
-    cat = repo.get_category(str(analysis.get("suggested_category_id", "C001"))) or categories[0]
+    cat = repo.get_category(str(analysis.get("suggested_category_id", "C028"))) or categories[0]
     hide_identity = bool(cat["identity_hiding"] or body.anonymous)
+    conf_score = float(analysis.get("confidence_score", 0.85))
     geo = resolve_location_with_privacy(
         taluka=body.taluka,
         locality=body.locality,
@@ -113,12 +114,15 @@ def create_intake_draft(
         geo_lng=geo.geo_lng,
         urgency=str(analysis.get("urgency") or cat["default_priority"]),  # type: ignore[arg-type]
         sentiment=str(analysis.get("sentiment") or "Concerned"),
-        confidence_score=float(analysis.get("confidence_score", 0.85)),
+        confidence_score=conf_score,
         missing_details=list(analysis.get("missing_details") or []),
         ai_summary=str(analysis.get("ai_summary") or cat["subcategory"]),
         ai_image_assessment=analysis.get("ai_image_assessment"),
         requires_human_review_preview=bool(
-            cat["sensitive"] or cat["identity_hiding"] or not cat["auto_resolution_allowed"]
+            cat["sensitive"]
+            or cat["identity_hiding"]
+            or not cat["auto_resolution_allowed"]
+            or conf_score < cfg.auto_resolve_confidence_threshold
         ),
         identity_hiding_preview=hide_identity,
     )

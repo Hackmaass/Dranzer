@@ -7,19 +7,19 @@ This document captures what **Nivaran** runs in production today, the architectu
 | Surface / Capability | Live Endpoint / Status | Verified Implementation |
 | :--- | :--- | :--- |
 | **Officer Command Centre (`admin-web/`)** | [`https://nivaran-command-centre.vercel.app`](https://nivaran-command-centre.vercel.app) *(EC2 mirror at `nivaran.3.105.246.159.sslip.io`)* | React 19 + Vite + Tailwind + Leaflet + Lenis. Redesigned UI (PR #1), Officer Passcode Sign-In gate (`POST /api/auth/officer-login`, PR #2), live SSE stream (`/api/admin/events`), SVG infographics, grounded Command Assistant, Calling/WhatsApp Hub, 16-Taluka GIS map, Duplicate clusters, SLA Watchdog, Hash Audit log. |
-| **Citizen App (`citizen-app/`)** | Expo EAS `.apk` [`670fb4bd-8eaf-444e-aa75-7069b3d199f1`](https://expo.dev/accounts/atharvchaskar/projects/nivaran-citizen/builds/670fb4bd-8eaf-444e-aa75-7069b3d199f1) | Expo SDK 58 (Android + Web). `en`/`mr`/`hi` UI, `expo-audio` recorder, GPS/photo picker, mandatory Draft Confirmation gate, `15s` live status sync, ElevenLabs TTS button, Confirm/Dispute loop. |
-| **Backend & 5-Node AI (`backend/`)** | [`https://nivaran.3.105.246.159.sslip.io`](https://nivaran.3.105.246.159.sslip.io) (`APP_ENV=production`) | FastAPI + LangGraph (`intake` → `rag_duplicate` → `policy_gate` → `sla_watchdog` → `action_explain`), Supabase `pgvector` (`30` categories, `800` historical 768d embeddings), `300s` background SLA sweeper, Modal GPU circuit breaker (`modal_client.py`), numbered SQL migrations (`run_migrations.py`), Docker memory/log guardrails, `56/56` offline pytest suite passing. |
-| **Automated CI/CD & Security** | `Atharvchaskar008/Nivaran` (`main`) | Direct push to `main` → Vercel deploys `admin-web` (`~13–19s` calling `sslip.io`), `ci-cd.yml` runs Gitleaks secret scan + `56` pytests + preflight + selective EC2 Docker rebuild + auto disk prune (`~1m 05s` total), `android-eas.yml` queues Expo `.apk` (`EXPO_TOKEN`). No Git Org or PR gate required. |
+| **Citizen App (`citizen-app/`)** | Expo EAS `.apk` [`670fb4bd-8eaf-444e-aa75-7069b3d199f1`](https://expo.dev/accounts/atharvchaskar/projects/nivaran-citizen/builds/670fb4bd-8eaf-444e-aa75-7069b3d199f1) | Expo SDK 58 (Android + Web). `en`/`mr`/`hi` UI, `expo-audio` recorder, GPS/photo picker, editable draft transcript + 1-tap category override chips (`ChatIntakeScreen`), `15s` live status sync, localized `mr`/`hi` TTS + Web Speech fallback, Confirm/Dispute loop. |
+| **Backend & 5-Node AI (`backend/`)** | [`https://nivaran.3.105.246.159.sslip.io`](https://nivaran.3.105.246.159.sslip.io) (`APP_ENV=production`) | FastAPI + LangGraph (`intake` → `rag_duplicate` → `policy_gate` → `sla_watchdog` → `action_explain`), Supabase `pgvector` (`30` categories, `800` historical 768d embeddings), `300s` background SLA sweeper, Modal GPU circuit breaker (`modal_client.py`), numbered SQL migrations (`run_migrations.py`), Docker memory/log guardrails, `60/60` pytest suite + `evals/eval_suite.py` passing (`100%` golden / `0.6809` SLA baseline ROC-AUC). |
+| **Automated CI/CD & Security** | `Atharvchaskar008/Nivaran` (`main`) | Direct push to `main` → Vercel deploys `admin-web` (`~13–42s` calling `sslip.io`), `ci-cd.yml` runs Gitleaks secret scan + `60` pytests/evals + preflight + selective EC2 Docker rebuild + auto disk prune (`~1m 22s` total), `android-eas.yml` queues Expo `.apk` (`EXPO_TOKEN`). No Git Org or PR gate required. |
 
 ### What We Stuck With (Deployment Architecture Decision)
 - **Kept Backend on AWS EC2 (`t3.small`, `3.105.246.159.sslip.io`) + Frontend on Vercel (`nivaran-command-centre.vercel.app`) + DB/Vectors/Storage on Supabase + Heavy GPU on Modal** rather than shifting the backend to **Render**.
 - **Measured 36-Hour Hackathon Rationale:** Current CI/CD ships backend fixes live to EC2 in **`~1m 05s` (`32–65s` Docker rebuild)** and Vercel UI updates in **`13–19s`** with **0 cold starts** and **no build-minute quota**. Shifting to Render would slow deploys to **`3–8+ min`**, enforce a `500` build-min/mo cap + `512 MB RAM` / `0.1 CPU` / `15-min` sleep on Free, and break existing `.apk` installs unless DNS/rebuilds ran first.
 
-### Known Active Gaps to Resolve Next
-1. **Voice STT/TTS & Misclassification Bugs (Urgent):**
-   - `VoiceRecorder.tsx` sends browser MIME strings like `audio/webm;codecs=opus`; `gemini_service.py` passes them raw to Gemini, and any exception silently triggers `_heuristic_intake()` which defaults empty audio text to `C001` (*Potholes*).
-   - `ChatIntakeScreen.tsx` hides `draft.transcript_text` on confirmation and has no category override; `tts_service.py` ignores `language` and returns 250ms silence (`_silent_wav_bytes`) on error.
-2. **Open PR #3 (`feat/wp-01b-citizen-identity`):** Adds verified citizen phone OTP (`citizen_accounts` table, `CITIZEN_IDENTITY_PEPPER >= 32` chars, and requires `CITIZEN_OTP_PROVIDER=twilio` with `TWILIO_VERIFY_SERVICE_SID` under `APP_ENV=production`). Do not merge onto production until those env vars + SQL table are applied.
+### Completed Recently & Active Backlog
+1. **Voice STT/TTS & Eval Baseline (Completed):**
+   - `media_service.py` now normalizes `;codecs=opus` parameters across both `gemini_service.py` and `embedding_service.py`, `gemini_service.py` eliminates silent `C001` pothole fallbacks and mid-word substring collisions, `tts_service.py` localizes `mr`/`hi` summaries + Web Speech fallback in `TtsPlayButton.tsx`, and `ChatIntakeScreen.tsx` lets citizens edit transcripts & override categories before submitting.
+   - `backend/evals/eval_suite.py` establishes reproducible benchmarks (`100.0%` on 32 golden `en`/`mr`/`hi`/adversarial cases with `0` safety/PII leaks; `79.2%` heuristic baseline on 120 historical rows; **`0.6809` ROC-AUC / `0.2476` Brier Score** SLA baseline across `496` resolved rows).
+2. **Open PR #3 (`feat/wp-01b-citizen-identity`) & PR #4 (`feat/wp-01c-media-security`):** Both currently need rebase onto `main`, numbered SQL migrations (`database/migrations/002_*.sql`), and live Twilio/bucket verification before merging.
 
 ---
 
@@ -59,8 +59,7 @@ Every production interaction already creates labeled feedback (stored PII-scrubb
 ---
 
 ## 5. Next Execution Order
-1. **Fix STT/TTS bugs** (`VoiceRecorder.tsx`, `gemini_service.py`, `ChatIntakeScreen.tsx`, `tts_service.py`) so spoken Marathi/Hindi never silently files `C001`.
-2. **Resolve PR #3** (`feat/wp-01b-citizen-identity` Twilio Verify setup or defer for hackathon demo simplicity).
-3. **Ship Tier-1 ML + Noise Triage** (`scikit-learn` SLA & Category ensemble + `pHash` / Laplacian image checks + Quarantined Noise tab).
-4. **Add Tier-2 Modal GPU (`YOLOv8` + Faster-Whisper + `ffmpeg` Video) + `n8n` webhooks.**
-5. **Final Verification & Pitch:** Run `verify_live_stack.py` + `verify_demo_scenarios.py`, audit PII-free Langfuse traces, and finalize the 6-slide PPT + 2–5 min demo video.
+1. **Ship Tier-1 Calibrated ML + Quarantined Noise Triage** (`scikit-learn` SLA & Category ensemble beating the `0.6809` SLA ROC-AUC & `79.2%` historical heuristic baselines on `backend/evals/eval_suite.py`, plus `validity_score < 0.30` Noise tab in `admin-web`).
+2. **Resolve PR #3 & PR #4** (`feat/wp-01b-citizen-identity` + `feat/wp-01c-media-security` rebased with `database/migrations/`).
+3. **Add Tier-2 Modal GPU (`YOLOv8` + Faster-Whisper + `ffmpeg` Video + privacy face/plate blur via `ModalInferenceClient`) + `n8n` webhooks.**
+4. **Final Verification & Pitch:** Run `verify_live_stack.py` + `verify_demo_scenarios.py` on live EC2, audit PII-free Langfuse traces, and finalize the 6-slide PPT + 2–5 min demo video.

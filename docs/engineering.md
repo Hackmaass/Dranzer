@@ -73,6 +73,14 @@ uv run pytest -v
 | `tests/test_lifecycle.py` | Verifies mandatory confirmation gate, citizen dispute/reopen flow (`auto_resolution_allowed = False`), RBAC role boundaries, ElevenLabs/fallback TTS audio, full dossier, custom outreach, and Command Assistant |
 | `tests/test_auth.py` | Verifies fail-closed JWT/passcode startup validation, officer login rate limiting, token tampering rejection, and RBAC boundary isolation |
 | `tests/test_devops_guardrails.py` | Verifies SQL migration ordering/skip logic, `REQUIRE_REMOTE_STORAGE` ephemeral disk protection, and `ModalCircuitBreaker` state transitions & fallback |
+| `tests/test_evals_suite.py` | Runs quantitative safety/eval gates (`backend/evals/eval_suite.py`), audio `;codecs=` MIME normalization, anti-`C001` fallback checks, and `mr`/`hi` TTS localization |
+
+### Quantitative AI / ML Eval Benchmark (`backend/evals/eval_suite.py`)
+```bash
+cd backend
+uv run --no-sync python evals/eval_suite.py --strict
+```
+Validates `32` multilingual/adversarial cases (`golden_cases.json`), `120` stratified historical samples, `496` resolved SLA rows (`ROC-AUC`, `PR-AUC`, `Brier Score`), duplicate cosine precision/recall (`0.72–0.86`), and `0%` sensitive/PII leaks (`baseline_report.json`).
 
 ### Live Integration Verification Scripts
 
@@ -142,7 +150,7 @@ npx eas build:list --platform android --limit 5
   - **PR #2 (`fix/wp-01a-officer-auth`):** Server-enforced Officer Passcode login (`POST /api/auth/officer-login`), fail-closed `validate_security_config()`, rate limiting (`TRUSTED_PROXY_IPS=172.18.0.1`), and officer session isolation (`51` pytest checks).
 - **Production Guardrails in `docker-compose.yml` & `ci-cd.yml`:**
   - Containers enforce `restart: unless-stopped`, memory/CPU bounds (`1200m` / `1.5` CPU on `backend`, `192m` / `0.5` CPU on `admin-web`), and bounded `json-file` log rotation (`20m` x `3`), with `.dockerignore` shrinking build context.
-  - `ci-cd.yml` runs MIT Gitleaks secret scanning (`.gitleaks.toml`), `56` pytests, migration/startup preflight, selective container rebuilds (skipping unused rebuilds), automated `docker image/builder prune`, and supports seamless custom-DNS cutover via repository variable `API_BASE_URL` (defaulting to `https://nivaran.3.105.246.159.sslip.io`).
+  - `ci-cd.yml` runs MIT Gitleaks secret scanning (`.gitleaks.toml`), `60` pytests/evals, migration/startup preflight, selective container rebuilds (skipping unused rebuilds), automated `docker image/builder prune`, and supports seamless custom-DNS cutover via repository variable `API_BASE_URL` (defaulting to `https://nivaran.3.105.246.159.sslip.io`).
 - **Automated Web CI/CD Active:** [`.github/workflows/ci-cd.yml`](../.github/workflows/ci-cd.yml) is wired with GitHub repository secrets (`EC2_HOST`, `EC2_USER`, `EC2_SSH_KEY`) and a read-only GitHub Deploy Key (`ec2-nivaran-readonly`) on EC2 so the private repo pulls over SSH cleanly.
 - **Automated Android CI/CD Active:** [`.github/workflows/android-eas.yml`](../.github/workflows/android-eas.yml) runs `npx tsc --noEmit` on `citizen-app/**` changes and automatically queues EAS preview `.apk` builds using `EXPO_TOKEN`.
 

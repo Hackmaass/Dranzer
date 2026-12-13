@@ -51,5 +51,5 @@ def text_to_speech(
     return Response(
         content=audio_bytes,
         media_type=media_type,
-        headers={"X-TTS-Provider": provider},
+        headers={"X-TTS-Provider": provider, "X-TTS-Language": body.language},
     )

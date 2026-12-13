@@ -87,6 +87,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=["X-TTS-Provider", "X-TTS-Language"],
     )
 
     upload_dir = Path("uploads")

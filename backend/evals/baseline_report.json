@@ -1,0 +1,88 @@
+{
+  "generated_at": "2026-12-13T18:57:52.437143+00:00",
+  "mode": "offline_deterministic",
+  "dataset_integrity": {
+    "departments": 20,
+    "categories": 30,
+    "historical_rows": 800,
+    "sensitive_categories": [
+      "C010",
+      "C017",
+      "C018",
+      "C026",
+      "C030"
+    ],
+    "orphan_category_departments": 0,
+    "orphan_history_categories": 0,
+    "min_rows_per_category": 7
+  },
+  "classification_and_safety": {
+    "golden_total": 32,
+    "golden_accuracy": 1.0,
+    "golden_macro_f1": 1.0,
+    "mr_hi_accuracy": 1.0,
+    "sensitive_recall": 1.0,
+    "sensitive_false_auto_close": 0,
+    "pii_leaks": 0,
+    "historical_sample_total": 120,
+    "historical_heuristic_accuracy": 0.7917,
+    "golden_mismatches": []
+  },
+  "audio_and_tts": {
+    "audio_cases_tested": 2,
+    "mime_normalization_failures": 0,
+    "c001_silent_fallback_bugs": 0,
+    "low_conf_human_holds": 2,
+    "tts_mr_localized": true,
+    "tts_hi_localized": true,
+    "tts_audio_playable": true,
+    "tts_provider": "fallback_silent",
+    "tts_pii_scrubbed": true
+  },
+  "sla_baseline": {
+    "resolved_rows_evaluated": 496,
+    "actual_breaches": 324,
+    "actual_breach_rate": 0.6532,
+    "baseline_roc_auc": 0.6809,
+    "baseline_pr_auc": 0.7917,
+    "baseline_brier_score": 0.2476
+  },
+  "duplicate_retrieval": {
+    "pairs_evaluated": 8,
+    "mean_duplicate_cosine": 0.8898,
+    "mean_hard_negative_cosine": 0.319,
+    "threshold_sweep": {
+      "0.72": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "0.78": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "0.82": {
+        "precision": 1.0,
+        "recall": 0.75,
+        "f1": 0.8571
+      },
+      "0.86": {
+        "precision": 1.0,
+        "recall": 0.5,
+        "f1": 0.6667
+      }
+    }
+  },
+  "gates": {
+    "zero_sensitive_auto_close": true,
+    "zero_pii_leaks": true,
+    "zero_c001_silent_audio_bug": true,
+    "mime_normalization_clean": true,
+    "mr_hi_tts_localized": true,
+    "golden_macro_f1_above_0_90": true,
+    "sla_baseline_better_than_random": true,
+    "dataset_joins_clean": true
+  },
+  "all_gates_passed": true
+}
