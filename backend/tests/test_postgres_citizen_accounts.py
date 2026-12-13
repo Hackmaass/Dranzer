@@ -217,7 +217,10 @@ def test_live_postgres_citizen_accounts_and_rls_integration() -> None:
                 )
             )
             admin_conn.execute(
-                pg_sql.SQL("GRANT SELECT, INSERT ON TABLE {}.citizen_accounts, {}.citizen_vault TO {}").format(
+                pg_sql.SQL(
+                    "GRANT SELECT, INSERT ON TABLE {}.citizen_accounts, {}.citizen_vault, {}.media_attachments TO {}"
+                ).format(
+                    pg_sql.Identifier(temp_schema),
                     pg_sql.Identifier(temp_schema),
                     pg_sql.Identifier(temp_schema),
                     pg_sql.Identifier(rls_role),
@@ -335,24 +338,59 @@ def test_live_postgres_citizen_accounts_and_rls_integration() -> None:
                         (str(uuid.uuid4()), phone_hash),
                     )
 
-        # 5. Actual non-owner, NOBYPASSRLS role access-control verification (not metadata-only)
+        # 5. Live Postgres media_attachments lifecycle: quota & concurrent claim
+        m_uid = str(uuid.uuid4())
+        m_att = str(uuid.uuid4())
+        repo.create_media_attachment(
+            attachment_id=m_att,
+            uploader_auth_user_id=m_uid,
+            uploader_role="citizen",
+            storage_backend="local",
+            object_key=f"{uuid.uuid4().hex}.jpg",
+            content_type="image/jpeg",
+            byte_size=64,
+            max_unattached_per_user=1,
+        )
+        claim_barrier = threading.Barrier(4)
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            def _live_claim(_: int) -> str:
+                claim_barrier.wait()
+                return repo.claim_media_attachment(m_att, uploader_auth_user_id=m_uid)[0]  # type: ignore[union-attr]
+            assert sorted(pool.map(_live_claim, range(4))) == ["CONFLICT", "CONFLICT", "CONFLICT", "OK"]
+        repo.release_media_attachment_claim(m_att)
+
+        # 6. Actual non-owner, NOBYPASSRLS role access-control verification (not metadata-only)
         with psycopg.connect(scoped_url) as rls_conn:
             with rls_conn.transaction():
                 # Owner sees committed rows first (proves rows exist before role switch)
                 owner_acct_cnt = rls_conn.execute("SELECT COUNT(*) FROM citizen_accounts").fetchone()
                 owner_vault_cnt = rls_conn.execute("SELECT COUNT(*) FROM citizen_vault").fetchone()
+                owner_media_cnt = rls_conn.execute("SELECT COUNT(*) FROM media_attachments").fetchone()
                 assert owner_acct_cnt and owner_acct_cnt[0] >= 1
                 assert owner_vault_cnt and owner_vault_cnt[0] >= 1
+                assert owner_media_cnt and owner_media_cnt[0] >= 1
 
                 rls_conn.execute(pg_sql.SQL("SET LOCAL ROLE {}").format(pg_sql.Identifier(rls_role)))
                 # Without permissive RLS policies, non-owner NOBYPASSRLS role sees 0 rows & cannot insert
                 assert rls_conn.execute("SELECT auth_user_id FROM citizen_accounts").fetchall() == []
                 assert rls_conn.execute("SELECT vault_id, phone FROM citizen_vault").fetchall() == []
+                assert rls_conn.execute("SELECT attachment_id, object_key FROM media_attachments").fetchall() == []
                 with pytest.raises(psycopg.errors.InsufficientPrivilege):
                     with rls_conn.transaction():
                         rls_conn.execute(
                             "INSERT INTO citizen_accounts (auth_user_id, phone_lookup_hash) VALUES (%s::uuid, %s)",
                             (str(uuid.uuid4()), "rls-blocked-hash"),
+                        )
+                with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                    with rls_conn.transaction():
+                        rls_conn.execute(
+                            """
+                            INSERT INTO media_attachments (
+                                attachment_id, uploader_auth_user_id, uploader_role,
+                                storage_backend, object_key, content_type, byte_size
+                            ) VALUES (%s::uuid, %s::uuid, 'citizen', 'local', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.jpg', 'image/jpeg', 12)
+                            """,
+                            (str(uuid.uuid4()), str(uuid.uuid4())),
                         )
     finally:
         if repo is not None:

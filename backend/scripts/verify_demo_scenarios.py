@@ -201,7 +201,7 @@ def main() -> int:
         assert upload_resp.status_code == 200, upload_resp.text
         uploaded = upload_resp.json()
         assert uploaded["exif_stripped"] is True
-        assert uploaded["image_url"].startswith("supabase://"), uploaded
+        assert uploaded["attachment_id"], uploaded
 
         draft2_resp = client.post(
             "/api/grievances/intake-draft",
@@ -213,7 +213,7 @@ def main() -> int:
                 "locality": "Bhokar Bus Stand",
                 "geo_lat": 19.2189,
                 "geo_lng": 77.6760,
-                "image_url": uploaded["image_url"],
+                "attachment_id": uploaded["attachment_id"],
                 "anonymous": True,
             },
         )
@@ -234,7 +234,7 @@ def main() -> int:
                 "broad_location_locality": "Bhokar Bus Stand",
                 "geo_lat": 19.2189,
                 "geo_lng": 77.6760,
-                "image_url": uploaded["image_url"],
+                "attachment_id": uploaded["attachment_id"],
                 "ai_image_assessment": draft2["ai_image_assessment"],
                 "sentiment": draft2["sentiment"],
                 "confidence_score": 0.96,
@@ -263,6 +263,12 @@ def main() -> int:
 
         assert s2["langfuse_trace_url"]
         traces.append(("Scenario 2 (Sensitive C017)", s2["langfuse_trace_url"]))
+        media_unauth = client.get(f"/api/grievances/{s2['grievance_id']}/media/before")
+        assert media_unauth.status_code == 401, media_unauth.status_code
+        media_auth = client.get(
+            f"/api/grievances/{s2['grievance_id']}/media/before", headers=cit_headers
+        )
+        assert media_auth.status_code == 200, media_auth.text
         print(
             f"  PASSED: {s2['grievance_id']} blocked auto-close (In Review), EXIF stripped, "
             f"stored on Supabase Storage, snapped to TALUKA_CENTROID, zero PII."
