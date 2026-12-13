@@ -127,10 +127,10 @@ jobs:
           else
             echo "Changed files:"
             echo "$CHANGED"
-            if echo "$CHANGED" | grep -qE '^(backend/|data/|database/|docker-compose\.yml|\.dockerignore|\.github/workflows/ci-cd\.yml)'; then
+            if echo "$CHANGED" | grep -qE '^(backend/|data/|database/|docker-compose\.yml|\.dockerignore|\.github/workflows/ci-cd\.yml|\.github/scripts/)'; then
               REBUILD_BACKEND=true
             fi
-            if echo "$CHANGED" | grep -qE '^(admin-web/|docker-compose\.yml|\.dockerignore|\.github/workflows/ci-cd\.yml)'; then
+            if echo "$CHANGED" | grep -qE '^(admin-web/|docker-compose\.yml|\.dockerignore|\.github/workflows/ci-cd\.yml|\.github/scripts/)'; then
               REBUILD_WEB=true
             fi
           fi
@@ -146,47 +146,18 @@ jobs:
           username: ${{ secrets.EC2_USER }}
           key: ${{ secrets.EC2_SSH_KEY }}
           command_timeout: 20m
-          script_stop: true
+          script_stop: false
           script: |
             set -euo pipefail
             cd ~/Hackfusion-4.0
-
             # --ff-only on purpose: fail loudly if EC2 ever has local edits.
             git fetch origin main
             git pull --ff-only origin main
             echo "deploying commit: $(git log --oneline -1)"
-
-            if docker info >/dev/null 2>&1; then
-              DOCKER="docker"
-            else
-              DOCKER="sudo -n docker"
-            fi
-            DC="$DOCKER compose"
-
-            export VITE_API_BASE_URL="${{ vars.API_BASE_URL || 'https://nivaran.3.105.246.159.sslip.io' }}"
-            REBUILD_BACKEND="${{ steps.changes.outputs.rebuild_backend }}"
-            REBUILD_WEB="${{ steps.changes.outputs.rebuild_web }}"
-
-            if [ "$REBUILD_BACKEND" = "true" ]; then
-              echo "=== Rebuilding backend & applying idempotent SQL migrations ==="
-              $DC build backend
-              $DC run --rm --no-deps backend uv run --no-sync python scripts/run_migrations.py
-              $DC up -d --no-deps backend
-            else
-              echo "=== Skipping backend Docker rebuild (no backend/data/database changes) ==="
-            fi
-
-            if [ "$REBUILD_WEB" = "true" ]; then
-              echo "=== Rebuilding EC2 admin-web fallback mirror ==="
-              $DC up -d --build --no-deps admin-web
-            else
-              echo "=== Skipping EC2 admin-web rebuild (Vercel serves primary frontend) ==="
-            fi
-
-            echo "=== Pruning stale Docker images & build cache (>7d) to protect 19 GB EC2 disk ==="
-            $DOCKER image prune -f
-            $DOCKER builder prune -af --filter "until=168h"
-            $DC ps
+            tr -d '\r' < .github/scripts/ec2_deploy.sh | bash -s -- \
+              "${{ steps.changes.outputs.rebuild_backend }}" \
+              "${{ steps.changes.outputs.rebuild_web }}" \
+              "${{ vars.API_BASE_URL || 'https://nivaran.3.105.246.159.sslip.io' }}"
 
       - name: Verify the live stack came back healthy
         env:
