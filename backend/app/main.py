@@ -4,12 +4,10 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
-from pathlib import Path
 import uuid
 
 from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 
 from app.config import Settings, get_settings
 from app.db import DatabaseRepository, get_repo
@@ -61,6 +59,14 @@ async def lifespan(app: FastAPI):
                 except Exception:
                     # Keep periodic watchdog alive even if a transient DB poll fails.
                     pass
+                try:
+                    await asyncio.to_thread(
+                        repo.purge_expired_media_attachments,
+                        uploaded_ttl_seconds=cfg.unattached_attachment_ttl_seconds,
+                        claiming_ttl_seconds=cfg.stale_claiming_attachment_ttl_seconds,
+                    )
+                except Exception:
+                    pass
 
     if int(cfg.sla_sweep_interval_seconds) > 0:
         sweeper_task = asyncio.create_task(_sla_sweep_loop())
@@ -93,12 +99,26 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         max_attempts=settings.citizen_otp_max_attempts,
         window_seconds=settings.citizen_otp_window_seconds,
     )
+    anonymous_session_limiter = OfficerLoginRateLimiter(
+        max_attempts=settings.anonymous_session_max_requests,
+        window_seconds=settings.anonymous_session_window_seconds,
+    )
+    media_upload_ip_limiter = OfficerLoginRateLimiter(
+        max_attempts=settings.media_upload_max_requests,
+        window_seconds=settings.media_upload_window_seconds,
+    )
+    media_upload_user_limiter = OfficerLoginRateLimiter(
+        max_attempts=settings.media_upload_max_requests,
+        window_seconds=settings.media_upload_window_seconds,
+    )
     app = FastAPI(
         title="Nivaran — Agentic AI Grievance Redressal API",
         version="0.1.0",
         description="HackFusion 4.0 backend powering Citizen Mobile App & Officer Command Centre.",
         lifespan=lifespan,
     )
+    app.state.media_upload_ip_limiter = media_upload_ip_limiter
+    app.state.media_upload_user_limiter = media_upload_user_limiter
 
     app.add_middleware(
         CORSMiddleware,
@@ -107,10 +127,6 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
-
-    upload_dir = Path("uploads")
-    upload_dir.mkdir(parents=True, exist_ok=True)
-    app.mount("/uploads", StaticFiles(directory=str(upload_dir)), name="uploads")
 
     app.include_router(reference_router)
     app.include_router(media_router)
@@ -272,20 +288,38 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
 
     @app.post("/api/auth/citizen/anonymous", response_model=DemoTokenResponse, tags=["auth"])
     def issue_anonymous_citizen_session(
+        request: Request,
         cfg: Settings = Depends(get_settings),
     ) -> DemoTokenResponse:
         """Issue an ephemeral, server-minted anonymous citizen session JWT."""
+        client_ip = extract_client_ip(request, cfg)
+        allowed, retry_after = anonymous_session_limiter.consume_attempt(f"anon:{client_ip}")
+        if not allowed:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many anonymous session requests. Please wait before retrying.",
+                headers={"Retry-After": str(retry_after)},
+            )
         return _issue_anonymous_citizen_response(cfg)
 
     @app.post("/api/auth/demo-token", response_model=DemoTokenResponse, tags=["auth"])
     def issue_demo_token(
         body: DemoTokenRequest,
+        request: Request,
         cfg: Settings = Depends(get_settings),
     ) -> DemoTokenResponse:
         if body.role != "citizen":
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Officer authentication requires POST /api/auth/officer-login with valid credentials.",
+            )
+        client_ip = extract_client_ip(request, cfg)
+        allowed, retry_after = anonymous_session_limiter.consume_attempt(f"anon:{client_ip}")
+        if not allowed:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many anonymous session requests. Please wait before retrying.",
+                headers={"Retry-After": str(retry_after)},
             )
         # Legacy compatibility: ignore client-supplied user_id, phone, and name to prevent impersonation.
         return _issue_anonymous_citizen_response(cfg)

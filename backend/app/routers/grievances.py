@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from pathlib import Path
+from typing import Any, Literal
 import uuid
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request, Response, status
@@ -37,6 +37,7 @@ from app.services.embedding_service import EmbeddingService
 from app.services.event_bus import get_event_bus
 from app.services.gemini_service import GeminiService
 from app.services.geo_service import resolve_location_with_privacy
+from app.services.media_service import ALLOWED_IMAGE_TYPES
 from app.services.notification_service import (
     dispatch_citizen_notification,
     dispatch_custom_outreach,
@@ -45,13 +46,51 @@ from app.services.notification_service import (
 router = APIRouter(prefix="/api/grievances", tags=["grievances"])
 
 
-def _load_local_image_bytes(image_url: str | None) -> bytes | None:
-    if not image_url or not image_url.startswith("/uploads/"):
-        return None
-    candidate = Path(image_url.lstrip("/"))
-    if candidate.exists() and candidate.is_file():
-        return candidate.read_bytes()
-    return None
+def _resolve_owned_attachment(
+    repo: DatabaseRepository,
+    attachment_id: str,
+    user: AuthenticatedUser,
+    *,
+    claim: bool = False,
+) -> dict[str, Any]:
+    """Validate attachment existence, uploader ownership, and unattached state."""
+    owner_uuid = to_auth_uuid(user.user_id)
+    if claim:
+        claim_state, attachment = repo.claim_media_attachment(
+            attachment_id, uploader_auth_user_id=owner_uuid
+        )
+        if claim_state == "NOT_FOUND":
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Attachment not found."
+            )
+        if claim_state == "FORBIDDEN":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Access denied: attachment belongs to another user.",
+            )
+        if claim_state != "OK" or attachment is None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Attachment is already linked to a grievance.",
+            )
+        return attachment
+
+    attachment = repo.get_media_attachment(attachment_id)
+    if not attachment:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Attachment not found."
+        )
+    if str(attachment["uploader_auth_user_id"]) != owner_uuid:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: attachment belongs to another user.",
+        )
+    if attachment.get("status") != "UPLOADED":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Attachment is already linked to a grievance.",
+        )
+    return attachment
 
 
 @router.post("/intake-draft", response_model=IntakeDraftResponse)
@@ -62,17 +101,32 @@ def create_intake_draft(
     repo: DatabaseRepository = Depends(get_repo),
 ) -> IntakeDraftResponse:
     """Parse text/audio/image into a structured draft requiring citizen confirmation."""
-    if not body.complaint_text.strip() and not body.audio_base64 and not body.image_url:
+    if body.image_url:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Provide complaint text, spoken audio, or a complaint photo.",
+            detail="Direct image_url values are not accepted; upload via POST /api/media/upload and pass attachment_id.",
+        )
+    if not body.complaint_text.strip() and not body.audio_base64 and not body.attachment_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Provide complaint text, spoken audio, or an uploaded photo.",
         )
 
     categories = repo.get_categories()
     gemini = GeminiService(cfg)
-    img_bytes = repo.download_attachment_bytes(body.image_url) or _load_local_image_bytes(
-        body.image_url
-    )
+    img_bytes: bytes | None = None
+    img_mime: str | None = None
+    if body.attachment_id:
+        attachment = _resolve_owned_attachment(repo, body.attachment_id, user, claim=False)
+        img_bytes = repo.read_attachment_bytes(
+            attachment["storage_backend"], attachment["object_key"]
+        )
+        if img_bytes is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Attachment content could not be retrieved.",
+            )
+        img_mime = str(attachment["content_type"])
 
     analysis = gemini.analyze_intake(
         complaint_text=body.complaint_text,
@@ -83,6 +137,7 @@ def create_intake_draft(
         audio_base64=body.audio_base64,
         audio_mime_type=body.audio_mime_type,
         image_bytes=img_bytes,
+        image_mime_type=img_mime,
     )
 
     cat = repo.get_category(str(analysis.get("suggested_category_id", "C001"))) or categories[0]
@@ -146,6 +201,11 @@ def submit_confirmed_grievance(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Citizen confirmation gate required before creating a ticket.",
         )
+    if body.image_url:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Direct image_url values are not accepted; supply attachment_id from /api/media/upload.",
+        )
 
     cat = repo.get_category(body.category_id)
     if not cat:
@@ -154,84 +214,103 @@ def submit_confirmed_grievance(
             detail=f"Unknown category_id: {body.category_id}",
         )
 
-    alias = generate_anon_alias()
-    hide_pii = bool(
-        cat["identity_hiding"]
-        or body.anonymous
-        or user.is_anonymous
-        or user.auth_type == "anonymous"
-    )
-    effective_hide = hide_pii
-    # Authoritative verified phone comes solely from the server-verified JWT claim, never client payload.
-    verified_phone = None if hide_pii else user.phone
-    generic_names = {"Anonymous Citizen", "Verified Citizen", "Citizen"}
-    display_name_pii = (
-        None if user.display_name in generic_names else user.display_name
-    )
-    vault_id = repo.create_citizen_vault(
-        auth_user_id=to_auth_uuid(user.user_id),
-        anonymized_alias=alias,
-        full_name=None if hide_pii else (body.citizen_name or display_name_pii),
-        phone=verified_phone,
-        email=None if hide_pii else body.citizen_email,
-        precise_address=None if hide_pii else body.precise_address,
-        precise_lat=None if hide_pii else body.geo_lat,
-        precise_lng=None if hide_pii else body.geo_lng,
+    claimed_attachment = (
+        _resolve_owned_attachment(repo, body.attachment_id, user, claim=True)
+        if body.attachment_id
+        else None
     )
 
-    known_names = [n for n in [body.citizen_name, display_name_pii] if n]
-    known_phones = [
-        p
-        for p in [verified_phone, None if user.is_anonymous else user.phone, body.citizen_phone]
-        if p
-    ]
-    known_emails = [e for e in [body.citizen_email] if e]
-
-    scrubbed_raw = scrub_pii(
-        body.raw_complaint_text,
-        known_names=known_names,
-        known_phones=known_phones,
-        known_emails=known_emails,
-    )
-    scrubbed_en = scrub_pii(
-        body.english_complaint_text,
-        known_names=known_names,
-        known_phones=known_phones,
-        known_emails=known_emails,
-    )
-
-    grievance_id = repo.next_grievance_id()
-    gemini = GeminiService(cfg)
-    embedder = EmbeddingService(cfg)
-
-    final_state = run_grievance_pipeline(
-        repo=repo,
-        settings=cfg,
-        gemini=gemini,
-        embedder=embedder,
-        initial_state={
-            "grievance_id": grievance_id,
+    try:
+        alias = generate_anon_alias()
+        hide_pii = bool(
+            cat["identity_hiding"]
+            or body.anonymous
+            or user.is_anonymous
+            or user.auth_type == "anonymous"
+        )
+        effective_hide = hide_pii
+        # Authoritative verified phone comes solely from the server-verified JWT claim, never client payload.
+        verified_phone = None if hide_pii else user.phone
+        generic_names = {"Anonymous Citizen", "Verified Citizen", "Citizen"}
+        display_name_pii = (
+            None if user.display_name in generic_names else user.display_name
+        )
+        vault_id = str(uuid.uuid4())
+        vault_payload = {
             "vault_id": vault_id,
+            "auth_user_id": to_auth_uuid(user.user_id),
             "anonymized_alias": alias,
-            "citizen_phone": verified_phone,
-            "citizen_email": None if hide_pii else body.citizen_email,
-            "anonymous": effective_hide,
-            "original_language": body.original_language,
-            "raw_complaint_text": scrubbed_raw,
-            "english_complaint_text": scrubbed_en,
-            "category_id": body.category_id,
-            "broad_location_taluka": body.broad_location_taluka,
-            "broad_location_locality": body.broad_location_locality,
-            "geo_lat": body.geo_lat,
-            "geo_lng": body.geo_lng,
-            "image_url": body.image_url,
-            "ai_image_assessment": body.ai_image_assessment,
-            "audio_base64": body.audio_base64,
-            "audio_mime_type": body.audio_mime_type,
-            "sentiment": body.sentiment,
-            "confidence_score": body.confidence_score,
-        },
-    )
+            "full_name": None if hide_pii else (body.citizen_name or display_name_pii),
+            "phone": verified_phone,
+            "email": None if hide_pii else body.citizen_email,
+            "precise_address": None if hide_pii else body.precise_address,
+            "precise_lat": None if hide_pii else body.geo_lat,
+            "precise_lng": None if hide_pii else body.geo_lng,
+        }
+
+        known_names = [n for n in [body.citizen_name, display_name_pii] if n]
+        known_phones = [
+            p
+            for p in [verified_phone, None if user.is_anonymous else user.phone, body.citizen_phone]
+            if p
+        ]
+        known_emails = [e for e in [body.citizen_email] if e]
+
+        scrubbed_raw = scrub_pii(
+            body.raw_complaint_text,
+            known_names=known_names,
+            known_phones=known_phones,
+            known_emails=known_emails,
+        )
+        scrubbed_en = scrub_pii(
+            body.english_complaint_text,
+            known_names=known_names,
+            known_phones=known_phones,
+            known_emails=known_emails,
+        )
+
+        grievance_id = repo.next_grievance_id()
+        grievance_media_url = (
+            f"/api/grievances/{grievance_id}/media/before" if claimed_attachment else None
+        )
+        gemini = GeminiService(cfg)
+        embedder = EmbeddingService(cfg)
+
+        final_state = run_grievance_pipeline(
+            repo=repo,
+            settings=cfg,
+            gemini=gemini,
+            embedder=embedder,
+            initial_state={
+                "grievance_id": grievance_id,
+                "vault_id": vault_id,
+                "vault_payload": vault_payload,
+                "attachment_id": claimed_attachment["attachment_id"] if claimed_attachment else None,
+                "anonymized_alias": alias,
+                "citizen_phone": verified_phone,
+                "citizen_email": None if hide_pii else body.citizen_email,
+                "anonymous": effective_hide,
+                "original_language": body.original_language,
+                "raw_complaint_text": scrubbed_raw,
+                "english_complaint_text": scrubbed_en,
+                "category_id": body.category_id,
+                "broad_location_taluka": body.broad_location_taluka,
+                "broad_location_locality": body.broad_location_locality,
+                "geo_lat": body.geo_lat,
+                "geo_lng": body.geo_lng,
+                "image_url": grievance_media_url,
+                "ai_image_assessment": body.ai_image_assessment,
+                "audio_base64": body.audio_base64,
+                "audio_mime_type": body.audio_mime_type,
+                "sentiment": body.sentiment,
+                "confidence_score": body.confidence_score,
+            },
+        )
+    except Exception:
+        if claimed_attachment:
+            repo.release_media_attachment_claim(claimed_attachment["attachment_id"])
+        raise
+
     persisted = final_state["persisted_grievance"]
     get_event_bus().publish_grievance_event(
         "grievance_created",
@@ -239,6 +318,51 @@ def submit_confirmed_grievance(
         f"New citizen grievance {persisted['grievance_id']} ({persisted['broad_location_taluka']}) logged.",
     )
     return persisted
+
+
+@router.get("/{grievance_id}/media/{kind}")
+def get_grievance_media(
+    grievance_id: str,
+    kind: Literal["before", "after"],
+    user: AuthenticatedUser = Depends(get_current_user),
+    repo: DatabaseRepository = Depends(get_repo),
+) -> Response:
+    """Serve authenticated complaint evidence bytes for the owning citizen or officers."""
+    grievance = repo.get_grievance(grievance_id)
+    if not grievance:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Grievance not found")
+    vault = repo.get_citizen_vault(str(grievance["vault_id"])) if grievance.get("vault_id") else None
+    require_grievance_reader(user, vault)
+
+    attachment = repo.get_grievance_media_attachment(grievance_id, kind)
+    if not attachment:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Evidence media not found")
+
+    data = repo.read_attachment_bytes(
+        str(attachment.get("storage_backend") or ""),
+        str(attachment.get("object_key") or ""),
+    )
+    if data is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Evidence media content not found",
+        )
+
+    media_type = str(attachment.get("content_type") or "")
+    if media_type not in ALLOWED_IMAGE_TYPES:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Invalid stored media content type",
+        )
+
+    return Response(
+        content=data,
+        media_type=media_type,
+        headers={
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @router.get("/my", response_model=list[GrievanceOut])
@@ -330,23 +454,53 @@ def update_grievance_status(
         updates["ai_auto_closed"] = False
         updates["resolved_at"] = datetime.now(timezone.utc)
 
-    if body.after_image_url:
-        updates["after_image_url"] = body.after_image_url
-        after_bytes = repo.download_attachment_bytes(body.after_image_url) or _load_local_image_bytes(
-            body.after_image_url
+    if body.after_image_url and (
+        body.after_attachment_id or body.after_image_url != existing.get("after_image_url")
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Direct after_image_url values are not accepted; upload via POST /api/media/upload and pass after_attachment_id.",
         )
-        before_bytes = repo.download_attachment_bytes(
-            existing.get("image_url")
-        ) or _load_local_image_bytes(existing.get("image_url"))
-        if after_bytes:
+
+    claimed_after = (
+        _resolve_owned_attachment(repo, body.after_attachment_id, officer, claim=True)
+        if body.after_attachment_id
+        else None
+    )
+
+    try:
+        if claimed_after:
+            after_bytes = repo.read_attachment_bytes(
+                claimed_after["storage_backend"], claimed_after["object_key"]
+            )
+            if after_bytes is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Uploaded after-repair image bytes could not be retrieved.",
+                )
+            before_att = repo.get_grievance_media_attachment(grievance_id, "before")
+            before_bytes = (
+                repo.read_attachment_bytes(before_att["storage_backend"], before_att["object_key"])
+                if before_att
+                else None
+            )
             gemini = GeminiService(cfg)
+            updates["after_image_url"] = f"/api/grievances/{grievance_id}/media/after"
             updates["ai_verification_assessment"] = gemini.assess_before_after_repair(
                 before_bytes=before_bytes,
                 after_bytes=after_bytes,
                 complaint_summary=existing["ai_summary"],
             )
 
-    updated = repo.update_grievance(grievance_id, updates)
+        updated = repo.update_grievance(
+            grievance_id,
+            updates,
+            after_attachment_id=claimed_after["attachment_id"] if claimed_after else None,
+        )
+    except Exception:
+        if claimed_after:
+            repo.release_media_attachment_claim(claimed_after["attachment_id"])
+        raise
     dept = repo.get_department(existing["department_id"])
     vault = repo.get_citizen_vault(str(existing["vault_id"])) if existing.get("vault_id") else None
 

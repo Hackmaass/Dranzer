@@ -37,6 +37,13 @@ class Settings(BaseSettings):
     officer_login_window_seconds: int = 300
     citizen_otp_max_attempts: int = 5
     citizen_otp_window_seconds: int = 300
+    anonymous_session_max_requests: int = 10
+    anonymous_session_window_seconds: int = 300
+    media_upload_max_requests: int = 20
+    media_upload_window_seconds: int = 300
+    max_unattached_attachments_per_user: int = 5
+    unattached_attachment_ttl_seconds: int = 3600
+    stale_claiming_attachment_ttl_seconds: int = 300
     citizen_otp_provider: str = "twilio"
     dev_citizen_mock_otp: str = ""
     citizen_identity_pepper: str = ""

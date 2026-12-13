@@ -114,6 +114,7 @@ class IntakeDraftRequest(BaseModel):
     locality: str | None = None
     geo_lat: float | None = None
     geo_lng: float | None = None
+    attachment_id: str | None = None
     image_url: str | None = None
     audio_base64: str | None = None
     audio_mime_type: str | None = None
@@ -153,6 +154,7 @@ class GrievanceSubmitRequest(BaseModel):
     broad_location_locality: str = "Nanded City"
     geo_lat: float | None = None
     geo_lng: float | None = None
+    attachment_id: str | None = None
     image_url: str | None = None
     ai_image_assessment: str | None = None
     audio_base64: str | None = None
@@ -176,8 +178,10 @@ class GrievanceOut(BaseModel):
     raw_complaint_text: str
     english_complaint_text: str
     image_url: str | None = None
+    before_media_version: str | None = None
     ai_image_assessment: str | None = None
     after_image_url: str | None = None
+    after_media_version: str | None = None
     ai_verification_assessment: str | None = None
     category_id: str
     department_id: str
@@ -230,6 +234,7 @@ class StatusUpdateRequest(BaseModel):
         "Escalated",
     ]
     resolution_text: str | None = None
+    after_attachment_id: str | None = None
     after_image_url: str | None = None
 
 
