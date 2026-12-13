@@ -166,7 +166,7 @@ function CitizenShell() {
                     onChangeText={setBaseUrl}
                     autoCapitalize="none"
                     style={styles.input}
-                    placeholder="https://nivaran.3.27.224.177.sslip.io"
+                    placeholder="https://nivaran.3.105.246.159.sslip.io"
                     placeholderTextColor={COMMAND_THEME.inkSubtle}
                   />
                 </View>

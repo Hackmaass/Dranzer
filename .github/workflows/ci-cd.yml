@@ -4,7 +4,7 @@
 # Push to main   -> run the checks, then deploy to EC2 if they all pass.
 #
 # Required repository secrets (Settings -> Secrets and variables -> Actions):
-#   EC2_HOST     public IP or hostname of the box            e.g. 3.27.224.177
+#   EC2_HOST     public IP or hostname of the box            e.g. 3.105.246.159
 #   EC2_USER     SSH login user                              e.g. ubuntu
 #   EC2_SSH_KEY  full private key, BEGIN/END lines included
 #
@@ -116,13 +116,13 @@ jobs:
               DC="sudo -n docker compose"
             fi
 
-            export VITE_API_BASE_URL="https://nivaran.3.27.224.177.sslip.io"
+            export VITE_API_BASE_URL="https://nivaran.3.105.246.159.sslip.io"
             $DC up -d --build
             $DC ps
 
       - name: Verify the live stack came back healthy
         env:
-          BASE: https://nivaran.3.27.224.177.sslip.io
+          BASE: https://nivaran.3.105.246.159.sslip.io
         run: |
           set -uo pipefail
           for i in $(seq 1 10); do

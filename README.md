@@ -6,8 +6,8 @@
 
 **Nivaran** is a production-deployed, multi-surface civic grievance intelligence and command system built for **Nanded District** (HackFusion 4.0). It connects citizens directly to municipal/district authorities across **Android (`Expo React Native`)**, an **Officer Command Centre (`React + TypeScript + Vite`)**, and a **5-Node LangGraph + FastAPI + Supabase (`pgvector`) AI Orchestration Backend**.
 
-> **Live Web Command Centre:** [`https://nivaran.3.27.224.177.sslip.io`](https://nivaran.3.27.224.177.sslip.io)  
-> **Interactive OpenAPI Docs:** [`https://nivaran.3.27.224.177.sslip.io/docs`](https://nivaran.3.27.224.177.sslip.io/docs)  
+> **Live Web Command Centre:** [`https://nivaran.3.105.246.159.sslip.io`](https://nivaran.3.105.246.159.sslip.io)  
+> **Interactive OpenAPI Docs:** [`https://nivaran.3.105.246.159.sslip.io/docs`](https://nivaran.3.105.246.159.sslip.io/docs)  
 > **Android App Build (Expo EAS):** [`37316410-9ee2-48e7-adac-7897730cc423`](https://expo.dev/accounts/atharvchaskar/projects/nivaran-citizen/builds/37316410-9ee2-48e7-adac-7897730cc423) · [Download Direct `.apk`](https://expo.dev/artifacts/eas/DmGpbOMG6i8z2WChIpjtnJwB3PFeqNzQ0v7BNKQe3Js.apk)
 
 ---
@@ -217,12 +217,12 @@ Collaborators deploy **without needing EC2 `.pem` keys or `.env` files locally**
 2. **Open a Pull Request into `main`:**
    - [`.github/workflows/ci-cd.yml`](.github/workflows/ci-cd.yml) runs `Backend tests` (`uv run --frozen pytest -q`), `Officer dashboard build` (`npm run build`), and `Citizen app typecheck` (`npx tsc --noEmit`).
 3. **Merge PR to `main` → Auto-Deploy Web & Backend:**
-   - Merging into `main` triggers **Deploy to EC2** over SSH into `~/Hackfusion-4.0`, runs `git pull --ff-only origin main` + `docker compose up -d --build` (with `VITE_API_BASE_URL=https://nivaran.3.27.224.177.sslip.io`), and verifies `/api/health` and `/`.
+   - Merging into `main` triggers **Deploy to EC2** over SSH into `~/Hackfusion-4.0`, runs `git pull --ff-only origin main` + `docker compose up -d --build` (with `VITE_API_BASE_URL=https://nivaran.3.105.246.159.sslip.io`), and verifies `/api/health` and `/`.
    - *(Docs-only commits matching `**.md`, `docs/**`, or `LICENSE` skip EC2 rebuilds via `paths-ignore`; use **Actions → CI & Deploy → Run workflow** for manual deploys.)*
 4. **Citizen Android `.apk` Builds (`citizen-app/`):**
-   - [`.github/workflows/android-eas.yml`](.github/workflows/android-eas.yml) runs TypeScript checks on `citizen-app/**` changes and automatically queues `eas build --platform android --profile preview` once `EXPO_TOKEN` is added to repository secrets (or teammates invited on Expo can run `cd citizen-app && eas build -p android --profile preview` manually).
+   - [`.github/workflows/android-eas.yml`](.github/workflows/android-eas.yml) runs TypeScript checks on `citizen-app/**` changes and automatically queues `eas build --platform android --profile preview` via `EXPO_TOKEN` (or teammates invited on Expo can run `cd citizen-app && eas build -p android --profile preview` manually).
 5. **Officer Command Centre Login:**
-   - After PR #2 (`officer-login`), `https://nivaran.3.27.224.177.sslip.io` requires the server-configured `DEMO_OFFICER_PASSCODE` (ask the repo owner for the live passcode; never commit `.env` or passcodes to Git).
+   - After PR #2 (`officer-login`), `https://nivaran.3.105.246.159.sslip.io` requires the server-configured `DEMO_OFFICER_PASSCODE` (ask the repo owner for the live passcode; never commit `.env` or passcodes to Git).
 
 See [`docs/engineering.md`](docs/engineering.md) (Section 6) for the complete deployment status, EC2 setup, and pre-merge checklist for open PR #3.
 

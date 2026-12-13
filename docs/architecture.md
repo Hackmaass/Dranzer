@@ -103,5 +103,5 @@ Orchestrated cleanly in `backend/app/agents/graph.py` via `StateGraph(GrievanceP
 
 ### Citizen Mobile App (`citizen-app/`)
 - **Expo SDK 58 Architecture:** Native Android `.apk` (`eas.json`) + Web parity matching the identical `#f2f6fc` / `#2563eb` / `#ffffff` Command Centre visual system (`src/theme.ts`).
-- **Direct Live Sync:** Defaults cleanly to `https://nivaran.3.27.224.177.sslip.io` (respecting `EXPO_PUBLIC_API_URL` builds and providing collapsible Server Settings), checks `/api/health` on launch, and runs a `15s` live sync timer across `MyTicketsScreen` so officer updates, AI/human resolutions, and dispute loops mirror immediately across mobile and Command Centre.
+- **Direct Live Sync:** Defaults cleanly to `https://nivaran.3.105.246.159.sslip.io` (respecting `EXPO_PUBLIC_API_URL` builds and providing collapsible Server Settings), checks `/api/health` on launch, and runs a `15s` live sync timer across `MyTicketsScreen` so officer updates, AI/human resolutions, and dispute loops mirror immediately across mobile and Command Centre.
 - **Native Capabilities:** `expo-audio` voice capture & playback (`VoiceRecorder.tsx`, `TtsPlayButton.tsx`), `expo-location` GPS tagging, and `expo-image-picker` attachment handling (`EvidencePicker.tsx`).

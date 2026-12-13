@@ -95,17 +95,17 @@ npx tsc --noEmit
 
 ## 5. Production Deployment Runbooks
 
-### A. AWS EC2 + Docker Compose + Caddy HTTPS (`nivaran.3.27.224.177.sslip.io`)
+### A. AWS EC2 + Docker Compose + Caddy HTTPS (`nivaran.3.105.246.159.sslip.io`)
 
 `docker-compose.yml` builds two containers:
 - `nivaran-backend` (`backend/Dockerfile`): `uv run --no-sync uvicorn app.main:app --host 0.0.0.0 --port 8000` with healthcheck on `/api/health`
 - `nivaran-admin-web` (`admin-web/Dockerfile`): multi-stage Node 22 build served via Nginx (`try_files $uri $uri/ /index.html` on `:80`, mapped to host `:5173`)
 
-Caddy terminates TLS automatically for `nivaran.3.27.224.177.sslip.io`, routing `/api/*` and `/uploads/*` to `localhost:8000` and all dashboard routes to `localhost:5173`.
+Caddy terminates TLS automatically for `nivaran.3.105.246.159.sslip.io`, routing `/api/*` and `/uploads/*` to `localhost:8000` and all dashboard routes to `localhost:5173`.
 
 Standard zero-touch update command on EC2 (`~/Hackfusion-4.0`):
 ```bash
-cd ~/Hackfusion-4.0 && git pull --ff-only origin main && VITE_API_BASE_URL="https://nivaran.3.27.224.177.sslip.io" docker compose up -d --build
+cd ~/Hackfusion-4.0 && git pull --ff-only origin main && VITE_API_BASE_URL="https://nivaran.3.105.246.159.sslip.io" docker compose up -d --build
 ```
 *(When building `admin-web` cleanly on a new domain, pass `VITE_API_BASE_URL` or update the Caddyfile and `.env` pointing to the HTTPS API domain.)*
 
@@ -129,13 +129,12 @@ npx eas build:list --platform android --limit 5
 ## 6. Automated CI/CD, Team Deployment Cycle & Current Status
 
 ### A. What Is Completed & Live Right Now
-- **Production Web & API (`https://nivaran.3.27.224.177.sslip.io`):** Running on AWS EC2 (`ubuntu@3.27.224.177`, repo directory `/home/ubuntu/Hackfusion-4.0`) with `APP_ENV=production`, Supabase PostgreSQL + `pgvector` (`30` categories, `800` embedded historical rows), Gemini, ElevenLabs, and Langfuse enabled.
+- **Production Web & API (`https://nivaran.3.105.246.159.sslip.io`):** Running on AWS EC2 (`ubuntu@3.105.246.159`, locked via Elastic IP on `i-0a261fca98b8184e9`, repo directory `/home/ubuntu/Hackfusion-4.0`) with `APP_ENV=production`, Supabase PostgreSQL + `pgvector` (`30` categories, `800` embedded historical rows), Gemini, ElevenLabs, and Langfuse enabled.
 - **Merged Features Live on Production:**
   - **PR #1 (`NickXBT/officer-dashboard-redesign`):** Complete UI/UX redesign across both `admin-web` and `citizen-app`.
   - **PR #2 (`fix/wp-01a-officer-auth`):** Server-enforced Officer Passcode login (`POST /api/auth/officer-login`), fail-closed `validate_security_config()`, rate limiting (`TRUSTED_PROXY_IPS=172.18.0.1`), and officer session isolation (`51` pytest checks).
-- **Latest Citizen Android `.apk`:** EAS Build `37316410-9ee2-48e7-adac-7897730cc423` (built from `main` after PR #1 redesign) is published on Expo EAS and linked in [`README.md`](../README.md).
 - **Automated Web CI/CD Active:** [`.github/workflows/ci-cd.yml`](../.github/workflows/ci-cd.yml) is wired with GitHub repository secrets (`EC2_HOST`, `EC2_USER`, `EC2_SSH_KEY`) and a read-only GitHub Deploy Key (`ec2-nivaran-readonly`) on EC2 so the private repo pulls over SSH cleanly.
-- **Automated Android CI/CD Ready:** [`.github/workflows/android-eas.yml`](../.github/workflows/android-eas.yml) runs `npx tsc --noEmit` on `citizen-app/**` changes and queues EAS preview `.apk` builds once `EXPO_TOKEN` is set in GitHub Secrets.
+- **Automated Android CI/CD Active:** [`.github/workflows/android-eas.yml`](../.github/workflows/android-eas.yml) runs `npx tsc --noEmit` on `citizen-app/**` changes and automatically queues EAS preview `.apk` builds using `EXPO_TOKEN`.
 
 ### B. How Teammates Deploy Directly (Without EC2 SSH Keys or `.env` Files)
 Teammates do **not** need the EC2 `.pem`/SSH key or server `.env` file on their laptops.
@@ -162,8 +161,7 @@ Teammates do **not** need the EC2 `.pem`/SSH key or server `.env` file on their 
 
 ### C. Required Secrets & Infrastructure Inventory (Values Never Committed)
 - **GitHub Repository Secrets (`Settings -> Secrets and variables -> Actions`):**
-  - `EC2_HOST`, `EC2_USER`, `EC2_SSH_KEY` (already configured)
-  - `EXPO_TOKEN` (optional — add from `expo.dev -> Account -> Access Tokens` to enable zero-touch Android APK builds in CI)
+  - `EC2_HOST`, `EC2_USER`, `EC2_SSH_KEY`, `EXPO_TOKEN` (all configured)
 - **GitHub Deploy Keys (`Settings -> Deploy keys`):**
   - `ec2-nivaran-readonly` (read-only SSH key allowing EC2 `~/Hackfusion-4.0` to `git fetch` from the private repository)
 - **EC2 Server (`/home/ubuntu/Hackfusion-4.0/.env` & `/etc/caddy/Caddyfile`):**
@@ -173,8 +171,4 @@ Teammates do **not** need the EC2 `.pem`/SSH key or server `.env` file on their 
 ### D. Pending / Open Items Before Merging Next Feature PRs
 1. **Open PR #3 (`feat/wp-01b-citizen-identity` — Verified Citizen OTP Auth):**
    - **Do not merge directly onto `APP_ENV=production` without pre-flighting EC2 & Supabase:** PR #3 adds a `citizen_accounts` table in [`database/schema.sql`](../database/schema.sql) and enforces `CITIZEN_IDENTITY_PEPPER` (`>=32` random chars distinct from `JWT_SECRET`) plus `CITIZEN_OTP_PROVIDER=twilio` (mock OTP is blocked outside `APP_ENV=development`) with `TWILIO_VERIFY_SERVICE_SID` (and optional `TWILIO_API_KEY_SID` / `TWILIO_API_KEY_SECRET`).
-   - Before merging PR #3: apply the `citizen_accounts` migration to Supabase Postgres, add `CITIZEN_IDENTITY_PEPPER` + Twilio Verify v2 env vars to EC2 `.env`, merge PR #3, and rebuild the Android `.apk` (`citizen-app` auth UI changes in PR #3).
-2. **AWS Elastic IP for EC2 (`i-0a261fca98b8184e9`):**
-   - `3.27.224.177` is currently an auto-assigned Public IP. Allocate & associate an Elastic IP in AWS Console (`ap-southeast-2`) so stopping/starting the instance cannot change the IP or break `sslip.io` TLS.
-3. **Expo CI Secret (`EXPO_TOKEN`):**
-   - Add `EXPO_TOKEN` to GitHub Secrets (or invite teammates on `expo.dev`) so Nikhil and Omkar can trigger Android `.apk` builds directly.
+   - Before merging PR #3: apply the `citizen_accounts` migration to Supabase Postgres, add `CITIZEN_IDENTITY_PEPPER` + Twilio Verify v2 env vars to EC2 `.env`, merge PR #3, and let CI/CD redeploy EC2 + rebuild the Android `.apk`.
