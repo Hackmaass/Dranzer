@@ -17,7 +17,7 @@ DC="$DOCKER compose"
 if [ "$REBUILD_BACKEND" = "true" ]; then
   echo "=== Rebuilding backend & applying idempotent SQL migrations ==="
   $DC build backend
-  $DC run --rm --no-deps backend uv run --no-sync python scripts/run_migrations.py
+  $DC run --rm -T --no-deps backend uv run --no-sync python scripts/run_migrations.py
   $DC up -d --no-deps backend
 else
   echo "=== Skipping backend Docker rebuild (no backend/data/database changes) ==="

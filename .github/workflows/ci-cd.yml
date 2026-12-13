@@ -154,7 +154,8 @@ jobs:
             git fetch origin main
             git pull --ff-only origin main
             echo "deploying commit: $(git log --oneline -1)"
-            tr -d '\r' < .github/scripts/ec2_deploy.sh | bash -s -- \
+            sed -i 's/\r$//' .github/scripts/ec2_deploy.sh
+            bash .github/scripts/ec2_deploy.sh \
               "${{ steps.changes.outputs.rebuild_backend }}" \
               "${{ steps.changes.outputs.rebuild_web }}" \
               "${{ vars.API_BASE_URL || 'https://nivaran.3.105.246.159.sslip.io' }}"
