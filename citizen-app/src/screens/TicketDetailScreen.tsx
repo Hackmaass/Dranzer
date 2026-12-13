@@ -10,6 +10,7 @@ import {
   View,
 } from "react-native";
 import { citizenApi, type CitizenGrievance } from "../api/client";
+import { AuthenticatedTicketImage } from "../components/AuthenticatedTicketImage";
 import { TtsPlayButton } from "../components/TtsPlayButton";
 import { useCitizenAuth } from "../context/CitizenAuthContext";
 import { TRANSLATIONS, type AppLanguage } from "../i18n/translations";
@@ -130,6 +131,19 @@ export function TicketDetailScreen({
           {new Date(ticket.due_at).toLocaleString()}
         </Text>
 
+        {ticket.image_url ? (
+          <AuthenticatedTicketImage
+            grievanceId={ticket.grievance_id}
+            kind="before"
+            mediaVersion={ticket.before_media_version}
+            label="Submitted Complaint Photo"
+          />
+        ) : null}
+
+        {ticket.ai_image_assessment ? (
+          <Text style={styles.metaText}>{ticket.ai_image_assessment}</Text>
+        ) : null}
+
         {ticket.resolution_text ? (
           <View style={styles.resolutionBox}>
             <Text style={styles.sectionLabel}>
@@ -144,6 +158,19 @@ export function TicketDetailScreen({
               )}
             </View>
           </View>
+        ) : null}
+
+        {ticket.after_image_url ? (
+          <AuthenticatedTicketImage
+            grievanceId={ticket.grievance_id}
+            kind="after"
+            mediaVersion={ticket.after_media_version}
+            label="After-Repair Proof Photo"
+          />
+        ) : null}
+
+        {ticket.ai_verification_assessment ? (
+          <Text style={styles.metaText}>{ticket.ai_verification_assessment}</Text>
         ) : null}
 
         {ticket.dispute_count > 0 ? (

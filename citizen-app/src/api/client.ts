@@ -33,6 +33,12 @@ export interface IntakeDraftResponse {
 export interface CitizenGrievance {
   grievance_id: string;
   anonymized_alias: string | null;
+  image_url?: string | null;
+  before_media_version?: string | null;
+  ai_image_assessment?: string | null;
+  after_image_url?: string | null;
+  after_media_version?: string | null;
+  ai_verification_assessment?: string | null;
   category_id: string;
   department_id: string;
   broad_location_taluka: string;
@@ -177,17 +183,29 @@ export const citizenApi = {
     uri: string,
     mimeType: string,
     hideIdentity: boolean
-  ): Promise<{ image_url: string; exif_lat: number | null; exif_lng: number | null; exif_stripped: boolean }> => {
+  ): Promise<{
+    attachment_id: string;
+    content_type: string;
+    byte_size: number;
+    exif_stripped: boolean;
+  }> => {
+    const normalizedMime = (mimeType || "image/jpeg").toLowerCase();
+    const ext =
+      normalizedMime === "image/png"
+        ? "png"
+        : normalizedMime === "image/webp"
+          ? "webp"
+          : "jpg";
     const form = new FormData();
     if (Platform.OS === "web") {
       const resp = await fetch(uri);
       const blob = await resp.blob();
-      form.append("file", blob, "complaint.jpg");
+      form.append("file", blob, `complaint.${ext}`);
     } else {
       form.append("file", {
         uri,
-        name: "complaint.jpg",
-        type: mimeType || "image/jpeg",
+        name: `complaint.${ext}`,
+        type: normalizedMime,
       } as unknown as Blob);
     }
     form.append("hide_identity", String(hideIdentity));
@@ -195,6 +213,35 @@ export const citizenApi = {
       method: "POST",
       body: form,
     });
+  },
+
+  getGrievanceMediaUrl: (
+    baseUrl: string,
+    grievanceId: string,
+    kind: "before" | "after"
+  ): string =>
+    `${baseUrl.replace(/\/$/, "")}/api/grievances/${encodeURIComponent(grievanceId)}/media/${kind}`,
+
+  fetchGrievanceMediaBlob: async (
+    baseUrl: string,
+    token: string,
+    grievanceId: string,
+    kind: "before" | "after",
+    signal?: AbortSignal
+  ): Promise<Blob | null> => {
+    const res = await fetchWithCitizenSession(
+      baseUrl,
+      `/api/grievances/${encodeURIComponent(grievanceId)}/media/${kind}`,
+      token,
+      { method: "GET", signal }
+    );
+    if (res.status === 404) {
+      return null;
+    }
+    if (!res.ok) {
+      throw new Error(await parseErrorMessage(res));
+    }
+    return await res.blob();
   },
 
   createIntakeDraft: (
@@ -207,7 +254,7 @@ export const citizenApi = {
       locality?: string;
       geo_lat?: number | null;
       geo_lng?: number | null;
-      image_url?: string | null;
+      attachment_id?: string | null;
       audio_base64?: string | null;
       audio_mime_type?: string | null;
       anonymous: boolean;
@@ -230,7 +277,7 @@ export const citizenApi = {
       broad_location_locality: string;
       geo_lat: number | null;
       geo_lng: number | null;
-      image_url: string | null;
+      attachment_id: string | null;
       ai_image_assessment: string | null;
       audio_base64?: string | null;
       audio_mime_type?: string | null;

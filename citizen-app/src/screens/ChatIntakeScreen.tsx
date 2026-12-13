@@ -56,7 +56,7 @@ export function ChatIntakeScreen({
   const effectiveAnonymous = isAnonymousSession || anonymous;
 
   const [draft, setDraft] = useState<IntakeDraftResponse | null>(null);
-  const [uploadedImageUrl, setUploadedImageUrl] = useState<string | null>(null);
+  const [uploadedAttachmentId, setUploadedAttachmentId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lastCreated, setLastCreated] = useState<CitizenGrievance | null>(null);
@@ -69,7 +69,7 @@ export function ChatIntakeScreen({
     setError(null);
     setLastCreated(null);
     try {
-      let imgUrl: string | null = null;
+      let attachmentId: string | null = null;
       let effLat = geoLat;
       let effLng = geoLng;
 
@@ -82,13 +82,9 @@ export function ChatIntakeScreen({
           effectiveAnonymous
         );
         if (!isSessionCurrent(reqSession)) return;
-        imgUrl = uploaded.image_url;
-        if (!effectiveAnonymous && effLat === null && uploaded.exif_lat !== null) {
-          effLat = uploaded.exif_lat;
-          effLng = uploaded.exif_lng;
-        }
+        attachmentId = uploaded.attachment_id;
       }
-      setUploadedImageUrl(imgUrl);
+      setUploadedAttachmentId(attachmentId);
 
       const res = await citizenApi.createIntakeDraft(baseUrl, activeToken, {
         complaint_text: text,
@@ -97,7 +93,7 @@ export function ChatIntakeScreen({
         locality,
         geo_lat: effLat,
         geo_lng: effLng,
-        image_url: imgUrl,
+        attachment_id: attachmentId,
         audio_base64: audioBase64,
         audio_mime_type: audioMime,
         anonymous: effectiveAnonymous,
@@ -130,7 +126,7 @@ export function ChatIntakeScreen({
         broad_location_locality: draft.broad_location_locality,
         geo_lat: draft.geo_lat,
         geo_lng: draft.geo_lng,
-        image_url: uploadedImageUrl,
+        attachment_id: uploadedAttachmentId,
         ai_image_assessment: draft.ai_image_assessment,
         audio_base64: audioBase64,
         audio_mime_type: audioMime,
@@ -147,7 +143,7 @@ export function ChatIntakeScreen({
       setText("");
       setPhotoUri(null);
       setAudioBase64(null);
-      setUploadedImageUrl(null);
+      setUploadedAttachmentId(null);
       onSubmitted(created);
     } catch (err) {
       if (!isSessionCurrent(reqSession)) return;
@@ -225,6 +221,7 @@ export function ChatIntakeScreen({
             onChangePhoto={(uri, mime) => {
               setPhotoUri(uri);
               setPhotoMime(mime);
+              setUploadedAttachmentId(null);
             }}
             hideIdentity={effectiveAnonymous}
           />

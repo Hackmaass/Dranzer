@@ -75,8 +75,10 @@ export interface Grievance {
   raw_complaint_text: string;
   english_complaint_text: string;
   image_url: string | null;
+  before_media_version: string | null;
   ai_image_assessment: string | null;
   after_image_url: string | null;
+  after_media_version: string | null;
   ai_verification_assessment: string | null;
   category_id: string;
   department_id: string;
@@ -490,7 +492,12 @@ export const api = {
   updateStatus: (
     token: string,
     id: string,
-    payload: { status: string; resolution_text?: string; after_image_url?: string }
+    payload: {
+      status: string;
+      resolution_text?: string;
+      after_attachment_id?: string;
+      after_image_url?: string;
+    }
   ) =>
     request<Grievance>(`/api/grievances/${id}/status`, token, {
       method: "PATCH",
@@ -501,11 +508,36 @@ export const api = {
     const form = new FormData();
     form.append("file", file);
     form.append("hide_identity", String(hideIdentity));
-    return request<{ image_url: string; exif_stripped: boolean }>(
+    return request<{
+      attachment_id: string;
+      content_type: string;
+      byte_size: number;
+      exif_stripped: boolean;
+    }>(
       "/api/media/upload",
       token,
       { method: "POST", body: form }
     );
+  },
+
+  fetchGrievanceMediaBlob: async (
+    token: string,
+    grievanceId: string,
+    kind: "before" | "after",
+    signal?: AbortSignal
+  ): Promise<Blob | null> => {
+    const res = await fetchWithAuthRetry(
+      `/api/grievances/${encodeURIComponent(grievanceId)}/media/${kind}`,
+      token,
+      { method: "GET", signal }
+    );
+    if (res.status === 404) {
+      return null;
+    }
+    if (!res.ok) {
+      throw new Error(await parseErrorMessage(res));
+    }
+    return await res.blob();
   },
 
   createWorkOrder: (
