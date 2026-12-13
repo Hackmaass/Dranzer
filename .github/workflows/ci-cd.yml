@@ -1,0 +1,139 @@
+# Nivaran CI/CD
+#
+# Pull requests  -> run the three checks only.
+# Push to main   -> run the checks, then deploy to EC2 if they all pass.
+#
+# Required repository secrets (Settings -> Secrets and variables -> Actions):
+#   EC2_HOST     public IP or hostname of the box            e.g. 3.27.224.177
+#   EC2_USER     SSH login user                              e.g. ubuntu
+#   EC2_SSH_KEY  full private key, BEGIN/END lines included
+#
+# The deploy job uses the "production" environment, so you can add a required
+# reviewer there (Settings -> Environments) if you ever want a manual approval
+# gate before anything reaches the live box.
+
+name: CI & Deploy
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "LICENSE"
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-cd-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  backend-tests:
+    name: Backend tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      # Runs with empty DATABASE_URL and empty API keys: the fixtures in
+      # backend/tests/conftest.py use the in-process dev repository, so no
+      # database and no secrets are needed here.
+      - run: uv run --frozen pytest -q
+
+  admin-web-build:
+    name: Officer dashboard build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: admin-web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: admin-web/package-lock.json
+      - run: npm ci
+      - run: npm run build
+
+  citizen-app-typecheck:
+    name: Citizen app typecheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: citizen-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: citizen-app/package-lock.json
+      - run: npm ci
+      - run: npx tsc --noEmit
+
+  deploy:
+    name: Deploy to EC2
+    needs: [backend-tests, admin-web-build, citizen-app-typecheck]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: production
+    steps:
+      - name: Pull main and rebuild containers over SSH
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          command_timeout: 20m
+          script_stop: true
+          script: |
+            set -euo pipefail
+            cd ~/Hackfusion-4.0
+
+            # --ff-only on purpose: if the box has local commits or a dirty
+            # tracked file, this fails loudly instead of discarding whatever
+            # is configured there. Never use "git reset --hard" here.
+            git fetch origin main
+            git pull --ff-only origin main
+            echo "deploying commit: $(git log --oneline -1)"
+
+            # Use sudo only when the login user is not in the docker group.
+            # "sudo -n" fails fast rather than hanging on a password prompt.
+            if docker info >/dev/null 2>&1; then
+              DC="docker compose"
+            else
+              DC="sudo -n docker compose"
+            fi
+
+            export VITE_API_BASE_URL="https://nivaran.3.27.224.177.sslip.io"
+            $DC up -d --build
+            $DC ps
+
+      - name: Verify the live stack came back healthy
+        env:
+          BASE: https://nivaran.3.27.224.177.sslip.io
+        run: |
+          set -uo pipefail
+          for i in $(seq 1 10); do
+            if curl -fsS --max-time 15 "$BASE/api/health" | grep -q '"status":"ok"'; then
+              echo "backend healthy"
+              curl -fsS -o /dev/null --max-time 15 "$BASE/"
+              echo "dashboard reachable"
+              exit 0
+            fi
+            echo "attempt $i/10: not healthy yet, retrying in 15s"
+            sleep 15
+          done
+          echo "::error::stack did not return a healthy /api/health after the rebuild"
+          exit 1
