@@ -103,6 +103,8 @@ def make_action_explain_node(
                 policy_gate_reason=state["policy_gate_reason"],
                 sla_alert_status=state["sla_alert_status"],
                 created_by="AI_SYSTEM",
+                hold_for_officer=bool(state["human_review_required"]),
+                settings=settings,
             )
 
             dispatch_citizen_notification(

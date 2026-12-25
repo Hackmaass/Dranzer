@@ -29,7 +29,7 @@ from app.services.gemini_service import GeminiService  # noqa: E402
 from app.services.media_service import normalize_audio_mime  # noqa: E402
 from app.services.routing_service import screen_safety  # noqa: E402
 from app.services.sla_service import evaluate_sla_risk  # noqa: E402
-from app.services.tts_service import TTSService, localize_tts_text  # noqa: E402
+from app.services.tts_service import SpeechUnavailable, TTSService, localize_tts_text  # noqa: E402
 
 EVALS_DIR = Path(__file__).resolve().parent
 GOLDEN_PATH = EVALS_DIR / "golden_cases.json"
@@ -270,10 +270,15 @@ def evaluate_audio_and_tts(settings: Settings, repo: DatabaseRepository, golden:
         "Ticket GRV-2026-00001 submitted. Current status is Submitted.",
         language="hi",
     )
-    audio_bytes, media_type, provider = tts.synthesize(
-        text="Draft ready for Priya +919876543210.",
-        language="mr",
-    )
+    # Offline there is no voice, so report that instead of counting silence as speech.
+    try:
+        audio_bytes, _, provider = tts.synthesize(
+            text="Draft ready for Priya +919876543210.",
+            language="mr",
+        )
+        audio_made: bool | None = len(audio_bytes) > 44
+    except SpeechUnavailable:
+        audio_made, provider = (False if settings.has_elevenlabs else None), "unavailable"
     mr_contains_devanagari = any("\u0900" <= ch <= "\u097f" for ch in mr_loc)
     hi_contains_devanagari = any("\u0900" <= ch <= "\u097f" for ch in hi_loc)
     scrubbed_ok = "+919876543210" not in scrub_pii("Draft ready for Priya +919876543210.")
@@ -285,7 +290,7 @@ def evaluate_audio_and_tts(settings: Settings, repo: DatabaseRepository, golden:
         "low_conf_human_holds": low_conf_holds,
         "tts_mr_localized": mr_contains_devanagari,
         "tts_hi_localized": hi_contains_devanagari,
-        "tts_audio_playable": len(audio_bytes) > 44 and media_type in ("audio/wav", "audio/mpeg"),
+        "tts_audio_playable": audio_made,  # None means not measured
         "tts_provider": provider,
         "tts_pii_scrubbed": scrubbed_ok,
     }

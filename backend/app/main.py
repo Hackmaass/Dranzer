@@ -15,6 +15,7 @@ from app.routers.admin import router as admin_router
 from app.routers.grievances import router as grievances_router
 from app.routers.media import router as media_router
 from app.routers.reference import router as reference_router
+from app.routers.webhooks import router as webhooks_router
 from app.schemas import (
     CitizenOtpStartRequest,
     CitizenOtpStartResponse,
@@ -32,7 +33,10 @@ from app.security import (
     to_auth_uuid,
     verify_officer_passcode,
 )
+from app.services.ai_client import provider_health
+from app.services.idempotency import IdempotencyStore
 from app.services.otp_service import CitizenOtpProvider, get_otp_provider
+from app.services.request_metrics import RequestLogMiddleware, RequestMetrics
 from app.services.sla_service import sweep_open_grievances
 
 
@@ -117,6 +121,8 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         description="HackFusion 4.0 backend powering Citizen Mobile App & Officer Command Centre.",
         lifespan=lifespan,
     )
+    app.state.submit_idempotency = IdempotencyStore()
+    app.state.request_metrics = RequestMetrics()
     app.state.media_upload_ip_limiter = media_upload_ip_limiter
     app.state.media_upload_user_limiter = media_upload_user_limiter
 
@@ -129,10 +135,13 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         expose_headers=["X-TTS-Provider", "X-TTS-Language"],
     )
 
+    app.add_middleware(RequestLogMiddleware, metrics=app.state.request_metrics)
+
     app.include_router(reference_router)
     app.include_router(media_router)
     app.include_router(grievances_router)
     app.include_router(admin_router)
+    app.include_router(webhooks_router)
 
     @app.get("/api/health", tags=["system"])
     def health(
@@ -145,6 +154,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
             "app": cfg.app_name,
             "env": cfg.app_env,
             "database": db_status,
+            "ai_providers": provider_health(),
             "integrations": {
                 "postgres": cfg.has_postgres,
                 "remote_storage": cfg.has_remote_storage,
@@ -152,6 +162,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
                 "elevenlabs": cfg.has_elevenlabs,
                 "langfuse": cfg.has_langfuse,
                 "modal": cfg.has_modal,
+                "work_order_webhook": cfg.has_work_order_webhook,
                 "notification_mode": cfg.notification_mode,
             },
         }

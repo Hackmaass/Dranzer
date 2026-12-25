@@ -1009,6 +1009,19 @@ class DatabaseRepository:
                 ).fetchone()
         return self._vault.get(vault_id)
 
+    def get_vault_aliases(self, vault_ids: list[str]) -> dict[str, str]:
+        """Aliases for many tickets in one query, without reading any contact details."""
+        if not vault_ids:
+            return {}
+        if self._pool is not None:
+            with self._pool.connection() as conn:
+                rows = conn.execute(
+                    "SELECT vault_id, anonymized_alias FROM citizen_vault WHERE vault_id = ANY(%s::uuid[])",
+                    (vault_ids,),
+                ).fetchall()
+            return {str(r["vault_id"]): r["anonymized_alias"] for r in rows}
+        return {v: self._vault[v]["anonymized_alias"] for v in vault_ids if v in self._vault}
+
     def list_grievances_by_auth_user(self, auth_user_id: str) -> list[dict[str, Any]]:
         """Return tickets owned by a specific authenticated citizen auth_user_id."""
         if self._pool is not None:
@@ -1547,6 +1560,46 @@ class DatabaseRepository:
             }
             self._work_orders.append(row)
             return row
+
+    def get_work_order(self, work_order_id: str) -> dict[str, Any] | None:
+        try:
+            wo_id = str(uuid.UUID(work_order_id))
+        except ValueError:
+            return None
+        if self._pool is not None:
+            with self._pool.connection() as conn:
+                return conn.execute(
+                    "SELECT * FROM work_orders WHERE work_order_id = %s", (wo_id,)
+                ).fetchone()
+        return next((w for w in self._work_orders if w["work_order_id"] == wo_id), None)
+
+    def update_work_order_status(
+        self, work_order_id: str, new_status: str, *, only_from: str | None = None
+    ) -> bool:
+        """Move a work-order on. Returns False if it was not in the expected state."""
+        if self._pool is not None:
+            with self._pool.connection() as conn:
+                return (
+                    conn.execute(
+                        """
+                        UPDATE work_orders SET dispatch_status = %s
+                        WHERE work_order_id = %s AND dispatch_status <> %s
+                          AND (%s::text IS NULL OR dispatch_status = %s)
+                        """,
+                        (new_status, work_order_id, new_status, only_from, only_from),
+                    ).rowcount
+                    == 1
+                )
+        with self._lock:
+            row = self.get_work_order(work_order_id)
+            if (
+                row is None
+                or row["dispatch_status"] == new_status
+                or (only_from is not None and row["dispatch_status"] != only_from)
+            ):
+                return False
+            row["dispatch_status"] = new_status
+            return True
 
     def list_work_orders(self, grievance_id: str | None = None) -> list[dict[str, Any]]:
         if self._pool is not None:

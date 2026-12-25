@@ -6,11 +6,11 @@ import json
 import logging
 from typing import Any
 
-from google import genai
 from google.genai import types
 
 from app.config import Settings
 from app.security import scrub_pii
+from app.services.ai_client import gemini_client
 from app.services.geo_service import NANDED_TALUKA_CENTROIDS
 from app.services.media_service import decode_audio_payload
 from app.services.routing_service import FALLBACK_CATEGORY_ID, UNSURE, suggest_route
@@ -25,9 +25,7 @@ class GeminiService:
 
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
-        self._client = (
-            genai.Client(api_key=settings.gemini_api_key) if settings.has_gemini else None
-        )
+        self._client = gemini_client(settings)
 
     def _heuristic_intake(
         self,

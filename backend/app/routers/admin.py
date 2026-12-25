@@ -37,10 +37,10 @@ router = APIRouter(prefix="/api", tags=["admin"])
 
 
 def _attach_aliases(repo: DatabaseRepository, rows: list[dict]) -> list[dict]:
-    for row in rows:
-        if not row.get("anonymized_alias") and row.get("vault_id"):
-            vault = repo.get_citizen_vault(str(row["vault_id"]))
-            row["anonymized_alias"] = vault.get("anonymized_alias") if vault else "ANON"
+    missing = [r for r in rows if not r.get("anonymized_alias") and r.get("vault_id")]
+    aliases = repo.get_vault_aliases([str(r["vault_id"]) for r in missing])
+    for row in missing:
+        row["anonymized_alias"] = aliases.get(str(row["vault_id"]), "ANON")
     return rows
 
 
@@ -65,6 +65,15 @@ def get_admin_queue(
         limit=limit,
     )
     return _attach_aliases(repo, rows)
+
+
+@router.get("/admin/performance")
+def get_performance(
+    request: Request,
+    _officer: AuthenticatedUser = Depends(require_officer),
+) -> dict:
+    """Slowest routes first, measured since this server started."""
+    return {"routes": request.app.state.request_metrics.snapshot()}
 
 
 @router.get("/admin/analytics")

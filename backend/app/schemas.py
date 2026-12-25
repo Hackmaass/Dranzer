@@ -226,6 +226,15 @@ class AssignUpdateRequest(BaseModel):
     reason: str = "Reassigned by officer"
 
 
+class CategoryCorrectionRequest(BaseModel):
+    category_id: str = Field(pattern=r"^C\d{3}$")
+    reason: str = Field(min_length=3, max_length=500)
+
+
+class WorkOrderCompletionRequest(BaseModel):
+    summary: str = Field(min_length=3, max_length=1000)
+
+
 class StatusUpdateRequest(BaseModel):
     status: Literal[
         "Submitted",

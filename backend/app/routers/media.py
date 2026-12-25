@@ -21,7 +21,7 @@ from app.services.media_service import (
     process_uploaded_image,
     read_bounded_upload,
 )
-from app.services.tts_service import TTSService
+from app.services.tts_service import SpeechUnavailable, TTSService
 
 router = APIRouter(prefix="/api", tags=["media"])
 
@@ -122,7 +122,14 @@ def text_to_speech(
 ) -> Response:
     """Generate on-demand spoken audio via ElevenLabs for citizen accessibility."""
     svc = TTSService(cfg)
-    audio_bytes, media_type, provider = svc.synthesize(text=body.text, language=body.language)
+    try:
+        audio_bytes, media_type, provider = svc.synthesize(text=body.text, language=body.language)
+    except SpeechUnavailable as exc:
+        # The app reads this text aloud with the phone's own voice.
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "SPEECH_UNAVAILABLE", "text": exc.text, "language": exc.language},
+        ) from exc
     return Response(
         content=audio_bytes,
         media_type=media_type,

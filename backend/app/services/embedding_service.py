@@ -6,11 +6,11 @@ import hashlib
 import math
 from typing import Any
 
-from google import genai
 from google.genai import types
 
 from app.config import Settings
 from app.security import scrub_pii
+from app.services.ai_client import gemini_client
 from app.services.media_service import decode_audio_payload
 
 
@@ -34,9 +34,7 @@ class EmbeddingService:
 
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
-        self._client = (
-            genai.Client(api_key=settings.gemini_api_key) if settings.has_gemini else None
-        )
+        self._client = gemini_client(settings)
 
     def embed_complaint(
         self,

@@ -2,18 +2,19 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import hmac
 from typing import Any, Literal
 import uuid
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, Depends, Form, Header, HTTPException, Query, Request, Response, status
 
 from app.agents.graph import run_grievance_pipeline
 from app.config import Settings, get_settings
 from app.db import DatabaseRepository, get_repo
 from app.schemas import (
     AssignUpdateRequest,
+    CategoryCorrectionRequest,
     CitizenNotifyRequest,
     DisputeRequest,
     GrievanceOut,
@@ -39,6 +40,7 @@ from app.services.embedding_service import EmbeddingService
 from app.services.event_bus import get_event_bus
 from app.services.gemini_service import GeminiService
 from app.services.geo_service import resolve_location_with_privacy
+from app.services.idempotency import IdempotencyStore
 from app.services.media_service import ALLOWED_IMAGE_TYPES
 from app.services.routing_service import (
     FALLBACK_CATEGORY_ID,
@@ -51,6 +53,8 @@ from app.services.notification_service import (
     dispatch_citizen_notification,
     dispatch_custom_outreach,
 )
+
+from app.services.webhook_service import dispatch_department_work_order
 
 router = APIRouter(prefix="/api/grievances", tags=["grievances"])
 
@@ -223,9 +227,36 @@ def create_intake_draft(
 @router.post("", response_model=GrievanceOut, status_code=status.HTTP_201_CREATED)
 def submit_confirmed_grievance(
     body: GrievanceSubmitRequest,
+    request: Request,
+    idempotency_key: str | None = Header(default=None, min_length=8, max_length=100),
     user: AuthenticatedUser = Depends(get_current_user),
     cfg: Settings = Depends(get_settings),
     repo: DatabaseRepository = Depends(get_repo),
+) -> dict:
+    """Create one ticket. The same Idempotency-Key from the same citizen returns the same ticket."""
+    if not idempotency_key:
+        return _create_grievance(body, user, cfg, repo)
+    created: list[dict] = []
+
+    def create() -> str:
+        created.append(_create_grievance(body, user, cfg, repo))
+        return str(created[0]["grievance_id"])
+
+    store: IdempotencyStore = request.app.state.submit_idempotency
+    grievance_id, _ = store.run(user.user_id, idempotency_key, create)
+    if created:
+        return created[0]
+    existing = repo.get_grievance(grievance_id)
+    if not existing:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Grievance not found")
+    return existing
+
+
+def _create_grievance(
+    body: GrievanceSubmitRequest,
+    user: AuthenticatedUser,
+    cfg: Settings,
+    repo: DatabaseRepository,
 ) -> dict:
     """Confirm citizen draft, isolate PII in citizen_vault, and run LangGraph pipeline."""
     if not body.confirmed_by_citizen:
@@ -497,6 +528,85 @@ def assign_grievance(
     return updated  # type: ignore[return-value]
 
 
+@router.patch("/{grievance_id}/category", response_model=GrievanceOut)
+def correct_grievance_category(
+    grievance_id: str,
+    body: CategoryCorrectionRequest,
+    officer: AuthenticatedUser = Depends(require_officer),
+    repo: DatabaseRepository = Depends(get_repo),
+) -> dict:
+    """An officer fixes the AI's category. Department, SLA and privacy are re-read from the master."""
+    existing = repo.get_grievance(grievance_id)
+    if not existing:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Grievance not found")
+    cat = repo.get_category(body.category_id)
+    if not cat:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unknown category_id")
+    if existing["status"] == "Closed":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This case is already closed.")
+    if cat["category_id"] == existing["category_id"]:
+        return existing
+
+    # Privacy only ever tightens: a wrongly labelled sensitive case stays protected.
+    hide = bool(existing["identity_hiding"] or cat["identity_hiding"])
+    sensitive = bool(existing["sensitive"] or cat["sensitive"])
+    created = existing["created_at"]
+    if isinstance(created, str):
+        created = datetime.fromisoformat(created)
+    priority = str(cat["default_priority"])
+    if sensitive and priority not in {"HIGH", "CRITICAL"}:
+        priority = "HIGH"
+    geo = resolve_location_with_privacy(
+        taluka=existing["broad_location_taluka"],
+        locality=existing["broad_location_locality"],
+        geo_lat=existing.get("geo_lat"),
+        geo_lng=existing.get("geo_lng"),
+        hide_identity=hide,
+    )
+    updated = repo.update_grievance(
+        grievance_id,
+        {
+            "category_id": cat["category_id"],
+            "department_id": cat["responsible_department_id"],
+            "assigned_officer": cat["default_assignee"],
+            "priority": priority,
+            "sla_days": int(cat["sla_days"]),
+            "due_at": created + timedelta(days=int(cat["sla_days"])),
+            "sensitive": sensitive,
+            "identity_hiding": hide,
+            "auto_resolution_allowed": bool(cat["auto_resolution_allowed"]) and not sensitive,
+            "geo_lat": geo.geo_lat,
+            "geo_lng": geo.geo_lng,
+            "location_precision": "TALUKA_CENTROID" if hide else existing["location_precision"],
+            "status": "In Review",
+            "policy_gate_reason": (
+                f"OFFICER_CORRECTED_CATEGORY: {existing['category_id']} changed to "
+                f"{cat['category_id']}; waiting for an officer to start the work."
+            ),
+        },
+    )
+    record_audit_event(
+        repo,
+        grievance_id=grievance_id,
+        actor="HUMAN_OFFICER",
+        agent_or_user_name=officer.display_name,
+        action="CATEGORY_CORRECTED",
+        policy_rule_applied="OFFICER_OVERRIDE",
+        decision_summary=scrub_pii(body.reason),
+        # Kept so corrections can later be used as verified training examples.
+        metadata={
+            "from_category": existing["category_id"],
+            "to_category": cat["category_id"],
+            "ai_confidence": float(existing["confidence_score"]),
+        },
+    )
+    if updated:
+        get_event_bus().publish_grievance_event(
+            "grievance_updated", updated, f"{grievance_id} moved to {cat['subcategory']}."
+        )
+    return updated  # type: ignore[return-value]
+
+
 @router.patch("/{grievance_id}/status", response_model=GrievanceOut)
 def update_grievance_status(
     grievance_id: str,
@@ -578,6 +688,23 @@ def update_grievance_status(
             department_name=dept["department_name"] if dept else existing["department_id"],
             phone=vault.get("phone"),
             email=vault.get("email"),
+        )
+
+    if dept and updated and body.status == "In Progress" and existing["status"] != "In Progress":
+        # The officer has checked a held case, so the department may now start.
+        dispatch_department_work_order(
+            repo,
+            grievance_id=grievance_id,
+            department=dept,
+            category_id=existing["category_id"],
+            priority=existing["priority"],
+            taluka=existing["broad_location_taluka"],
+            locality=existing["broad_location_locality"],
+            policy_gate_reason=existing["policy_gate_reason"],
+            sla_alert_status=existing["sla_alert_status"],
+            created_by="HUMAN_OFFICER",
+            notes=scrub_pii(body.resolution_text) if body.resolution_text else None,
+            settings=cfg,
         )
 
     record_audit_event(

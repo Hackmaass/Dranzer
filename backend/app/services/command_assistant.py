@@ -7,12 +7,12 @@ import json
 import re
 from typing import Any
 
-from google import genai
 from google.genai import types
 
 from app.config import Settings
 from app.db import DatabaseRepository
 from app.security import scrub_pii
+from app.services.ai_client import GeminiClient
 
 _VALID_TABS = {
     "overview",
@@ -373,7 +373,7 @@ Live & Dataset Context:
 """
 
     try:
-        client = genai.Client(api_key=settings.gemini_api_key)
+        client = GeminiClient(settings)
         resp = client.models.generate_content(
             model=settings.gemini_model,
             contents=prompt,

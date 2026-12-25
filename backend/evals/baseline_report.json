@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-25T19:36:44.664609+00:00",
+  "generated_at": "2026-12-25T20:05:49.131966+00:00",
   "mode": "offline_deterministic",
   "dataset_integrity": {
     "departments": 20,
@@ -69,8 +69,8 @@
     "low_conf_human_holds": 2,
     "tts_mr_localized": true,
     "tts_hi_localized": true,
-    "tts_audio_playable": true,
-    "tts_provider": "fallback_silent",
+    "tts_audio_playable": null,
+    "tts_provider": "unavailable",
     "tts_pii_scrubbed": true
   },
   "sla_baseline": {

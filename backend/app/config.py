@@ -70,6 +70,8 @@ class Settings(BaseSettings):
     gemini_api_key: str = ""
     gemini_model: str = "gemini-2.5-flash"
     gemini_embedding_model: str = "gemini-embedding-2"
+    gemini_timeout_seconds: float = 20.0
+    tts_timeout_seconds: float = 10.0
     embedding_dimensions: int = 768
 
     # ElevenLabs TTS
@@ -93,6 +95,10 @@ class Settings(BaseSettings):
     twilio_api_key_sid: str = ""
     twilio_api_key_secret: str = ""
     twilio_verify_service_sid: str = ""
+
+    # Department work-orders. Empty keeps them simulated; both values are needed to send for real.
+    work_order_webhook_url: str = ""
+    work_order_webhook_secret: str = ""
 
     # Policy & SLA Thresholds
     auto_resolve_confidence_threshold: float = 0.85
@@ -127,6 +133,10 @@ class Settings(BaseSettings):
     @property
     def has_remote_storage(self) -> bool:
         return bool(self.supabase_url.strip() and self.supabase_service_role_key.strip())
+
+    @property
+    def has_work_order_webhook(self) -> bool:
+        return bool(self.work_order_webhook_url.strip() and self.work_order_webhook_secret.strip())
 
     @property
     def has_modal(self) -> bool:
