@@ -30,7 +30,7 @@ Key configuration blocks (`backend/app/config.py`):
 - **Database & Storage (`Supabase PostgreSQL + pgvector`):** `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_STORAGE_BUCKET`, `REQUIRE_REMOTE_STORAGE` (when `true`, refuses ephemeral local `/uploads` fallback if Supabase Storage keys are absent)
   *(Leave `DATABASE_URL` blank for instant local/test execution against the CSV-seeded in-memory `RLock` repository.)*
 - **Modal GPU Circuit Breaker (Optional Tier-2 ML):** `MODAL_ML_ENDPOINT`, `MODAL_API_TOKEN`, `MODAL_TIMEOUT_SECONDS` (`4.0`), `MODAL_CB_FAILURE_THRESHOLD` (`3`), `MODAL_CB_RECOVERY_SECONDS` (`60`)
-- **AI & Multimodal Speech:** `GEMINI_API_KEY` (`gemini-2.5-flash` + `gemini-embedding-2` at `768` dimensions), `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID`, `ELEVENLABS_MODEL_ID`
+- **AI & Multimodal Speech:** `GEMINI_API_KEY` (`gemini-3.5-flash-lite` + `gemini-embedding-2` at `768` dimensions), `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID`, `ELEVENLABS_MODEL_ID`
 - **Observability:** `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_HOST`
 - **Outreach Channels:** `NOTIFICATION_MODE` (`mock` default or `live`), `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`
 - **Policy Thresholds:** `AUTO_RESOLVE_CONFIDENCE_THRESHOLD=0.85`, `DUPLICATE_SIMILARITY_THRESHOLD=0.82`, `DUPLICATE_TIME_WINDOW_DAYS=14`

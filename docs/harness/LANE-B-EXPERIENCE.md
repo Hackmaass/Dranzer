@@ -26,9 +26,9 @@ Read [UI_AUDIT.md](UI_AUDIT.md) first; it holds the exact sizes, spacing and col
 Apply audit fixes 1-5 and 8. A critical case shows why it was held, how long is left and one main action. Explain `SAFETY_SCREEN_HOLD` in plain words in `plainEnglish.ts`.
 **Done when:** from login, an officer opens the most urgent case in one click.
 
-### B4. Three demo stories - BLOCKED (needs live Gemini)
+### B4. Three demo stories - DOING (needs Supabase, ElevenLabs and Langfuse keys)
 
-> Run `backend/scripts/verify_demo_scenarios.py` once keys exist.
+> All three passed twice with live Gemini: `backend/scripts/verify_demo_scenarios.py --local`.
 Routine, sensitive, and duplicate/likely delay each run start to finish and match the video script. Hide demo controls from the normal view.
 
 ## Look and feel

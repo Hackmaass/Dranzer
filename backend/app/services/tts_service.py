@@ -88,7 +88,7 @@ def localize_tts_text(
     language: str = "en",
     *,
     gemini_client: Any = None,
-    gemini_model: str = "gemini-2.5-flash",
+    gemini_model: str = "gemini-3.5-flash-lite",
 ) -> str:
     """Prepare PII-scrubbed, language-appropriate text for speech synthesis."""
     clean_text = scrub_pii(text).strip()

@@ -9,6 +9,9 @@ from app.config import Settings
 from app.db import DatabaseRepository
 from app.main import create_app
 
+# Tests must not depend on, or spend, the keys in a developer's own .env.
+Settings.model_config["env_file"] = None
+
 
 @pytest.fixture()
 def settings() -> Settings:

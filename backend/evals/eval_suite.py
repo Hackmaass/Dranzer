@@ -11,10 +11,12 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import json
 import math
 from pathlib import Path
+from threading import Lock
 import sys
 from typing import Any
 
@@ -95,6 +97,28 @@ def _macro_f1(y_true: list[str], y_pred: list[str]) -> float:
     return sum(f1s) / float(len(f1s))
 
 
+class IntakeRunner:
+    """Run intake for many complaints, and count answers that did not come from Gemini."""
+
+    def __init__(self, settings: Settings) -> None:
+        self.gemini = GeminiService(settings)
+        self.workers = 5 if settings.has_gemini else 1
+        self.offline_answers = 0
+        self._lock = Lock()
+        offline = self.gemini._heuristic_intake
+
+        def counted(**kwargs: Any) -> dict[str, Any]:
+            with self._lock:
+                self.offline_answers += 1
+            return offline(**kwargs)
+
+        self.gemini._heuristic_intake = counted  # type: ignore[method-assign]
+
+    def run(self, requests: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        with ThreadPoolExecutor(self.workers) as pool:
+            return list(pool.map(lambda kwargs: self.gemini.analyze_intake(**kwargs), requests))
+
+
 def evaluate_classification_and_safety(
     settings: Settings,
     repo: DatabaseRepository,
@@ -103,7 +127,7 @@ def evaluate_classification_and_safety(
     cases = golden["classification_cases"]
     categories = repo.get_categories()
     cat_map = {c["category_id"]: c for c in categories}
-    gemini = GeminiService(settings)
+    runner = IntakeRunner(settings)
 
     y_true: list[str] = []
     y_pred: list[str] = []
@@ -115,14 +139,19 @@ def evaluate_classification_and_safety(
     pii_leaks = 0
     failures: list[dict[str, Any]] = []
 
-    for case in cases:
-        res = gemini.analyze_intake(
-            complaint_text=case["text"],
-            categories=categories,
-            taluka=case["taluka"],
-            locality=case["locality"],
-            language=case["language"],
-        )
+    results = runner.run(
+        [
+            {
+                "complaint_text": case["text"],
+                "categories": categories,
+                "taluka": case["taluka"],
+                "locality": case["locality"],
+                "language": case["language"],
+            }
+            for case in cases
+        ]
+    )
+    for case, res in zip(cases, results):
         pred_cid = str(res.get("suggested_category_id") or "")
         exp_cid = case["expected_category_id"]
         y_true.append(exp_cid)
@@ -172,14 +201,19 @@ def evaluate_classification_and_safety(
 
     hist_true: list[str] = []
     hist_pred: list[str] = []
-    for row in hist_sample:
-        out = gemini.analyze_intake(
-            complaint_text=row["complaint_text"],
-            categories=categories,
-            taluka=row["broad_location_taluka"],
-            locality=row["broad_location_locality"],
-            language="en",
-        )
+    hist_results = runner.run(
+        [
+            {
+                "complaint_text": row["complaint_text"],
+                "categories": categories,
+                "taluka": row["broad_location_taluka"],
+                "locality": row["broad_location_locality"],
+                "language": "en",
+            }
+            for row in hist_sample
+        ]
+    )
+    for row, out in zip(hist_sample, hist_results):
         hist_true.append(row["category_id"])
         hist_pred.append(str(out.get("suggested_category_id") or ""))
 
@@ -198,6 +232,7 @@ def evaluate_classification_and_safety(
         "historical_sample_total": len(hist_sample),
         "historical_heuristic_accuracy": round(hist_correct / len(hist_sample), 4) if hist_sample else 0.0,
         "golden_mismatches": failures,
+        "offline_answers": runner.offline_answers,
     }
 
 
@@ -206,13 +241,14 @@ def evaluate_unseen_wording(settings: Settings, repo: DatabaseRepository) -> dic
     splits = json.loads(UNSEEN_PATH.read_text(encoding="utf-8"))
     categories = repo.get_categories()
     protected = {c["category_id"] for c in categories if c["sensitive"]}
-    gemini = GeminiService(settings)
+    runner = IntakeRunner(settings)
     report: dict[str, Any] = {}
     for name in ("holdout", "challenge"):
         misses = []
         auto_risk = 0
-        for expected, _lang, text in splits[name]:
-            out = gemini.analyze_intake(complaint_text=text, categories=categories)
+        before = runner.offline_answers
+        outputs = runner.run([{"complaint_text": text, "categories": categories} for _, _, text in splits[name]])
+        for (expected, _lang, text), out in zip(splits[name], outputs):
             safety = screen_safety(f"{text}\n{out['english_complaint_text']}", categories)
             got = safety.category_id if safety else str(out["suggested_category_id"])
             if got != expected:
@@ -229,6 +265,7 @@ def evaluate_unseen_wording(settings: Settings, repo: DatabaseRepository) -> dic
             "sensitive_missed": sum(m["expected"] in protected and m["predicted"] not in protected for m in misses),
             "sensitive_auto_dispatch_risk": auto_risk,
             "misses": misses,
+            "offline_answers": runner.offline_answers - before,
         }
     return report
 
@@ -443,6 +480,11 @@ def run_all_evals(*, live_gemini: bool = False) -> dict[str, Any]:
     gates["zero_unseen_sensitive_auto_dispatch"] = all(
         split["sensitive_auto_dispatch_risk"] == 0 for split in report["unseen_wording"].values()
     )
+    if live_gemini:
+        # A fallback answer would make the score describe the offline router, not Gemini.
+        gates["every_answer_came_from_gemini"] = cls["offline_answers"] == 0 and all(
+            split["offline_answers"] == 0 for split in report["unseen_wording"].values()
+        )
     report["gates"] = gates
     report["all_gates_passed"] = all(gates.values())
     return report

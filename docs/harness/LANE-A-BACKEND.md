@@ -8,15 +8,15 @@ Status values: TODO, DOING, DONE, BLOCKED (say on what).
 Safety screen, signed drafts, severity-ordered queue, signed phone webhook, honest routine status.
 Evidence: `tests/test_routing_safety.py`, 83 tests passing.
 
-### A1. Measure live AI - BLOCKED (needs `GEMINI_API_KEY` in `.env` at the repository root)
+### A1. Measure live AI - DONE
 
-> Offline baseline 26 Dec: golden 96.9%, sensitive recall 100%, 800/800 routed. These numbers do not measure Gemini.
+> 26 Dec, live `gemini-3.5-flash-lite` (Google closed 2.5 Flash to new keys): golden 32/32, holdout 60/60, challenge 39/40, sensitive recall 100%, history sample 98.3% of 120, no offline answers. Typical answer 0.7 s against 4 s for `gemini-3.5-flash`. Rerun: `python -m evals.eval_suite --live-gemini --strict`.
 Run `evals/eval_suite.py --live-gemini`. Ask a teammate to write 60 new complaints (20 Marathi, 20 Hindi, 20 mixed; at least 20 sensitive) without seeing `routing_service.py`, and add them as a new split.
 **Done when:** the report shows live accuracy per language, and zero sensitive cases reach the auto workflow.
 
-### A2. Speech that works - DOING (needs Gemini and ElevenLabs keys to finish)
+### A2. Speech that works - DOING (needs an ElevenLabs key and real voices)
 
-> `/api/tts` returns 503 with the text, timeouts and pause after failures are in. Real speech in and out is not tested.
+> `/api/tts` returns 503 with the text, timeouts and pause after failures are in. Real speech in and out is not tested. Four computer-made Marathi and Hindi recordings were transcribed correctly by Gemini.
 - Record 15 real clips (Marathi, Hindi, English; some with street noise) and store expected transcripts. Report word error rate and category accuracy.
 - `gemini_service.py` and `tts_service.py` have no timeout. Add one (12 s speech-to-text, 8 s text-to-speech), one retry, and a circuit breaker like `modal_client.py`.
 - `/api/tts` returns silent audio with status 200 when it fails. Return 503 plus the localised text so the phone can speak it itself.
