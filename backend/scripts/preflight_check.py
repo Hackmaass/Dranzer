@@ -18,6 +18,8 @@ def verify_preflight() -> None:
         raise RuntimeError("Expected at least one SQL migration file.")
 
     # 1. Production mode must fail closed on default JWT_SECRET
+    # Check the code, not whichever .env this machine has.
+    Settings.model_config["env_file"] = None
     unsafe = Settings(app_env="production", jwt_secret=DEFAULT_DEV_JWT_SECRET, database_url="")
     try:
         unsafe.validate_security_config()
