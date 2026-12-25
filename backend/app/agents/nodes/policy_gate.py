@@ -17,6 +17,7 @@ def evaluate_policy_gate(
     confidence_threshold: float,
     duplicate_cluster_size: int,
     citizen_anonymous: bool,
+    safety_hold_reason: str | None = None,
 ) -> dict[str, Any]:
     """Deterministic policy enforcement — never delegates safety gates to an LLM."""
     sensitive = bool(category_row["sensitive"])
@@ -32,7 +33,7 @@ def evaluate_policy_gate(
     else:
         priority = base_priority
 
-    if sensitive or cat_identity_hiding or not auto_allowed:
+    if sensitive or cat_identity_hiding or not auto_allowed or safety_hold_reason:
         return {
             "sensitive": sensitive,
             "identity_hiding": effective_identity_hiding,
@@ -46,6 +47,7 @@ def evaluate_policy_gate(
             "policy_gate_reason": (
                 f"MANDATORY_HUMAN_REVIEW ({category_row['category_id']}): "
                 "Sensitive or identity-hiding category; auto-resolution strictly disabled."
+                + (f" {safety_hold_reason}" if safety_hold_reason else "")
             ),
         }
 
@@ -88,14 +90,12 @@ def evaluate_policy_gate(
         "identity_hiding": effective_identity_hiding,
         "auto_resolution_allowed": True,
         "human_review_required": False,
-        "ai_auto_closed": True,
-        "status": "Auto-Resolved",
+        # The AI routed and dispatched the work; the problem itself is not fixed yet.
+        "ai_auto_closed": False,
+        "status": "In Progress",
         "priority": priority,
-        "resolution_actor": "AI_SYSTEM",
-        "resolution_text": (
-            f"Routine {category_row['subcategory']} work-order dispatched automatically "
-            f"to {category_row['responsible_department']}; pending citizen confirmation or dispute."
-        ),
+        "resolution_actor": "NOT_RESOLVED",
+        "resolution_text": None,
         "policy_gate_reason": (
             f"AUTO_WORKFLOW_APPROVED ({category_row['category_id']}): Non-sensitive category, "
             f"confidence {confidence_score:.2f} >= {confidence_threshold:.2f}, no duplicate conflict."
@@ -127,6 +127,7 @@ def make_policy_gate_node(settings: Settings, tracer: TraceSession):
                 confidence_threshold=settings.auto_resolve_confidence_threshold,
                 duplicate_cluster_size=int(state.get("duplicate_cluster_size", 1)),
                 citizen_anonymous=bool(state.get("anonymous", False)),
+                safety_hold_reason=state.get("safety_hold_reason"),
             )
 
             geo = resolve_location_with_privacy(

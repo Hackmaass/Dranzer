@@ -30,6 +30,7 @@ class GrievanceAgentState(TypedDict, total=False):
     audio_mime_type: str | None
     sentiment: str
     confidence_score: float
+    safety_hold_reason: str | None
 
     # Intake Node Output
     ai_summary: str

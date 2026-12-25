@@ -2,7 +2,7 @@ import { ArrowUpRight, Bot, RotateCcw, Send, Sparkles } from "lucide-react";
 import { useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import type { AdminTab } from "../components/Layout";
 import { api, type Category, type Department, type Grievance } from "../lib/api";
-import { formatStatusBadge, needsOfficerDecision } from "../lib/plainEnglish";
+import { formatStatusBadge, isAutoRouted, needsOfficerDecision } from "../lib/plainEnglish";
 
 interface CommandAssistantPageProps {
   token: string;
@@ -71,7 +71,7 @@ export function CommandAssistantPage({
   const visibleCases = useMemo(() => {
     return queue.filter((g) => {
       if (belowFilter === "needs_decision") return needsOfficerDecision(g);
-      if (belowFilter === "auto_closed") return g.ai_auto_closed || g.status === "Auto-Resolved";
+      if (belowFilter === "auto_closed") return isAutoRouted(g);
       if (belowFilter === "sensitive") return g.sensitive || g.identity_hiding;
       return true;
     });
@@ -296,8 +296,8 @@ export function CommandAssistantPage({
                 },
                 {
                   id: "auto_closed",
-                  label: `Auto-Closed by Agent (${
-                    queue.filter((g) => g.ai_auto_closed || g.status === "Auto-Resolved").length
+                  label: `Auto-Routed by AI (${
+                    queue.filter(isAutoRouted).length
                   })`,
                 },
                 {

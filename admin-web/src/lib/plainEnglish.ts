@@ -26,6 +26,15 @@ export function formatActorPlain(actor: string | null | undefined): string {
   }
 }
 
+/** Routed and dispatched by policy without an officer. The repair itself may still be pending. */
+export function isAutoRouted(g: Grievance): boolean {
+  return (
+    g.ai_auto_closed ||
+    g.status === "Auto-Resolved" ||
+    (g.policy_gate_reason || "").startsWith("AUTO_WORKFLOW_APPROVED")
+  );
+}
+
 export function formatStatusBadge(status: string): {
   label: string;
   className: string;
@@ -38,7 +47,7 @@ export function formatStatusBadge(status: string): {
       };
     case "In Progress":
       return {
-        label: "Officer Working On It",
+        label: "Work In Progress",
         className: "bg-sky-100 text-sky-900 border-sky-300",
       };
     case "Auto-Resolved":

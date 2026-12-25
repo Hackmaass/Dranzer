@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import hmac
 from pathlib import Path
 import uuid
 
@@ -27,12 +28,20 @@ from app.security import (
     get_current_user,
     require_officer,
     scrub_pii,
+    twilio_signature,
 )
 from app.services.audit_service import record_audit_event
 from app.services.embedding_service import EmbeddingService
 from app.services.event_bus import get_event_bus
 from app.services.gemini_service import GeminiService
 from app.services.geo_service import resolve_location_with_privacy
+from app.services.routing_service import (
+    FALLBACK_CATEGORY_ID,
+    authorize_route,
+    screen_safety,
+    sign_draft,
+    signed_confidence,
+)
 from app.services.notification_service import (
     dispatch_citizen_notification,
     dispatch_custom_outreach,
@@ -60,7 +69,7 @@ def _load_local_image_bytes(image_url: str | None) -> bytes | None:
 @router.post("/intake-draft", response_model=IntakeDraftResponse)
 def create_intake_draft(
     body: IntakeDraftRequest,
-    _user: AuthenticatedUser = Depends(get_current_user),
+    user: AuthenticatedUser = Depends(get_current_user),
     cfg: Settings = Depends(get_settings),
     repo: DatabaseRepository = Depends(get_repo),
 ) -> IntakeDraftResponse:
@@ -88,7 +97,19 @@ def create_intake_draft(
         image_bytes=img_bytes,
     )
 
-    cat = repo.get_category(str(analysis.get("suggested_category_id", "C028"))) or categories[0]
+    transcript = str(analysis.get("transcript_text") or scrub_pii(body.complaint_text))
+    english = str(analysis.get("english_complaint_text") or transcript)
+    cat = repo.get_category(str(analysis.get("suggested_category_id"))) or repo.get_category(
+        FALLBACK_CATEGORY_ID
+    )
+    if cat is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Category Master is not loaded."
+        )
+    if not (cat["sensitive"] or cat["identity_hiding"]):
+        safety = screen_safety(f"{transcript}\n{english}", categories)
+        if safety:
+            cat = repo.get_category(safety.category_id) or cat
     hide_identity = bool(cat["identity_hiding"] or body.anonymous)
     conf_score = float(analysis.get("confidence_score", 0.85))
     geo = resolve_location_with_privacy(
@@ -101,10 +122,8 @@ def create_intake_draft(
 
     return IntakeDraftResponse(
         detected_language=str(analysis.get("detected_language", "en")),
-        transcript_text=str(analysis.get("transcript_text") or body.complaint_text),
-        english_complaint_text=str(
-            analysis.get("english_complaint_text") or body.complaint_text
-        ),
+        transcript_text=transcript,
+        english_complaint_text=english,
         suggested_category_id=cat["category_id"],
         suggested_category=cat["category"],
         suggested_subcategory=cat["subcategory"],
@@ -125,6 +144,14 @@ def create_intake_draft(
             or conf_score < cfg.auto_resolve_confidence_threshold
         ),
         identity_hiding_preview=hide_identity,
+        draft_token=sign_draft(
+            user_id=user.user_id,
+            raw_text=transcript,
+            english_text=english,
+            category_id=cat["category_id"],
+            confidence=conf_score,
+            secret=cfg.jwt_secret,
+        ),
     )
 
 
@@ -148,6 +175,38 @@ def submit_confirmed_grievance(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Unknown category_id: {body.category_id}",
         )
+
+    # The app's category and confidence are hints; the server decides what the policy gate sees.
+    categories = repo.get_categories()
+    english_text = body.english_complaint_text
+    verified = signed_confidence(
+        body.draft_token,
+        user_id=user.user_id,
+        raw_text=body.raw_complaint_text,
+        english_text=english_text,
+        category_id=cat["category_id"],
+        secret=cfg.jwt_secret,
+    )
+    gemini = GeminiService(cfg)
+    if verified is None and cfg.has_gemini:
+        # Edited text, a changed category, or an older app: read the final text again on the server.
+        fresh = gemini.analyze_intake(
+            complaint_text=body.raw_complaint_text,
+            categories=categories,
+            taluka=body.broad_location_taluka,
+            locality=body.broad_location_locality,
+        )
+        english_text = str(fresh.get("english_complaint_text") or english_text)
+        if fresh["suggested_category_id"] == cat["category_id"]:
+            verified = float(fresh["confidence_score"])
+    route = authorize_route(
+        raw_text=body.raw_complaint_text,
+        english_text=f"{body.english_complaint_text}\n{english_text}",
+        category=cat,
+        categories=categories,
+        verified_confidence=verified,
+    )
+    cat = repo.get_category(route.category_id) or cat
 
     alias = generate_anon_alias()
     effective_hide = bool(cat["identity_hiding"] or body.anonymous)
@@ -173,14 +232,13 @@ def submit_confirmed_grievance(
         known_emails=known_emails,
     )
     scrubbed_en = scrub_pii(
-        body.english_complaint_text,
+        english_text,
         known_names=known_names,
         known_phones=known_phones,
         known_emails=known_emails,
     )
 
     grievance_id = repo.next_grievance_id()
-    gemini = GeminiService(cfg)
     embedder = EmbeddingService(cfg)
 
     final_state = run_grievance_pipeline(
@@ -198,7 +256,7 @@ def submit_confirmed_grievance(
             "original_language": body.original_language,
             "raw_complaint_text": scrubbed_raw,
             "english_complaint_text": scrubbed_en,
-            "category_id": body.category_id,
+            "category_id": cat["category_id"],
             "broad_location_taluka": body.broad_location_taluka,
             "broad_location_locality": body.broad_location_locality,
             "geo_lat": body.geo_lat,
@@ -208,7 +266,8 @@ def submit_confirmed_grievance(
             "audio_base64": body.audio_base64,
             "audio_mime_type": body.audio_mime_type,
             "sentiment": body.sentiment,
-            "confidence_score": body.confidence_score,
+            "confidence_score": route.confidence,
+            "safety_hold_reason": route.hold_reason,
         },
     )
     persisted = final_state["persisted_grievance"]
@@ -380,6 +439,11 @@ def confirm_or_dispute_resolution(
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
 
     if body.action == "confirm":
+        if existing["status"] not in {"Resolved", "Auto-Resolved"}:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Only a case marked resolved can be confirmed as fixed.",
+            )
         updated = repo.update_grievance(
             grievance_id,
             {"status": "Closed", "resolved_at": datetime.now(timezone.utc)},
@@ -461,7 +525,8 @@ def notify_citizen_custom(
 
     dept = repo.get_department(existing["department_id"])
     vault = repo.get_citizen_vault(str(existing["vault_id"])) if existing.get("vault_id") else None
-    gather_url = f"{str(request.base_url).rstrip('/')}/api/grievances/{grievance_id}/voice-gather"
+    base = cfg.public_base_url.strip() or str(request.base_url)
+    gather_url = f"{base.rstrip('/')}/api/grievances/{grievance_id}/voice-gather"
     sent = dispatch_custom_outreach(
         repo,
         cfg,
@@ -485,7 +550,22 @@ def notify_citizen_custom(
     return {"grievance_id": grievance_id, "dispatched": sent}
 
 
-@router.post("/{grievance_id}/voice-gather")
+async def verify_twilio_request(request: Request, cfg: Settings = Depends(get_settings)) -> None:
+    """Only Twilio may press keys on a citizen's behalf. Fails closed outside development."""
+    token = cfg.twilio_auth_token.strip()
+    if not token:
+        if cfg.is_development_env():
+            return
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Voice webhook disabled")
+    base = (cfg.public_base_url.strip() or str(request.base_url)).rstrip("/")
+    query = f"?{request.url.query}" if request.url.query else ""
+    form = await request.form()
+    expected = twilio_signature(f"{base}{request.url.path}{query}", dict(form), token)
+    if not hmac.compare_digest(expected, request.headers.get("X-Twilio-Signature", "")):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid webhook signature")
+
+
+@router.post("/{grievance_id}/voice-gather", dependencies=[Depends(verify_twilio_request)])
 def handle_twilio_voice_gather(
     grievance_id: str,
     Digits: str = Form(default=""),

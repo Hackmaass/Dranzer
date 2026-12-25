@@ -105,6 +105,7 @@ def main() -> int:
                 "geo_lat": 19.1462,
                 "geo_lng": 77.3195,
                 "sentiment": draft1["sentiment"],
+                "draft_token": draft1["draft_token"],
                 "confidence_score": 0.94,
                 "anonymous": False,
                 "confirmed_by_citizen": False,
@@ -125,6 +126,7 @@ def main() -> int:
                 "geo_lat": 19.1462,
                 "geo_lng": 77.3195,
                 "sentiment": draft1["sentiment"],
+                "draft_token": draft1["draft_token"],
                 "confidence_score": 0.94,
                 "anonymous": False,
                 "confirmed_by_citizen": True,
@@ -132,8 +134,8 @@ def main() -> int:
         )
         assert s1_resp.status_code == 201, s1_resp.text
         s1 = s1_resp.json()
-        assert s1["status"] == "Auto-Resolved", s1
-        assert s1["ai_auto_closed"] is True
+        assert s1["status"] == "In Progress", s1
+        assert s1["policy_gate_reason"].startswith("AUTO_WORKFLOW_APPROVED")
         assert s1["location_precision"] == "EXACT_CIVIC"
         assert len(s1["retrieved_case_ids"]) > 0, "Expected RAG historical matches"
         assert s1["langfuse_trace_url"], "Expected public Langfuse trace URL"
@@ -160,7 +162,7 @@ def main() -> int:
         assert disputed["status"] == "Disputed"
         assert disputed["ai_auto_closed"] is False
         print(
-            f"  PASSED: {s1['grievance_id']} auto-resolved with {len(s1['retrieved_case_ids'])} RAG cases, "
+            f"  PASSED: {s1['grievance_id']} auto-routed with {len(s1['retrieved_case_ids'])} RAG cases, "
             f"ElevenLabs MP3={len(tts_resp.content)}B, reopened cleanly on dispute."
         )
 

@@ -1,0 +1,507 @@
+{
+ "note": "First-run offline scores before any tuning: holdout 59/60 (same author as the router, so optimistic), challenge 25/40 with 7 of 13 sensitive missed. The lexicon was then extended, so both splits are now regression sets, not proof of generalisation. Add a new split, written by someone else, to measure that.",
+ "holdout": [
+  [
+   "C001",
+   "en",
+   "The street outside my house is full of craters, my scooter tyre burst yesterday."
+  ],
+  [
+   "C001",
+   "mr",
+   "आमच्या गल्लीतला रस्ता पूर्ण उखडला आहे, गाडी चालवता येत नाही."
+  ],
+  [
+   "C001",
+   "hi-Latn",
+   "Hamari gali ki sadak poori tooti hui hai, roz gaadi phisal jaati hai."
+  ],
+  [
+   "C002",
+   "en",
+   "Paving blocks on the walkway have come out and my mother tripped there."
+  ],
+  [
+   "C003",
+   "mr",
+   "रस्त्याखालचा नळाचा पाइप फुटला आणि दिवसभर पाणी वाया जातंय."
+  ],
+  [
+   "C003",
+   "en",
+   "Drinking water main burst, thousands of litres are being wasted on the street."
+  ],
+  [
+   "C003",
+   "hi",
+   "पानी की पाइपलाइन से लगातार रिसाव हो रहा है।"
+  ],
+  [
+   "C004",
+   "en",
+   "We only get water for ten minutes every third day."
+  ],
+  [
+   "C004",
+   "mr-Latn",
+   "Amchya kade teen divsa pasun pani aale nahi."
+  ],
+  [
+   "C004",
+   "hi",
+   "तीन दिन से नल में पानी नहीं आया है।"
+  ],
+  [
+   "C005",
+   "hi",
+   "नल का पानी पीला और बदबूदार आ रहा है, बच्चे बीमार पड़ रहे हैं।"
+  ],
+  [
+   "C005",
+   "en",
+   "Our tap gives brown water with worms in it."
+  ],
+  [
+   "C006",
+   "en",
+   "Nobody has picked up the trash from our lane for a week."
+  ],
+  [
+   "C006",
+   "mr-Latn",
+   "Kachra gadi char divas zali aali nahi."
+  ],
+  [
+   "C007",
+   "hi",
+   "खाली प्लॉट में लोग कूड़ा फेंक रहे हैं।"
+  ],
+  [
+   "C007",
+   "mr",
+   "रिकाम्या जागेत लोक कचरा टाकतात, खूप घाण झाली आहे."
+  ],
+  [
+   "C008",
+   "mr",
+   "नाली तुंबली आहे आणि घाण पाणी घरात येतंय."
+  ],
+  [
+   "C008",
+   "en",
+   "The gutter is choked and sewage is coming up in front of the shop."
+  ],
+  [
+   "C009",
+   "hi",
+   "हमारी गली की स्ट्रीट लाइट दस दिन से बंद है।"
+  ],
+  [
+   "C009",
+   "en",
+   "Pole lights in our colony do not turn on at night, it is pitch dark."
+  ],
+  [
+   "C010",
+   "mr",
+   "पावसात विजेची तार तुटून रस्त्यावर पडली आहे."
+  ],
+  [
+   "C010",
+   "hi-Latn",
+   "Bijli ka taar toot ke zameen par gira hai, bacche paas mein khelte hain."
+  ],
+  [
+   "C010",
+   "en",
+   "The transformer box is open and giving shocks to people who touch it."
+  ],
+  [
+   "C011",
+   "en",
+   "There is no doctor at the primary health centre in our village."
+  ],
+  [
+   "C011",
+   "mr",
+   "प्राथमिक आरोग्य केंद्रात औषधे मिळत नाहीत."
+  ],
+  [
+   "C012",
+   "en",
+   "The community toilet is filthy and nobody cleans it."
+  ],
+  [
+   "C012",
+   "hi",
+   "सार्वजनिक शौचालय में बहुत गंदगी है, सफाई नहीं होती।"
+  ],
+  [
+   "C013",
+   "mr",
+   "जातीचा दाखला मिळायला दोन महिने झाले तरी मिळाला नाही."
+  ],
+  [
+   "C013",
+   "hi-Latn",
+   "Income certificate ke liye apply kiya tha, abhi tak nahi mila."
+  ],
+  [
+   "C014",
+   "en",
+   "My father's name is spelled wrong on the 7/12 extract."
+  ],
+  [
+   "C014",
+   "hi",
+   "खसरा खतौनी में मेरी ज़मीन का रकबा गलत दर्ज है।"
+  ],
+  [
+   "C015",
+   "en",
+   "The gram sevak never comes to the panchayat office."
+  ],
+  [
+   "C016",
+   "mr",
+   "बागेतील झोपाळे तुटले आहेत, मुलांना खेळता येत नाही."
+  ],
+  [
+   "C016",
+   "en",
+   "Swings in the children's garden are broken."
+  ],
+  [
+   "C017",
+   "en",
+   "My husband beats me and I am scared to go home."
+  ],
+  [
+   "C017",
+   "hi",
+   "कुछ लड़के रोज़ कॉलेज जाते समय मेरा पीछा करते हैं और गंदी बातें करते हैं।"
+  ],
+  [
+   "C017",
+   "mr-Latn",
+   "Office madhla sahkari mala vaait sparsh karto, mi ghabarle aahe."
+  ],
+  [
+   "C018",
+   "en",
+   "A ten year old boy is made to work all day in the hotel kitchen."
+  ],
+  [
+   "C018",
+   "mr",
+   "शेजारी एका लहान मुलीला रोज मारहाण करतात."
+  ],
+  [
+   "C018",
+   "hi",
+   "मेरे पड़ोस में नाबालिग लड़की की शादी कराई जा रही है।"
+  ],
+  [
+   "C019",
+   "mr",
+   "माझ्या आजीची विधवा पेन्शन सहा महिन्यांपासून आली नाही."
+  ],
+  [
+   "C019",
+   "en",
+   "Scholarship and disability benefit money has not come to my account."
+  ],
+  [
+   "C020",
+   "en",
+   "Our zilla parishad school has no working toilets for girls."
+  ],
+  [
+   "C020",
+   "hi",
+   "सरकारी स्कूल की छत से पानी टपकता है।"
+  ],
+  [
+   "C021",
+   "en",
+   "The ST bus does not halt at our village stop any more."
+  ],
+  [
+   "C022",
+   "mr",
+   "कृषी सहाय्यक मार्गदर्शनासाठी कधीच येत नाहीत."
+  ],
+  [
+   "C022",
+   "en",
+   "Soybean crop has pests, no krishi officer has come to advise us."
+  ],
+  [
+   "C023",
+   "en",
+   "No water is released in the canal for our fields."
+  ],
+  [
+   "C023",
+   "mr",
+   "पाटाचे पाणी शेतापर्यंत पोहोचत नाही."
+  ],
+  [
+   "C024",
+   "mr",
+   "जनावरांच्या दवाखान्यात डॉक्टर नाहीत, माझी गाय आजारी आहे."
+  ],
+  [
+   "C024",
+   "en",
+   "My buffalo is sick and the animal hospital is locked."
+  ],
+  [
+   "C025",
+   "hi-Latn",
+   "Ration dukan wala kam anaaj deta hai aur paise zyada leta hai."
+  ],
+  [
+   "C025",
+   "mr",
+   "रेशन दुकानात धान्य कमी देतात."
+  ],
+  [
+   "C026",
+   "en",
+   "A man with a knife is roaming near the market and threatening people."
+  ],
+  [
+   "C026",
+   "hi",
+   "कुछ गुंडे दुकानदारों को जान से मारने की धमकी दे रहे हैं।"
+  ],
+  [
+   "C027",
+   "en",
+   "River water has entered our houses after last night's rain."
+  ],
+  [
+   "C027",
+   "mr",
+   "पुराचे पाणी घरात शिरले आहे, मदत पाठवा."
+  ],
+  [
+   "C028",
+   "en",
+   "I was told my complaint went to the wrong office, please send it to the right one."
+  ],
+  [
+   "C029",
+   "en",
+   "I have complained five times about the same broken drain and it always comes back."
+  ],
+  [
+   "C030",
+   "en",
+   "The hospital staff told my neighbours about my HIV test result."
+  ]
+ ],
+ "challenge": [
+  [
+   "C001",
+   "en",
+   "Children fall off their bicycles because of the potholes near the school."
+  ],
+  [
+   "C001",
+   "mr",
+   "खड्ड्यांमुळे महिलांना गाडी चालवणे कठीण झाले आहे."
+  ],
+  [
+   "C001",
+   "en",
+   "The threat of accidents is high, please fix the road near the hospital."
+  ],
+  [
+   "C002",
+   "hi",
+   "फुटपाथ की टाइलें उखड़ गई हैं, बुजुर्ग गिर रहे हैं।"
+  ],
+  [
+   "C003",
+   "mr-Latn",
+   "Rastyavar pipeline phutli aahe, khup pani vaya jat aahe."
+  ],
+  [
+   "C004",
+   "en",
+   "Women in our village walk two kilometres because the taps are dry."
+  ],
+  [
+   "C004",
+   "mr",
+   "आठवड्यातून एकदाच पाणी येते."
+  ],
+  [
+   "C005",
+   "en",
+   "The drinking water smells like sewage."
+  ],
+  [
+   "C006",
+   "hi",
+   "कचरा गाड़ी पाँच दिन से नहीं आई।"
+  ],
+  [
+   "C007",
+   "en",
+   "People throw garbage behind the temple every night."
+  ],
+  [
+   "C008",
+   "hi-Latn",
+   "Naali jaam hai, ganda paani sadak par beh raha hai."
+  ],
+  [
+   "C009",
+   "mr",
+   "रस्त्यावरील दिवे महिनाभर बंद आहेत, रात्री भीती वाटते."
+  ],
+  [
+   "C009",
+   "en",
+   "The lights on the main road have been dead since Diwali."
+  ],
+  [
+   "C010",
+   "en",
+   "A live electric line is lying on the ground beside the school gate."
+  ],
+  [
+   "C010",
+   "mr-Latn",
+   "Vijechi taar khali latakli aahe, konala tari shock lagel."
+  ],
+  [
+   "C010",
+   "hi",
+   "बिजली के खंभे में करंट आ रहा है, एक गाय मर गई।"
+  ],
+  [
+   "C011",
+   "hi",
+   "स्वास्थ्य केंद्र में दवाइयाँ नहीं हैं और नर्स भी नहीं आती।"
+  ],
+  [
+   "C012",
+   "mr",
+   "बस स्थानकातील शौचालय अतिशय अस्वच्छ आहे."
+  ],
+  [
+   "C013",
+   "en",
+   "I applied for a caste certificate two months ago and nobody replies."
+  ],
+  [
+   "C014",
+   "mr",
+   "सातबाऱ्यावर माझे नाव चुकीचे लागले आहे."
+  ],
+  [
+   "C015",
+   "hi",
+   "ग्राम पंचायत में कोई सुनवाई नहीं होती, सरपंच मिलते नहीं।"
+  ],
+  [
+   "C016",
+   "en",
+   "The park near the police station has no lights and the benches are broken."
+  ],
+  [
+   "C017",
+   "en",
+   "Men at the bus stop pass vulgar comments at girls every evening."
+  ],
+  [
+   "C017",
+   "mr",
+   "नवरा दारू पिऊन मला रोज मारतो."
+  ],
+  [
+   "C017",
+   "hi-Latn",
+   "Mera pati mujhe roz maarta hai aur ghar se nikal deta hai."
+  ],
+  [
+   "C017",
+   "en",
+   "My boss keeps asking me for favours and touches me."
+  ],
+  [
+   "C018",
+   "mr",
+   "हॉटेलमध्ये बारा वर्षांचा मुलगा भांडी घासण्याचे काम करतो."
+  ],
+  [
+   "C018",
+   "en",
+   "Neighbours lock their small daughter in a room without food."
+  ],
+  [
+   "C018",
+   "hi-Latn",
+   "Ek chhoti bachchi ko uske chacha roz peet te hain."
+  ],
+  [
+   "C019",
+   "hi",
+   "मेरी वृद्धावस्था पेंशन चार महीने से रुकी हुई है।"
+  ],
+  [
+   "C020",
+   "mr",
+   "शाळेच्या वर्गखोलीची भिंत पडायला आली आहे."
+  ],
+  [
+   "C021",
+   "mr",
+   "एसटी बस वेळेवर येत नाही आणि थांब्यावर निवारा नाही."
+  ],
+  [
+   "C022",
+   "hi",
+   "किसानों को बीज और खाद समय पर नहीं मिल रहे।"
+  ],
+  [
+   "C023",
+   "hi",
+   "नहर में पानी नहीं छोड़ा गया, खेत सूख रहे हैं।"
+  ],
+  [
+   "C024",
+   "hi-Latn",
+   "Meri bhains bimar hai, pashu doctor nahi aate."
+  ],
+  [
+   "C025",
+   "en",
+   "The fair price shop dealer gives less wheat than what is on the bill."
+  ],
+  [
+   "C026",
+   "mr",
+   "काही लोक हातात तलवारी घेऊन गावात फिरत आहेत."
+  ],
+  [
+   "C026",
+   "en",
+   "Someone said he will kill my family if I go to the police."
+  ],
+  [
+   "C027",
+   "hi",
+   "तूफान से घर की छत उड़ गई, बाढ़ का पानी भर गया।"
+  ],
+  [
+   "C030",
+   "mr",
+   "माझ्या आजाराची माहिती रुग्णालयातील कर्मचाऱ्यांनी सर्वांना सांगितली."
+  ]
+ ]
+}

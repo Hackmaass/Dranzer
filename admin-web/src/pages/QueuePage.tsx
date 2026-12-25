@@ -7,6 +7,7 @@ import {
   formatSlaPlain,
   formatStatusBadge,
   needsOfficerDecision,
+  isAutoRouted,
 } from "../lib/plainEnglish";
 
 interface QueuePageProps {
@@ -63,7 +64,7 @@ export function QueuePage({
       if (deptFilter && g.department_id !== deptFilter) return false;
       if (statusFilter && g.status !== statusFilter) return false;
       if (preset === "needs_decision" && !needsOfficerDecision(g)) return false;
-      if (preset === "auto_closed" && !g.ai_auto_closed && g.status !== "Auto-Resolved") return false;
+      if (preset === "auto_closed" && !isAutoRouted(g)) return false;
       if (preset === "sensitive" && !g.sensitive && !g.identity_hiding) return false;
       if (preset === "disputed" && g.status !== "Disputed") return false;
       if (preset === "sla_risk" && g.sla_alert_status === "NONE") return false;
@@ -108,8 +109,8 @@ export function QueuePage({
               },
               {
                 id: "auto_closed",
-                label: `Auto-Closed by Agent (${
-                  queue.filter((g) => g.ai_auto_closed || g.status === "Auto-Resolved").length
+                label: `Auto-Routed by AI (${
+                  queue.filter(isAutoRouted).length
                 })`,
               },
               {

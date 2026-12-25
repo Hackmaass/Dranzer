@@ -46,6 +46,27 @@ def _cosine_similarity(a: list[float], b: list[float]) -> float:
     return dot / (na * nb)
 
 
+_DONE_STATUSES = ("Resolved", "Auto-Resolved", "Closed")
+_PRIORITY_RANK = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
+
+# Open work first, then severity, then the nearest deadline. The queue is limited, so
+# ordering by newest would silently drop an old critical case.
+_QUEUE_ORDER_SQL = (
+    "(status IN ('Resolved', 'Auto-Resolved', 'Closed')), "
+    "array_position(ARRAY['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'], priority::text), "
+    "due_at, created_at"
+)
+
+
+def _queue_order(row: dict[str, Any]) -> tuple[Any, ...]:
+    return (
+        row["status"] in _DONE_STATUSES,
+        _PRIORITY_RANK.get(row["priority"], len(_PRIORITY_RANK)),
+        row["due_at"],
+        row["created_at"],
+    )
+
+
 class DatabaseRepository:
     """Unified repository over PostgreSQL+pgvector or an in-memory CSV-seeded fallback."""
 
@@ -713,7 +734,11 @@ class DatabaseRepository:
             for h in hist_auto_rows
         )
         live_auto_rows = [
-            g for g in live_rows if g.get("ai_auto_closed") or g.get("status") == "Auto-Resolved"
+            g
+            for g in live_rows
+            if g.get("ai_auto_closed")
+            or g.get("status") == "Auto-Resolved"
+            or str(g.get("policy_gate_reason") or "").startswith("AUTO_WORKFLOW_APPROVED")
         ]
         live_auto_list = []
         for g in live_auto_rows:
@@ -1149,7 +1174,7 @@ class DatabaseRepository:
                 params.append(vault_id)
             where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
             params.append(limit)
-            sql = f"SELECT * FROM grievances {where} ORDER BY created_at DESC LIMIT %s"
+            sql = f"SELECT * FROM grievances {where} ORDER BY {_QUEUE_ORDER_SQL} LIMIT %s"
             with self._pool.connection() as conn:
                 rows = conn.execute(sql, params).fetchall()
                 return [_strip_embedding(r) for r in rows if r is not None]
@@ -1167,7 +1192,7 @@ class DatabaseRepository:
             rows = [r for r in rows if r["sla_alert_status"] == sla_alert_status]
         if vault_id:
             rows = [r for r in rows if r.get("vault_id") == vault_id]
-        rows.sort(key=lambda r: r["created_at"], reverse=True)
+        rows.sort(key=_queue_order)
         return [{k: v for k, v in r.items() if k != "embedding"} for r in rows[:limit]]
 
     def update_grievance(self, grievance_id: str, updates: dict[str, Any]) -> dict[str, Any] | None:

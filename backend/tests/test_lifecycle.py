@@ -55,10 +55,11 @@ def test_dispute_automatically_reopens_ticket_and_preserves_audit_chain(
     assert created.status_code == 201
     ticket = created.json()
     gid = ticket["grievance_id"]
-    assert ticket["status"] == "Auto-Resolved"
-    assert ticket["ai_auto_closed"] is True
+    # No server-signed reading: held for an officer, whatever confidence the app claimed.
+    assert ticket["status"] == "In Review"
+    assert ticket["ai_auto_closed"] is False
 
-    # Citizen disputes auto-resolution -> must reopen for human review & escalate
+    # Citizen disputes the handling -> must reopen for human review & escalate
     dispute = client.post(
         f"/api/grievances/{gid}/dispute",
         headers=citizen_headers,

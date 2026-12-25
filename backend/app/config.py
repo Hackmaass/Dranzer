@@ -34,6 +34,7 @@ class Settings(BaseSettings):
     officer_login_max_attempts: int = 5
     officer_login_window_seconds: int = 300
     trusted_proxy_ips: str = ""
+    public_base_url: str = ""  # e.g. https://api.example.org, needed behind a TLS proxy
     allowed_origins: str = "http://localhost:5173,http://localhost:8081,http://localhost:19006"
 
     # Supabase / PostgreSQL

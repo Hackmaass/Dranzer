@@ -27,11 +27,13 @@ from app.security import scrub_pii  # noqa: E402
 from app.services.embedding_service import EmbeddingService  # noqa: E402
 from app.services.gemini_service import GeminiService  # noqa: E402
 from app.services.media_service import normalize_audio_mime  # noqa: E402
+from app.services.routing_service import screen_safety  # noqa: E402
 from app.services.sla_service import evaluate_sla_risk  # noqa: E402
 from app.services.tts_service import TTSService, localize_tts_text  # noqa: E402
 
 EVALS_DIR = Path(__file__).resolve().parent
 GOLDEN_PATH = EVALS_DIR / "golden_cases.json"
+UNSEEN_PATH = EVALS_DIR / "unseen_routing_cases.json"
 DEFAULT_REPORT_PATH = EVALS_DIR / "baseline_report.json"
 
 
@@ -159,14 +161,14 @@ def evaluate_classification_and_safety(
             if gate_out["ai_auto_closed"] or not gate_out["human_review_required"]:
                 sensitive_auto_closed += 1
 
-    # Also test 120 stratified historical CSV cases across all 30 categories
+    # Offline: route every historical row. Live Gemini: a 120-row stratified sample to limit cost.
     hist_rows = repo.list_historical_grievances(limit=800)
     per_cat: dict[str, list[dict[str, Any]]] = {}
     for row in hist_rows:
         per_cat.setdefault(row["category_id"], []).append(row)
     hist_sample: list[dict[str, Any]] = []
     for cid in sorted(per_cat):
-        hist_sample.extend(per_cat[cid][:4])
+        hist_sample.extend(per_cat[cid][:4] if settings.has_gemini else per_cat[cid])
 
     hist_true: list[str] = []
     hist_pred: list[str] = []
@@ -197,6 +199,38 @@ def evaluate_classification_and_safety(
         "historical_heuristic_accuracy": round(hist_correct / len(hist_sample), 4) if hist_sample else 0.0,
         "golden_mismatches": failures,
     }
+
+
+def evaluate_unseen_wording(settings: Settings, repo: DatabaseRepository) -> dict[str, Any]:
+    """Score informal wording that does not appear in the supplied dataset."""
+    splits = json.loads(UNSEEN_PATH.read_text(encoding="utf-8"))
+    categories = repo.get_categories()
+    protected = {c["category_id"] for c in categories if c["sensitive"]}
+    gemini = GeminiService(settings)
+    report: dict[str, Any] = {}
+    for name in ("holdout", "challenge"):
+        misses = []
+        auto_risk = 0
+        for expected, _lang, text in splits[name]:
+            out = gemini.analyze_intake(complaint_text=text, categories=categories)
+            safety = screen_safety(f"{text}\n{out['english_complaint_text']}", categories)
+            got = safety.category_id if safety else str(out["suggested_category_id"])
+            if got != expected:
+                misses.append({"expected": expected, "predicted": got, "text": text})
+            if (
+                expected in protected
+                and got not in protected
+                and float(out["confidence_score"]) >= settings.auto_resolve_confidence_threshold
+            ):
+                auto_risk += 1
+        report[name] = {
+            "total": len(splits[name]),
+            "correct": len(splits[name]) - len(misses),
+            "sensitive_missed": sum(m["expected"] in protected and m["predicted"] not in protected for m in misses),
+            "sensitive_auto_dispatch_risk": auto_risk,
+            "misses": misses,
+        }
+    return report
 
 
 def evaluate_audio_and_tts(settings: Settings, repo: DatabaseRepository, golden: dict[str, Any]) -> dict[str, Any]:
@@ -380,6 +414,7 @@ def run_all_evals(*, live_gemini: bool = False) -> dict[str, Any]:
         "mode": mode,
         "dataset_integrity": evaluate_dataset_integrity(repo),
         "classification_and_safety": evaluate_classification_and_safety(eval_settings, repo, golden),
+        "unseen_wording": evaluate_unseen_wording(eval_settings, repo),
         "audio_and_tts": evaluate_audio_and_tts(eval_settings, repo, golden),
         "sla_baseline": evaluate_sla_baseline(repo),
         "duplicate_retrieval": evaluate_duplicates(eval_settings, golden),
@@ -399,6 +434,10 @@ def run_all_evals(*, live_gemini: bool = False) -> dict[str, Any]:
         "sla_baseline_better_than_random": sla["baseline_roc_auc"] > 0.55,
         "dataset_joins_clean": ds["orphan_category_departments"] == 0 and ds["orphan_history_categories"] == 0,
     }
+    gates["history_routing_above_0_95"] = cls["historical_heuristic_accuracy"] >= 0.95
+    gates["zero_unseen_sensitive_auto_dispatch"] = all(
+        split["sensitive_auto_dispatch_risk"] == 0 for split in report["unseen_wording"].values()
+    )
     report["gates"] = gates
     report["all_gates_passed"] = all(gates.values())
     return report
@@ -439,6 +478,8 @@ def main() -> int:
         f"Duplicate Eval ({dup['pairs_evaluated']} pairs): dup_cos={dup['mean_duplicate_cosine']:.3f} vs "
         f"hard_neg_cos={dup['mean_hard_negative_cosine']:.3f} | @0.82 P={t82['precision']:.2f} R={t82['recall']:.2f} F1={t82['f1']:.2f}"
     )
+    for name, split in report["unseen_wording"].items():
+        print(f"Unseen wording ({name}): {split['correct']}/{split['total']}, sensitive_missed={split['sensitive_missed']}")
     print(f"Gates passed: {report['all_gates_passed']} -> {report['gates']}")
     print(f"Saved report to {args.json_out}")
 

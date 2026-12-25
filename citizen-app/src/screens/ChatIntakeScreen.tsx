@@ -151,6 +151,7 @@ export function ChatIntakeScreen({
         audio_mime_type: audioMime,
         sentiment: draft.sentiment,
         confidence_score: draft.confidence_score,
+        draft_token: draft.draft_token,
         anonymous: forceHide,
         citizen_name: anonymous ? undefined : citizenName,
         citizen_phone: anonymous ? undefined : citizenPhone,

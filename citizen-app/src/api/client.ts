@@ -40,6 +40,7 @@ export interface IntakeDraftResponse {
   ai_image_assessment: string | null;
   requires_human_review_preview: boolean;
   identity_hiding_preview: boolean;
+  draft_token?: string | null;
   advisory_disclaimer: string;
 }
 
@@ -176,6 +177,7 @@ export const citizenApi = {
       audio_mime_type?: string | null;
       sentiment: string;
       confidence_score: number;
+      draft_token?: string | null;
       anonymous: boolean;
       citizen_name?: string;
       citizen_phone?: string;

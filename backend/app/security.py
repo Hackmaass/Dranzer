@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import base64
 from collections import deque
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+import hashlib
 import hmac
 import math
 import re
@@ -100,6 +102,13 @@ def verify_officer_passcode(submitted: str, settings: Settings) -> bool:
     if not expected or not submitted or is_placeholder_secret(expected):
         return False
     return hmac.compare_digest(submitted.encode("utf-8"), expected.encode("utf-8"))
+
+
+def twilio_signature(url: str, params: dict[str, Any], auth_token: str) -> str:
+    """Twilio request signature: HMAC-SHA1 of the URL followed by sorted form fields."""
+    payload = url + "".join(f"{key}{params[key]}" for key in sorted(params))
+    digest = hmac.new(auth_token.encode(), payload.encode(), hashlib.sha1).digest()
+    return base64.b64encode(digest).decode()
 
 
 def extract_client_ip(request: Request, settings: Settings) -> str:

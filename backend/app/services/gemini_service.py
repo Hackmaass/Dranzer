@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import logging
-import re
 from typing import Any
 
 from google import genai
@@ -14,48 +13,11 @@ from app.config import Settings
 from app.security import scrub_pii
 from app.services.geo_service import NANDED_TALUKA_CENTROIDS
 from app.services.media_service import decode_audio_payload
+from app.services.routing_service import FALLBACK_CATEGORY_ID, UNSURE, suggest_route
 
 logger = logging.getLogger(__name__)
 
-_KEYWORD_CATEGORY_HINTS: list[tuple[tuple[str, ...], str]] = [
-    (("exposed wire", "exposed electric wire", "live wire", "live electric", "electric wire", "electric shock", "short circuit", "sparking wire", "sparking", "तार", "करंट", "बिजली", "स्पार्किंग", "वीज"), "C010"),
-    (("harassment", "stalking", "women safety", "molest", "eve teasing", "महिला", "छेड़छाड़", "छेडछाड", "पाठलाग"), "C017"),
-    (("child", "minor", "child labour", "child abuse", "बाल", "मुलगा", "मुलगी"), "C018"),
-    (("threat", "attack", "violence", "weapon", "assault", "public safety", "धमकी", "हल्ला"), "C026"),
-    (("medical", "hiv", "confidential", "abortion", "mental health", "clinic privacy", "गोपनीय"), "C030"),
-    (("wrong department", "misrouted"), "C028"),
-    (("repeated", "unresolved", "still not fixed", "पुन्हा", "बार बार"), "C029"),
-    (("storm", "flooding", "cyclone", "पूर", "वादळ", "अतिवृष्टी"), "C027"),
-    (("streetlight", "street light", "lamp", "dark road", "दिवा", "बत्ती", "अंधार", "अंधारात"), "C009"),
-    (("footpath", "sidewalk", "pavement", "पदपथ"), "C002"),
-    (("pothole", "tar road", "damaged road", "खड्डा", "खड्डे", "रस्ता", "सड़क"), "C001"),
-    (("dirty water", "contaminated", "muddy", "water quality", "अस्वच्छ पाणी", "गंदा पानी", "दुर्गंधी"), "C005"),
-    (("irregular water", "no water", "water supply", "पानी सप्लाई", "अनियमित पाणी", "नल", "पाणी पुरवठा"), "C004"),
-    (("leak", "pipeline", "pipe", "water leaking", "पाइप", "पाईपलाईन", "गळती", "लीकेज"), "C003"),
-    (("drain", "drainage", "waterlogging", "sewer", "नाला", "गटार", "नाली"), "C008"),
-    (("dump", "litter", "garbage pile", "open dumping", "कचरा ढीग"), "C007"),
-    (("garbage", "waste", "trash", "waste collection", "कचरा", "कचरा गाडी"), "C006"),
-    (("toilet", "sanitation", "स्वच्छता", "शौचालय"), "C012"),
-    (("hospital", "phc", "health centre", "doctor", "दवाखाना", "अस्पताल", "आरोग्य केंद्र"), "C011"),
-    (("land record", "mutation", "ferfar", "फेरफार"), "C014"),
-    (("certificate", "residence", "revenue", "record", "प्रमाणपत्र", "दाखला", "उत्पन्नाचा"), "C013"),
-    (("gram panchayat", "gramsevak", "panchayat", "ग्रामपंचायत", "ग्रामसेवक"), "C015"),
-    (("park", "garden", "playground", "उद्यान", "बगीचा"), "C016"),
-    (("welfare", "pension", "scheme", "योजना", "पेन्शन"), "C019"),
-    (("school", "classroom", "शालेय", "शाळा", "स्कूल", "वर्ग"), "C020"),
-    (("bus", "shelter", "bus stop", "transport", "बस"), "C021"),
-    (("canal", "irrigation", "कालवा", "सिंचन"), "C023"),
-    (("crop", "fertilizer", "agriculture", "शेती", "किसान", "खत", "शेतकरी", "पीक"), "C022"),
-    (("veterinary", "livestock", "cattle", "पशु", "वैद्यकीय"), "C024"),
-    (("ration", "pds", "grain", "wheat", "rice", "राशन", "रेशन", "धान्य"), "C025"),
-]
-
-
-def _matches_keyword(text: str, kw: str) -> bool:
-    """Match keywords on word/script boundaries to avoid mid-word collisions ('park' != 'sparking', 'पूर' != 'अर्धापूर')."""
-    if any("\u0900" <= ch <= "\u097f" for ch in kw):
-        return re.search(rf"(?<![\u0900-\u097f]){re.escape(kw)}(?![\u0900-\u097f])", text) is not None
-    return re.search(rf"(?<![a-z0-9]){re.escape(kw)}(?:s|es|ed|ing)?(?![a-z0-9])", text) is not None
+_LEVELS = {"LOW", "MEDIUM", "HIGH", "CRITICAL"}
 
 
 class GeminiService:
@@ -103,18 +65,8 @@ class GeminiService:
                 ),
             }
 
-        lower = safe_text.lower()
-
-        matched_id: str | None = None
-        matched_conf = 0.55
-        for keywords, cid in _KEYWORD_CATEGORY_HINTS:
-            if any(_matches_keyword(lower, kw) for kw in keywords):
-                matched_id = cid
-                matched_conf = 0.90
-                break
-
-        if matched_id is None:
-            matched_id = "C028" if "C028" in cat_map else (categories[0]["category_id"] if categories else "C028")
+        route = suggest_route(safe_text, categories)
+        matched_id, matched_conf = route.category_id, route.confidence
 
         cat = cat_map.get(matched_id) or (categories[0] if categories else {})
 
@@ -250,6 +202,14 @@ Return strict JSON matching this schema:
             data["english_complaint_text"] = scrub_pii(
                 str(data.get("english_complaint_text") or data["transcript_text"])
             )
+            # Model output is untrusted: an unknown category goes to a human, never to a default department.
+            confidence = min(1.0, max(0.0, float(data.get("confidence_score") or 0.0)))
+            if data.get("suggested_category_id") not in {c["category_id"] for c in categories}:
+                data["suggested_category_id"] = FALLBACK_CATEGORY_ID
+                confidence = min(confidence, UNSURE)
+            data["confidence_score"] = confidence
+            if data.get("urgency") not in _LEVELS:
+                data["urgency"] = None
             return data
         except Exception as exc:
             logger.warning("Gemini intake fallback triggered (%s)", type(exc).__name__)

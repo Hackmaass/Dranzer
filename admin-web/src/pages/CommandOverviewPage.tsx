@@ -29,6 +29,7 @@ import {
   formatSlaPlain,
   formatStatusBadge,
   needsOfficerDecision,
+  isAutoRouted,
 } from "../lib/plainEnglish";
 
 interface CommandOverviewPageProps {
@@ -92,7 +93,7 @@ export function CommandOverviewPage({
   );
 
   const urgentTickets = useMemo(() => queue.filter(needsOfficerDecision), [queue]);
-  const autoResolved = queue.filter((g) => g.ai_auto_closed || g.status === "Auto-Resolved");
+  const autoResolved = queue.filter(isAutoRouted);
   const clusterCount = new Set(queue.map((g) => g.duplicate_group_id).filter(Boolean)).size;
 
   const teamLoad = useMemo(
@@ -227,7 +228,7 @@ export function CommandOverviewPage({
           className="district-metric district-metric--resolved text-left p-4 sm:p-5"
         >
           <div className="district-metric-label">
-            <span>Auto-Closed by Agent</span>
+            <span>Auto-Routed by AI</span>
             <CheckCircle2 className="w-4 h-4 text-blue-700" />
           </div>
           <div className="district-metric-value tabular-nums">
@@ -390,7 +391,7 @@ export function CommandOverviewPage({
                 <span>Automated Closure Brief &amp; Reasoning</span>
               </div>
               <h2 className="text-lg font-bold text-slate-950 mt-0.5">
-                Tickets Auto-Closed by Agent &amp; Why They Qualified
+                Tickets Routed Automatically &amp; Why They Qualified
               </h2>
               <p className="text-xs text-slate-700 mt-0.5">
                 {analytics.auto_closed_brief.guardrails_summary}
@@ -398,7 +399,7 @@ export function CommandOverviewPage({
             </div>
             <div className="flex items-center gap-2 text-xs">
               <span className="px-3 py-1.5 rounded-lg bg-sky-50 border border-sky-300 text-sky-950 font-bold">
-                Live Auto-Closed: {analytics.auto_closed_brief.live_count}
+                Live Auto-Routed: {analytics.auto_closed_brief.live_count}
               </span>
               <span className="px-3 py-1.5 rounded-lg bg-blue-50 border border-blue-200 text-blue-950 font-bold">
                 Dataset Auto-Closed: {analytics.auto_closed_brief.historical_count} / 800
@@ -407,14 +408,14 @@ export function CommandOverviewPage({
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {/* Live Auto-Resolved Cases */}
+            {/* Live auto-routed cases */}
             <div className="space-y-2.5">
               <div className="text-xs font-bold uppercase tracking-wide text-blue-800">
-                Live Queue Tickets Handled Automatically ({analytics.auto_closed_brief.live_count})
+                Live Tickets Routed Automatically ({analytics.auto_closed_brief.live_count})
               </div>
               {analytics.auto_closed_brief.live_cases.length === 0 ? (
                 <div className="p-4 rounded-xl border border-dashed border-blue-200 text-xs text-slate-700">
-                  No live tickets are currently Auto-Resolved (either sensitive holds, duplicate
+                  No live tickets are currently auto-routed (either sensitive holds, duplicate
                   clusters, or reopened disputes apply).
                 </div>
               ) : (

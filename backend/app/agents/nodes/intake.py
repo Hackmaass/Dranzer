@@ -29,8 +29,7 @@ def make_intake_node(repo: DatabaseRepository, tracer: TraceSession):
 
             category_row = repo.get_category(state["category_id"])
             if not category_row:
-                categories = repo.get_categories()
-                category_row = categories[0]
+                raise ValueError(f"Unknown category_id: {state['category_id']}")
 
             dept_row = repo.get_department(category_row["responsible_department_id"])
             if not dept_row:

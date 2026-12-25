@@ -110,6 +110,7 @@ class IntakeDraftResponse(BaseModel):
     ai_image_assessment: str | None = None
     requires_human_review_preview: bool
     identity_hiding_preview: bool
+    draft_token: str | None = None
     advisory_disclaimer: str = (
         "AI extraction and image analysis are recommendations only, not verified facts."
     )
@@ -135,6 +136,7 @@ class GrievanceSubmitRequest(BaseModel):
     citizen_phone: str | None = None
     citizen_email: str | None = None
     precise_address: str | None = None
+    draft_token: str | None = Field(default=None, max_length=2000)
     confirmed_by_citizen: bool = True
 
 
