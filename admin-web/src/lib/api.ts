@@ -427,7 +427,10 @@ async function fetchWithAuthRetry(
   if (token) {
     headers.Authorization = `Bearer ${token}`;
   }
-  const res = await fetch(`${API_BASE_URL}${path}`, { ...init, headers });
+  const res = await fetch(`${API_BASE_URL}${path}`, { ...init, headers }).catch((err: unknown) => {
+    if (err instanceof DOMException && err.name === "AbortError") throw err;
+    throw new Error("Could not reach the server. Check your connection and try again.");
+  });
   if (res.status === 401 && requiresSessionTracking && originBridge && authBridge === originBridge) {
     originBridge.onUnauthorized(originSessionId);
   }
@@ -485,6 +488,12 @@ export const api = {
     payload: { department_id?: string; assigned_officer: string; reason: string }
   ) =>
     request<Grievance>(`/api/grievances/${id}/assign`, token, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
+  correctCategory: (token: string, id: string, payload: { category_id: string; reason: string }) =>
+    request<Grievance>(`/api/grievances/${id}/category`, token, {
       method: "PATCH",
       body: JSON.stringify(payload),
     }),
@@ -632,7 +641,7 @@ export const api = {
       body: JSON.stringify({ text: payload.text, language: payload.language || "en" }),
     });
     if (!res.ok) {
-      throw new Error((await res.text()) || `TTS HTTP ${res.status}`);
+      throw new Error("Voice is not available right now. You can still read the script.");
     }
     return await res.blob();
   },

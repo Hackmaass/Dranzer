@@ -1,21 +1,23 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  api,
-  type Category,
-  type Department,
-  type Grievance,
-  type NotificationOutboxItem,
-  type WorkOrder,
-} from "../lib/api";
-import { formatSlaPlain } from "../lib/plainEnglish";
+import { CaseRow, PageSkeleton } from "../components/ui";
+import { api, type Category, type Department, type Grievance, type NotificationOutboxItem, type WorkOrder } from "../lib/api";
+import { formatDelivery } from "../lib/plainEnglish";
 
 interface SlaAlertsPageProps {
   token: string;
   categories: Category[];
   departments: Department[];
   liveVersion?: number;
+  notify: (text: string, undo?: () => void) => void;
   onRefreshParent?: () => void;
   onSelectTicket: (ticket: Grievance) => void;
+}
+
+interface DelayData {
+  alerts: Grievance[];
+  stats: Awaited<ReturnType<typeof api.getSlaAlerts>>["historical_category_stats"];
+  workOrders: WorkOrder[];
+  messages: NotificationOutboxItem[];
 }
 
 export function SlaAlertsPage({
@@ -23,255 +25,166 @@ export function SlaAlertsPage({
   categories,
   departments,
   liveVersion = 0,
+  notify,
   onRefreshParent,
   onSelectTicket,
 }: SlaAlertsPageProps) {
-  const [alerts, setAlerts] = useState<Grievance[]>([]);
-  const [stats, setStats] = useState<
-    Record<
-      string,
-      {
-        total_cases: number;
-        resolved_cases: number;
-        breached_cases: number;
-        breach_rate: number;
-        avg_resolution_days: number;
-      }
-    >
-  >({});
-  const [workOrders, setWorkOrders] = useState<WorkOrder[]>([]);
-  const [notifications, setNotifications] = useState<NotificationOutboxItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [sweeping, setSweeping] = useState(false);
-  const [sweepMsg, setSweepMsg] = useState<string | null>(null);
+  const [data, setData] = useState<DelayData | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [checking, setChecking] = useState(false);
 
-  const catMap = useMemo(
-    () => new Map(categories.map((c) => [c.category_id, c])),
-    [categories]
-  );
-  const deptMap = useMemo(
-    () => new Map(departments.map((d) => [d.department_id, d])),
-    [departments]
-  );
+  const catMap = useMemo(() => new Map(categories.map((c) => [c.category_id, c])), [categories]);
+  const deptMap = useMemo(() => new Map(departments.map((d) => [d.department_id, d])), [departments]);
 
-  const loadData = useCallback(async (silent = false) => {
-    if (!silent) setLoading(true);
+  const load = useCallback(async () => {
     try {
-      const [slaData, woData, notifData] = await Promise.all([
+      const [sla, workOrders, messages] = await Promise.all([
         api.getSlaAlerts(token),
         api.getWorkOrders(token),
         api.getNotifications(token),
       ]);
-      setAlerts(slaData.alerts);
-      setStats(slaData.historical_category_stats);
-      setWorkOrders(woData);
-      setNotifications(notifData);
-    } finally {
-      if (!silent) setLoading(false);
+      setData({ alerts: sla.alerts, stats: sla.historical_category_stats, workOrders, messages });
+      setFailed(false);
+    } catch {
+      setFailed(true);
     }
   }, [token]);
 
   useEffect(() => {
-    void loadData(false);
-  }, [loadData]);
+    void load();
+  }, [load, liveVersion]);
 
-  useEffect(() => {
-    if (liveVersion > 0) {
-      void loadData(true);
-    }
-  }, [liveVersion, loadData]);
-
-  const handleRunSweep = async () => {
-    setSweeping(true);
-    setSweepMsg(null);
+  const checkNow = async () => {
+    setChecking(true);
     try {
       const res = await api.runSlaSweep(token);
-      setSweepMsg(
-        `Scanned ${res.checked_count} open tickets · ${res.escalated_count} newly escalated (${res.breached_count} breached, ${res.at_risk_count} at-risk).`
-      );
-      await loadData(true);
+      notify(`${res.checked_count} open complaints checked. ${res.escalated_count} newly flagged.`);
+      await load();
       onRefreshParent?.();
     } catch (err) {
-      setSweepMsg(err instanceof Error ? err.message : "SLA sweep failed");
+      notify(err instanceof Error ? err.message : "The check failed. Please try again.");
     } finally {
-      setSweeping(false);
+      setChecking(false);
     }
   };
 
-  if (loading) {
-    return <div className="text-xs text-slate-700">Loading Proactive SLA Watchdog &amp; Dispatches...</div>;
+  if (!data && !failed) return <PageSkeleton />;
+  if (!data) {
+    return (
+      <div className="panel p-6">
+        <p className="font-semibold">Delays could not be loaded.</p>
+        <button type="button" className="btn mt-4" onClick={() => void load()}>
+          Try again
+        </button>
+      </div>
+    );
   }
 
-  const topRiskCategories = Object.entries(stats)
+  const slowest = Object.entries(data.stats)
     .sort((a, b) => b[1].breach_rate - a[1].breach_rate)
     .slice(0, 8);
 
   return (
-    <div className="space-y-6 text-xs">
-      <div className="p-4 bg-white border border-blue-200 rounded-2xl space-y-2 text-slate-700">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="font-bold text-sm text-slate-900">
-            Proactive Delay Watchdog, Department Work-Orders &amp; Citizen Updates
-          </div>
-          <button
-            type="button"
-            disabled={sweeping}
-            onClick={() => void handleRunSweep()}
-            className="px-3 py-1.5 rounded-lg bg-blue-600 text-white font-semibold hover:bg-blue-700 disabled:opacity-50"
-          >
-            {sweeping ? "Running SLA Sweep..." : "Run SLA Sweep Now"}
-          </button>
+    <div className="space-y-8">
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="page-title">Delays</h1>
+          <p className="prose-line mt-1 text-sm text-slate-600">
+            Complaints that are late or likely to be late, judged from how long similar past cases took.
+          </p>
         </div>
-        <p className="leading-relaxed">
-          Instead of waiting until a deadline breaks, Nivaran runs a periodic watchdog sweeper and
-          historical breach analyzer over the 800 seeded cases to escalate aging tickets early while
-          dispatching department work-orders and privacy-safe citizen notifications.
-        </p>
-        {sweepMsg && (
-          <div className="px-3 py-2 rounded-lg bg-blue-50 border border-blue-200 text-blue-900 font-medium">
-            {sweepMsg}
-          </div>
-        )}
-      </div>
+        <button type="button" className="btn" disabled={checking} onClick={() => void checkNow()}>
+          {checking ? "Checking…" : "Check deadlines now"}
+        </button>
+      </header>
 
-      {/* Active Alerts */}
-      <section className="space-y-2">
-        <h2 className="text-sm font-bold text-slate-900">
-          Cases Likely to Miss Deadline or Escalated ({alerts.length})
-        </h2>
-        {alerts.length === 0 ? (
-          <div className="p-4 bg-white border border-blue-200 rounded-2xl text-slate-700">
-            No active delay warnings right now.
-          </div>
-        ) : (
-          <div className="bg-white border border-blue-200 rounded-2xl divide-y divide-slate-200">
-            {alerts.map((g) => {
-              const cat = catMap.get(g.category_id);
-              const dept = deptMap.get(g.department_id);
-              const sla = formatSlaPlain(g);
-              return (
-                <div
-                  key={g.grievance_id}
-                  className="p-3.5 flex flex-wrap items-center justify-between gap-2"
-                >
-                  <div className="space-y-0.5 max-w-2xl">
-                    <div className="font-bold text-slate-900">
-                      {cat?.subcategory || g.category_id}{" "}
-                      <span className="font-mono text-[11px] font-normal text-slate-700">
-                        ({g.grievance_id} · {g.broad_location_taluka} Taluka)
-                      </span>
-                    </div>
-                    <div className="text-slate-700">{g.ai_summary}</div>
-                    <div className="text-[11px] text-slate-700">
-                      Assigned: {dept?.department_name || g.department_id} · {g.assigned_officer}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className={`px-2.5 py-1 rounded font-semibold ${sla.toneClass}`}>
-                      {sla.headline} · {sla.detail}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => onSelectTicket(g)}
-                      className="px-3 py-1.5 rounded bg-blue-600 text-white font-medium"
-                    >
-                      Open Case →
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
+      {data.alerts.length === 0 ? (
+        <div className="panel p-6">
+          <p className="font-semibold">Nothing is running late</p>
+          <p className="mt-1 text-sm text-slate-600">Deadlines are checked automatically in the background.</p>
+        </div>
+      ) : (
+        <div className="panel divide-y divide-slate-200 overflow-hidden">
+          {data.alerts.map((g) => (
+            <CaseRow
+              key={g.grievance_id}
+              ticket={g}
+              category={catMap.get(g.category_id)}
+              department={deptMap.get(g.department_id)}
+              onOpen={() => onSelectTicket(g)}
+            />
+          ))}
+        </div>
+      )}
+
+      <section>
+        <h2 className="section-title">Problems that often run late</h2>
+        <p className="mt-1 text-sm text-slate-600">Share of past complaints finished after the deadline.</p>
+        <ul className="panel mt-4 divide-y divide-slate-200">
+          {slowest.map(([id, s]) => (
+            <li key={id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-2 px-6 py-3 text-sm sm:grid-cols-[minmax(0,1fr)_12rem_4rem]">
+              <span className="font-medium">{catMap.get(id)?.subcategory || id}</span>
+              <span className="order-last col-span-2 h-2 rounded bg-slate-100 sm:order-none sm:col-span-1" aria-hidden="true">
+                <span
+                  className="block h-2 rounded bg-brand-500"
+                  style={{ width: `${Math.round(s.breach_rate * 100)}%` }}
+                />
+              </span>
+              <span className="text-right font-semibold tabular-nums">{Math.round(s.breach_rate * 100)}%</span>
+            </li>
+          ))}
+        </ul>
       </section>
 
-      {/* Historical Delay Baseline */}
-      <section className="space-y-2">
-        <h2 className="text-sm font-bold text-slate-900">
-          Categories Most Prone to Delay (from 800-Case Historical Dataset)
-        </h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          {topRiskCategories.map(([catId, s]) => {
-            const cat = catMap.get(catId);
-            return (
-              <div key={catId} className="bg-white border border-blue-200 rounded-2xl p-3 space-y-1">
-                <div className="font-bold text-slate-900">
-                  {cat?.subcategory || catId}
-                </div>
-                <div className="text-[11px] text-slate-700 font-mono">
-                  {catId} · {cat?.responsible_department || "Department"}
-                </div>
-                <div className="text-slate-700 pt-1">
-                  Historical Delay Rate:{" "}
-                  <span className="font-bold text-rose-700">
-                    {(s.breach_rate * 100).toFixed(0)}%
-                  </span>{" "}
-                  ({s.breached_cases} of {s.resolved_cases} resolved late)
-                </div>
-                <div className="text-slate-700">Avg Resolution: {s.avg_resolution_days} days</div>
-              </div>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* Mock Work-Orders & Notifications Outbox */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <section className="space-y-2">
-          <h2 className="text-sm font-bold text-slate-900">
-            Department Work-Order Webhook Dispatches ({workOrders.length})
-          </h2>
-          <div className="bg-white border border-blue-200 rounded-2xl divide-y divide-slate-200 max-h-64 overflow-y-auto">
-            {workOrders.length === 0 ? (
-              <div className="p-4 text-slate-700">No work-orders dispatched yet.</div>
-            ) : (
-              workOrders.map((w) => {
-                const dept = deptMap.get(w.department_id);
-                return (
-                  <div key={w.work_order_id} className="p-2.5 flex items-center justify-between gap-2">
-                    <div>
-                      <div className="font-semibold text-slate-900">
-                        {dept?.department_name || w.department_id}
-                      </div>
-                      <div className="text-[11px] text-slate-700 font-mono">
-                        {w.grievance_id} → {w.mock_webhook_id} · Created by {w.created_by}
-                      </div>
-                    </div>
-                    <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 font-medium">
-                      {w.dispatch_status}
-                    </span>
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </section>
-
-        <section className="space-y-2">
-          <h2 className="text-sm font-bold text-slate-900">
-            Citizen WhatsApp / Outbox Updates ({notifications.length})
-          </h2>
-          <div className="bg-white border border-blue-200 rounded-2xl divide-y divide-slate-200 max-h-64 overflow-y-auto">
-            {notifications.length === 0 ? (
-              <div className="p-4 text-slate-700">No notifications sent yet.</div>
-            ) : (
-              notifications.map((n) => (
-                <div key={n.id} className="p-2.5 space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono font-semibold text-slate-900">
-                      {n.grievance_id} · {n.channel} ({n.recipient_masked})
-                    </span>
-                    <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-xs">
-                      {n.status}
-                    </span>
-                  </div>
-                  <div className="text-slate-700">{n.message_body}</div>
-                </div>
-              ))
-            )}
-          </div>
-        </section>
+      <div className="space-y-4">
+        <details className="disclosure panel">
+          <summary>Work orders to departments ({data.workOrders.length})</summary>
+          <Records
+            empty="No work orders yet. One is created when work starts on a complaint."
+            rows={data.workOrders.map((w) => ({
+              key: String(w.work_order_id),
+              title: deptMap.get(w.department_id)?.department_name || w.department_id,
+              detail: w.grievance_id,
+              state: formatDelivery(w.dispatch_status),
+            }))}
+          />
+        </details>
+        <details className="disclosure panel">
+          <summary>Messages to citizens ({data.messages.length})</summary>
+          <Records
+            empty="No messages yet."
+            rows={data.messages.map((n) => ({
+              key: String(n.id),
+              title: n.message_body,
+              detail: `${n.grievance_id} · ${n.recipient_masked}`,
+              state: formatDelivery(n.status),
+            }))}
+          />
+        </details>
       </div>
     </div>
+  );
+}
+
+function Records({
+  rows,
+  empty,
+}: {
+  rows: Array<{ key: string; title: string; detail: string; state: string }>;
+  empty: string;
+}) {
+  if (rows.length === 0) return <p className="border-t border-slate-200 px-6 py-4 text-sm text-slate-600">{empty}</p>;
+  return (
+    <ul className="max-h-80 divide-y divide-slate-200 overflow-y-auto border-t border-slate-200">
+      {rows.map((row) => (
+        <li key={row.key} className="flex items-start justify-between gap-6 px-6 py-3 text-sm">
+          <span className="min-w-0">
+            <span className="block">{row.title}</span>
+            <span className="block text-xs text-slate-600">{row.detail}</span>
+          </span>
+          <span className="shrink-0 text-slate-700">{row.state}</span>
+        </li>
+      ))}
+    </ul>
   );
 }

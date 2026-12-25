@@ -1,12 +1,3 @@
-import {
-  BookOpen,
-  CheckCircle2,
-  Database,
-  Eye,
-  Lock,
-  ShieldCheck,
-  Users,
-} from "lucide-react";
 import type { AdminTab } from "../components/Layout";
 
 interface CommandGuidePageProps {
@@ -15,212 +6,105 @@ interface CommandGuidePageProps {
   onNavigateTab: (tab: AdminTab) => void;
 }
 
-export function CommandGuidePage({
-  categoriesCount,
-  departmentsCount,
-  onNavigateTab,
-}: CommandGuidePageProps) {
+const STEPS: Array<{ title: string; text: string; tab: AdminTab; link: string }> = [
+  {
+    title: "Start with the most urgent complaint",
+    text: "The dashboard lists complaints by danger first, then by time left.",
+    tab: "overview",
+    link: "Open the dashboard",
+  },
+  {
+    title: "Check the category and assign it",
+    text: "Read what the citizen said. Correct the category if the AI got it wrong, then assign the complaint.",
+    tab: "queue",
+    link: "Open complaints",
+  },
+  {
+    title: "Group reports of the same problem",
+    text: "One team can fix several reports together. No complaint is ever deleted or merged by itself.",
+    tab: "duplicates",
+    link: "Open similar reports",
+  },
+  {
+    title: "Act before the deadline",
+    text: "Delays shows what is late and what is likely to be late.",
+    tab: "sla",
+    link: "Open delays",
+  },
+  {
+    title: "Upload proof when the work is done",
+    text: "The citizen then confirms the repair. If it is not fixed, the complaint opens again.",
+    tab: "audit",
+    link: "Open the decision log",
+  },
+];
+
+const RULES: Array<[string, string]> = [
+  [
+    "Sensitive complaints always wait for a person",
+    "Women's safety, child safety, live wires, public threats and confidential medical complaints are never closed automatically.",
+  ],
+  [
+    "AI suggests, rules decide",
+    "The AI reads the complaint. Fixed district rules choose the department and decide whether an officer must look first.",
+  ],
+  [
+    "Identities stay hidden",
+    "For protected complaints, the map shows only the taluka, photo location data is removed, and no calls or messages are sent out.",
+  ],
+  [
+    "Citizens have the last word",
+    "Nothing is sent until the citizen confirms it, and they can reopen a complaint that was not really fixed.",
+  ],
+  ["Every decision is recorded", "The decision log shows who did what and when, and reveals later changes to any entry."],
+];
+
+export function CommandGuidePage({ categoriesCount, departmentsCount, onNavigateTab }: CommandGuidePageProps) {
   return (
-    <div className="space-y-6 text-xs max-w-5xl">
-      {/* Header Intro */}
-      <section className="bg-white border border-blue-200 rounded-2xl p-6 space-y-3">
-        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-blue-50 text-blue-800 font-semibold text-[11px]">
-          <BookOpen className="w-3.5 h-3.5" />
-          <span>Command Centre Manual &amp; Governing Principles</span>
-        </div>
-        <h1 className="text-xl font-bold text-slate-900">
-          What Is the Nivaran Command Centre &amp; How Do You Operate It?
-        </h1>
-        <p className="text-sm text-slate-700 leading-relaxed">
-          Traditional grievance portals work like a slow "submit-and-wait" suggestion box: citizens fill rigid
-          English forms, duplicate complaints clog queues silently, deadlines expire before officers notice, and
-          sensitive safety complaints lack privacy protection.
-        </p>
-        <p className="text-sm text-slate-700 leading-relaxed">
-          <span className="font-semibold text-slate-900">Nivaran Command Centre</span> is the
-          central district operations desk. Incoming Marathi, Hindi, and English complaints are checked
-          against 800 past Nanded cases for precedent and delay history, routine civic repairs generate
-          work-orders, and sensitive or uncertain reports stop automatically for officer decision.{" "}
-          <span className="font-semibold text-slate-900">
-            Supervising officers hold final authority over assignments, resolutions, and closures.
-          </span>
-        </p>
-      </section>
+    <div className="max-w-3xl space-y-10">
+      <header>
+        <h1 className="page-title">How this works</h1>
+        <p className="mt-1 text-sm text-slate-600">Five steps from a new complaint to a confirmed repair.</p>
+      </header>
 
-      {/* How to Operate Step by Step */}
-      <section className="bg-white border border-blue-200 rounded-2xl p-6 space-y-4">
-        <h2 className="text-base font-bold text-slate-900">
-          How to Operate This Command Centre (5 Simple Steps)
-        </h2>
-        <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
-          {[
-            {
-              step: "1. Check Brief",
-              tab: "overview" as AdminTab,
-              desc: "Start on Command Overview to read plain-English stories of new, disputed, and urgent cases.",
-            },
-            {
-              step: "2. Review & Verify",
-              tab: "queue" as AdminTab,
-              desc: "Open Active Cases, inspect AI explanation & similar past cases, and check why the Policy Gate stopped.",
-            },
-            {
-              step: "3. Allocate Team",
-              tab: "teams" as AdminTab,
-              desc: "Assign or reassign the case to any of the 20 Department Teams & designated duty officers and trigger a work-order.",
-            },
-            {
-              step: "4. Group & Prevent",
-              tab: "duplicates" as AdminTab,
-              desc: "Confirm duplicate incident clusters (never deleting IDs) and act on SLA Watchdog early-warning alerts.",
-            },
-            {
-              step: "5. Verify Proof",
-              tab: "audit" as AdminTab,
-              desc: "Upload after-repair photos on civic fixes, let citizens confirm/dispute, and inspect Langfuse + SHA-256 audit proof.",
-            },
-          ].map((item) => (
-            <button
-              key={item.step}
-              type="button"
-              onClick={() => onNavigateTab(item.tab)}
-              className="text-left p-3.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-blue-50/50 hover:border-blue-300 transition-colors space-y-1.5"
-            >
-              <div className="font-bold text-slate-900">{item.step} →</div>
-              <p className="text-[11px] text-slate-600 leading-relaxed">{item.desc}</p>
-            </button>
+      <ol className="panel divide-y divide-slate-200">
+        {STEPS.map((step, i) => (
+          <li key={step.title} className="flex gap-4 p-6">
+            <span className="grid size-8 shrink-0 place-items-center rounded-full bg-brand-100 text-sm font-semibold text-brand-800">
+              {i + 1}
+            </span>
+            <div>
+              <h2 className="font-semibold">{step.title}</h2>
+              <p className="mt-1 text-sm text-slate-700">{step.text}</p>
+              <button type="button" className="btn btn-quiet -ml-2 mt-1" onClick={() => onNavigateTab(step.tab)}>
+                {step.link}
+              </button>
+            </div>
+          </li>
+        ))}
+      </ol>
+
+      <section>
+        <h2 className="section-title">Rules the system always follows</h2>
+        <dl className="mt-4 space-y-5">
+          {RULES.map(([title, text]) => (
+            <div key={title}>
+              <dt className="font-semibold">{title}</dt>
+              <dd className="mt-1 text-sm text-slate-700">{text}</dd>
+            </div>
           ))}
-        </div>
+        </dl>
       </section>
 
-      {/* 6 Core Governing Principles */}
-      <section className="bg-white border border-blue-200 rounded-2xl p-6 space-y-4">
-        <h2 className="text-base font-bold text-slate-900">
-          Key Principles &amp; Hard Guardrails Nivaran Operates Upon
-        </h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="p-4 rounded-lg border border-rose-300 bg-rose-50/60 space-y-1.5">
-            <div className="font-bold text-rose-900 flex items-center gap-2">
-              <Lock className="w-4 h-4" />
-              <span>1. Sensitive Cases Never Auto-Close</span>
-            </div>
-            <p className="text-slate-700 leading-relaxed">
-              Categories like Women Safety (C017), Child Safety (C018), Live Wire Hazards (C010),
-              Public Threats (C026), and Confidential Medical (C030) are locked in the policy handbook.
-              Automated workflows can never close them; they always stop for a supervising officer.
-            </p>
-          </div>
-
-          <div className="p-4 rounded-lg border border-indigo-200 bg-indigo-50/60 space-y-1.5">
-            <div className="font-bold text-indigo-900 flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4" />
-              <span>2. Strict Identity &amp; Location Non-Disclosure</span>
-            </div>
-            <p className="text-slate-700 leading-relaxed">
-              For anonymous or identity-protected reports: photo location metadata is stripped before storage,
-              map pins stay at the taluka center (never the complainant&apos;s home), personal contacts stay in
-              restricted records, and notifications omit complaint text.
-            </p>
-          </div>
-
-          <div className="p-4 rounded-lg border border-amber-300 bg-amber-50/60 space-y-1.5">
-            <div className="font-bold text-amber-900 flex items-center gap-2">
-              <Users className="w-4 h-4" />
-              <span>3. Zero Silent Drops on Duplicates</span>
-            </div>
-            <p className="text-slate-700 leading-relaxed">
-              When multiple citizens report the same pipeline leak or pothole in the same taluka and 14-day
-              window, Nivaran links them into a reviewable Duplicate Group while preserving every individual
-              citizen&apos;s reference number and status notifications.
-            </p>
-          </div>
-
-          <div className="p-4 rounded-lg border border-blue-300 bg-blue-50/60 space-y-1.5">
-            <div className="font-bold text-blue-900 flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4" />
-              <span>4. Citizen Confirmation &amp; Dispute Final Say</span>
-            </div>
-            <p className="text-slate-700 leading-relaxed">
-              No grievance is sent before the citizen reviews and confirms the AI-extracted draft. Even after
-              an AI or Officer marks a routine fix resolved, if the citizen taps Dispute, the ticket reopens
-              automatically and escalates to a human officer.
-            </p>
-          </div>
-
-          <div className="p-4 rounded-lg border border-sky-300 bg-sky-50/60 space-y-1.5">
-            <div className="font-bold text-sky-900 flex items-center gap-2">
-              <Eye className="w-4 h-4" />
-              <span>5. AI Is Advisory — Full Chain-of-Thought Proof</span>
-            </div>
-            <p className="text-slate-700 leading-relaxed">
-              Automated summaries, confidence ratings, past precedent matches, and repair-photo checks are
-              always labeled as advisory recommendations rather than final rulings. Every action logs
-              under an accountability trail with verifiable integrity checks.
-            </p>
-          </div>
-
-          <div className="p-4 rounded-lg border border-slate-300 bg-slate-50 space-y-1.5">
-            <div className="font-bold text-slate-900 flex items-center gap-2">
-              <Database className="w-4 h-4" />
-              <span>6. No Automated Rejections &amp; Proactive SLAs</span>
-            </div>
-            <p className="text-slate-700 leading-relaxed">
-              Nivaran never auto-rejects any complaint and weights priority by severity, safety sensitivity,
-              and recurrence—not blind vote count. Our SLA Watchdog forecasts delay risks from historical
-              breach rates and alerts supervisors before deadlines pass.
-            </p>
-          </div>
-        </div>
-      </section>
-
-      {/* Dataset Relationship */}
-      <section className="bg-white border border-blue-200 rounded-2xl p-6 space-y-3">
-        <h2 className="text-base font-bold text-slate-900">
-          How the Official Nanded Datasets Power Every Screen
-        </h2>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="p-3.5 rounded border border-slate-300 space-y-1">
-            <div className="font-bold text-slate-900">
-              1. Category Policy Handbook ({categoriesCount} Rules)
-            </div>
-            <div className="text-xs text-slate-700">Rules C001–C030</div>
-            <p className="text-slate-600 leading-relaxed pt-1">
-              Supplies official turnaround days, default duty officer roles, priority levels, sensitivity
-              flags, identity-hiding locks, and whether routine auto-dispatch is permitted.
-            </p>
-          </div>
-
-          <div className="p-3.5 rounded border border-slate-300 space-y-1">
-            <div className="font-bold text-slate-900">
-              2. Department Directory ({departmentsCount} Teams)
-            </div>
-            <div className="text-xs text-slate-700">Departments D001–D020</div>
-            <p className="text-slate-600 leading-relaxed pt-1">
-              Defines district jurisdiction across all 16 Nanded talukas, department service scope, contact
-              desks, and work-order routing channels.
-            </p>
-          </div>
-
-          <div className="p-3.5 rounded border border-slate-300 space-y-1">
-            <div className="font-bold text-slate-900">
-              3. Historical Case Archive (800 Records)
-            </div>
-            <div className="text-xs text-slate-700">Nanded Past Grievance Register</div>
-            <p className="text-slate-600 leading-relaxed pt-1">
-              Powers precedent lookup on every ticket, reveals which departments and talukas carry backlog,
-              and calculates delay baselines for early warnings.
-            </p>
-          </div>
-        </div>
-        <div className="pt-1">
-          <button
-            type="button"
-            onClick={() => onNavigateTab("history")}
-            className="px-3.5 py-2 rounded bg-blue-600 text-white font-medium hover:bg-blue-700"
-          >
-            Inspect All 800 Historical Cases &amp; 30 Category Rules Live →
-          </button>
-        </div>
+      <section>
+        <h2 className="section-title">Where the rules come from</h2>
+        <p className="mt-2 text-sm text-slate-700">
+          The district&apos;s own records: {categoriesCount} complaint categories, {departmentsCount} departments and
+          800 past complaints.
+        </p>
+        <button type="button" className="btn mt-4" onClick={() => onNavigateTab("history")}>
+          See past cases and policies
+        </button>
       </section>
     </div>
   );

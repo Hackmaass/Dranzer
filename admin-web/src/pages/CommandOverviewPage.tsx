@@ -1,40 +1,14 @@
-import {
-  AlertTriangle,
-  ArrowRight,
-  BarChart3,
-  BookOpen,
-  Bot,
-  Building2,
-  CheckCircle2,
-  CopyCheck,
-  Flame,
-  LayoutList,
-  MapPin,
-  ShieldAlert,
-  Users,
-} from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { AnalyticsInfographics } from "../components/AnalyticsInfographics";
 import type { AdminTab } from "../components/Layout";
-import {
-  api,
-  type Category,
-  type CommandAnalytics,
-  type Department,
-  type Grievance,
-} from "../lib/api";
-import {
-  buildTeamDirectory,
-  buildTicketStory,
-  formatSlaPlain,
-  formatStatusBadge,
-  needsOfficerDecision,
-  isAutoRouted,
-} from "../lib/plainEnglish";
+import { CaseRow, CaseRowsSkeleton } from "../components/ui";
+import { api, type Category, type CommandAnalytics, type Department, type Grievance } from "../lib/api";
+import { buildTeamDirectory, isAutoRouted, needsOfficerDecision } from "../lib/plainEnglish";
 
 interface CommandOverviewPageProps {
   token: string;
   queue: Grievance[];
+  loading: boolean;
   categories: Category[];
   departments: Department[];
   onSelectTicket: (ticket: Grievance) => void;
@@ -44,20 +18,10 @@ interface CommandOverviewPageProps {
 
 type AnalyticsScope = "combined" | "live" | "historical";
 
-const officerShortcuts = [
-  { tab: "teams", icon: Users, label: "Officers & Teams" },
-  { tab: "sla", icon: AlertTriangle, label: "Delay Alerts" },
-  { tab: "map", icon: MapPin, label: "Nanded Area Map" },
-  { tab: "assistant", icon: Bot, label: "Command Assistant" },
-] satisfies ReadonlyArray<{
-  tab: AdminTab;
-  icon: typeof Users;
-  label: string;
-}>;
-
 export function CommandOverviewPage({
   token,
   queue,
+  loading,
   categories,
   departments,
   onSelectTicket,
@@ -69,206 +33,122 @@ export function CommandOverviewPage({
 
   useEffect(() => {
     let active = true;
-    const loadAnalytics = async () => {
-      try {
-        const data = await api.getAnalytics(token);
-        if (active) setAnalytics(data);
-      } catch {
-        // Keep overview functional with live queue props if analytics call fails transiently
-      }
-    };
-    void loadAnalytics();
+    api
+      .getAnalytics(token)
+      .then((data) => active && setAnalytics(data))
+      .catch(() => {
+        // The worklist above does not depend on analytics.
+      });
     return () => {
       active = false;
     };
   }, [token, queue.length]);
 
-  const catMap = useMemo(
-    () => new Map(categories.map((c) => [c.category_id, c])),
-    [categories]
-  );
-  const deptMap = useMemo(
-    () => new Map(departments.map((d) => [d.department_id, d])),
-    [departments]
-  );
-
-  const urgentTickets = useMemo(() => queue.filter(needsOfficerDecision), [queue]);
-  const autoResolved = queue.filter(isAutoRouted);
-  const clusterCount = new Set(queue.map((g) => g.duplicate_group_id).filter(Boolean)).size;
+  const catMap = useMemo(() => new Map(categories.map((c) => [c.category_id, c])), [categories]);
+  const deptMap = useMemo(() => new Map(departments.map((d) => [d.department_id, d])), [departments]);
+  // The server already orders by danger and deadline.
+  const waiting = useMemo(() => queue.filter(needsOfficerDecision), [queue]);
+  const critical = waiting.filter((g) => g.priority === "CRITICAL").length;
+  const disputed = queue.filter((g) => g.status === "Disputed").length;
 
   const teamLoad = useMemo(
     () =>
       buildTeamDirectory(departments, categories, queue)
         .filter((t) => t.openTickets.length > 0)
         .sort((a, b) => b.openTickets.length - a.openTickets.length)
-        .slice(0, 6),
+        .slice(0, 5),
     [departments, categories, queue]
   );
 
+  const autoRouted = queue.filter(isAutoRouted).length;
+
   return (
-    <div className="district-overview space-y-6 lg:space-y-8 text-base text-slate-800">
-      {/* Executive Situation Briefing & Top Counters */}
-      <section className="district-brief p-5 sm:px-7 sm:py-6 space-y-4" aria-labelledby="district-brief-title">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <div className="district-brief-label text-sm font-bold uppercase">
-              Nanded District Operations &amp; Analysis Desk
+    <div className="space-y-8">
+      <header>
+        <h1 className="page-title">
+          {loading
+            ? "Checking complaints"
+            : waiting.length === 0
+              ? "Nothing is waiting for you"
+              : `${waiting.length} complaint${waiting.length === 1 ? "" : "s"} waiting for you`}
+        </h1>
+        <p className="mt-1 min-h-6 text-sm text-slate-600">
+          {!loading && (
+            <>
+              {critical > 0 && <strong className="font-semibold text-rose-700">{critical} critical. </strong>}
+              {disputed > 0 && <strong className="font-semibold text-amber-700">{disputed} reopened. </strong>}
+              {autoRouted > 0 && `${autoRouted} sent to departments automatically.`}
+            </>
+          )}
+        </p>
+      </header>
+
+      <div className="grid items-start gap-8 xl:grid-cols-[minmax(0,1fr)_18rem]">
+        <section className="panel overflow-hidden" aria-label="Most urgent complaints">
+          {loading ? (
+            <CaseRowsSkeleton />
+          ) : waiting.length === 0 ? (
+            <p className="px-6 py-10 text-sm text-slate-600">
+              New complaints appear here on their own, most urgent first.
+            </p>
+          ) : (
+            <div className="divide-y divide-slate-200">
+              {waiting.slice(0, 6).map((g) => (
+                <CaseRow
+                  key={g.grievance_id}
+                  ticket={g}
+                  category={catMap.get(g.category_id)}
+                  department={deptMap.get(g.department_id)}
+                  hideStatus
+                  onOpen={() => onSelectTicket(g)}
+                />
+              ))}
             </div>
-            <h1 id="district-brief-title" className="district-brief-title mt-1">
-              Officer Dashboard
-            </h1>
-          </div>
-          <button
-            type="button"
-            onClick={() => onNavigateTab("guide")}
-            className="district-brief-guide inline-flex items-center gap-2 px-3.5 py-2 text-sm font-semibold"
-          >
-            <BookOpen className="w-4 h-4" />
-            <span>How This Centre Works</span>
-          </button>
-        </div>
-
-      </section>
-
-      <section className="district-panel complaints-preview" aria-labelledby="active-complaints-title">
-        <div className="complaints-heading">
-          <div className="flex items-center gap-3">
-            <span className="complaints-icon"><LayoutList className="size-5" aria-hidden="true" /></span>
-            <div>
-              <h2 id="active-complaints-title" className="district-section-title">Active Complaints</h2>
-              <p className="mt-1 text-sm text-slate-600">
-                {urgentTickets.length} awaiting an officer decision
-              </p>
-            </div>
-          </div>
-          <button type="button" onClick={() => onNavigateTab("queue")} className="complaints-view">
-            View all complaints <ArrowRight className="size-4" aria-hidden="true" />
-          </button>
-        </div>
-
-        {queue.length === 0 ? (
-          <p className="complaints-empty text-sm text-slate-600">
-            No complaints in the queue. Run the demo scenarios to explore sample cases.
-          </p>
-        ) : (
-          <ul className="complaints-list">
-            {[...urgentTickets, ...queue.filter((ticket) => !needsOfficerDecision(ticket))]
-              .slice(0, 3)
-              .map((ticket) => {
-                const status = formatStatusBadge(ticket.status);
-                return (
-                  <li key={ticket.grievance_id}>
-                    <button type="button" onClick={() => onSelectTicket(ticket)} className="complaint-row">
-                      <span className="min-w-0">
-                        <span className="block font-bold text-slate-950">
-                          {catMap.get(ticket.category_id)?.subcategory || ticket.category_id}
-                        </span>
-                        <span className="block text-sm text-slate-600">
-                          {deptMap.get(ticket.department_id)?.department_name || ticket.department_id}
-                        </span>
-                      </span>
-                      <span className={`complaint-status rounded-full border px-2.5 py-1 text-xs font-semibold ${status.className}`}>
-                        {status.label}
-                      </span>
-                      <ArrowRight className="complaint-arrow size-4 shrink-0" aria-hidden="true" />
-                    </button>
-                  </li>
-                );
-              })}
-          </ul>
-        )}
-      </section>
-
-      <div className="district-metrics grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 xl:gap-5">
-        <button
-          type="button"
-          onClick={() => onNavigateTab("queue")}
-          className="district-metric district-metric--urgent text-left p-4 sm:p-5"
-        >
-          <div className="district-metric-label">
-            <span>Needs Your Decision</span>
-            <ShieldAlert className="w-4 h-4 text-amber-700" />
-          </div>
-          <div className="district-metric-value tabular-nums">
-            {urgentTickets.length}
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavigateTab("teams")}
-          className="district-metric district-metric--department text-left p-4 sm:p-5"
-        >
-          <div className="district-metric-label">
-            <span>District Departments</span>
-            <Users className="w-4 h-4 text-blue-700" />
-          </div>
-          <div className="district-metric-value tabular-nums">
-            {departments.length}
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavigateTab("duplicates")}
-          className="district-metric district-metric--grouped text-left p-4 sm:p-5"
-        >
-          <div className="district-metric-label">
-            <span>Grouped Incidents</span>
-            <CopyCheck className="w-4 h-4 text-indigo-700" />
-          </div>
-          <div className="district-metric-value tabular-nums">
-            {clusterCount}
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavigateTab("queue")}
-          className="district-metric district-metric--resolved text-left p-4 sm:p-5"
-        >
-          <div className="district-metric-label">
-            <span>Auto-Routed by AI</span>
-            <CheckCircle2 className="w-4 h-4 text-blue-700" />
-          </div>
-          <div className="district-metric-value tabular-nums">
-            {autoResolved.length}
-          </div>
-        </button>
-      </div>
-
-      <section className="district-panel p-5 sm:p-6" aria-labelledby="officer-tools-title">
-        <h2 id="officer-tools-title" className="district-section-title">Officer Tools</h2>
-        <div className="officer-shortcuts mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          {officerShortcuts.map(({ tab, icon: Icon, label }) => (
-            <button key={tab} type="button" onClick={() => onNavigateTab(tab)} className="officer-shortcut">
-              <Icon className="size-5 shrink-0" aria-hidden="true" />
-              <span className="font-bold">{label}</span>
+          )}
+          <div className="border-t border-slate-200 px-4 py-2">
+            <button type="button" className="btn btn-quiet" onClick={() => onNavigateTab("queue")}>
+              See all {queue.length || ""} complaints
             </button>
-          ))}
-        </div>
-      </section>
+          </div>
+        </section>
+
+        <aside aria-labelledby="team-load">
+          <h2 id="team-load" className="text-base font-semibold">
+            Open cases by department
+          </h2>
+          {teamLoad.length === 0 ? (
+            <p className="mt-2 text-sm text-slate-600">No open cases.</p>
+          ) : (
+            <ul className="mt-2 divide-y divide-slate-200">
+              {teamLoad.map((t) => (
+                <li key={t.department.department_id}>
+                  <button
+                    type="button"
+                    className="flex min-h-11 w-full items-center justify-between gap-4 py-2 text-left text-sm hover:text-brand-600"
+                    onClick={() => onOpenFilteredQueue({ deptId: t.department.department_id })}
+                  >
+                    <span>{t.department.department_name}</span>
+                    <span className="font-semibold tabular-nums">{t.openTickets.length}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </aside>
+      </div>
 
       {/* District Analysis Infographics & Focus Centre */}
       {analytics && (
         <section className="district-panel p-5 sm:p-7 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-blue-100 pb-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-brand-100 pb-3.5">
             <div>
-              <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-blue-700">
-                <BarChart3 className="w-4 h-4" />
-                <span>Visual Analytics &amp; Infographics</span>
-              </div>
-              <h2 className="district-section-title mt-1">
-                Complaint Trends &amp; Department Priorities
-              </h2>
-              <p className="text-xs text-slate-700 mt-0.5">
-                Live queue + {analytics.summary.historical_total} historical Nanded records (
-                {analytics.summary.historical_open} open backlog, {analytics.summary.historical_breached}{" "}
-                missed past deadlines, {analytics.summary.historical_satisfied} satisfied citizens).
+              <h2 className="section-title">Where complaints come from</h2>
+              <p className="mt-1 text-sm text-slate-600">
+                Live complaints and {analytics.summary.historical_total} past Nanded records
               </p>
             </div>
 
-            <div className="flex flex-wrap rounded-lg border border-blue-200 bg-blue-50/60 p-1 text-xs">
+            <div className="flex flex-wrap rounded-lg border border-brand-200 bg-brand-50/60 p-1 text-xs">
               {(
                 [
                   { id: "combined", label: "Combined (Live + 800 Past)" },
@@ -283,91 +163,13 @@ export function CommandOverviewPage({
                   aria-pressed={scope === opt.id}
                   className={`px-3 py-1.5 rounded-lg font-semibold transition-colors ${
                     scope === opt.id
-                      ? "bg-blue-600 text-white shadow-2xs"
-                      : "text-blue-900 hover:bg-blue-100"
+                      ? "bg-brand-600 text-white"
+                      : "text-brand-900 hover:bg-brand-100"
                   }`}
                 >
                   {opt.label}
                 </button>
               ))}
-            </div>
-          </div>
-
-          {/* 3 Executive Focus Callout Cards */}
-          <div className="district-focus grid grid-cols-1 lg:grid-cols-3 gap-4">
-            <div className="p-4 rounded-xl border border-rose-300 bg-rose-50/60 space-y-2 flex flex-col justify-between">
-              <div className="space-y-1">
-                <div className="text-xs font-bold text-rose-900 flex items-center gap-1.5">
-                  <Flame className="w-4 h-4" />
-                  <span>Department Needing Most Attention</span>
-                </div>
-                <div className="text-base font-bold text-slate-950">
-                  {analytics.focus_highlights.top_department_name}
-                </div>
-                <p className="text-xs text-slate-800 leading-relaxed">
-                  {analytics.focus_highlights.top_department_reason}
-                </p>
-              </div>
-              {analytics.focus_highlights.top_department_id && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    onOpenFilteredQueue({ deptId: analytics.focus_highlights.top_department_id || "" })
-                  }
-                  className="self-start text-xs font-bold text-rose-900 hover:underline inline-flex items-center gap-1 pt-1"
-                >
-                  <span>Inspect Department Cases</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-
-            <div className="p-4 rounded-xl border border-amber-300 bg-amber-50/60 space-y-2 flex flex-col justify-between">
-              <div className="space-y-1">
-                <div className="text-xs font-bold text-amber-950 flex items-center gap-1.5">
-                  <MapPin className="w-4 h-4" />
-                  <span>Area With Highest Complaint Load</span>
-                </div>
-                <div className="text-base font-bold text-slate-950">
-                  {analytics.focus_highlights.top_taluka_name} Taluka
-                </div>
-                <p className="text-xs text-slate-800 leading-relaxed">
-                  {analytics.focus_highlights.top_taluka_reason}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() =>
-                  onOpenFilteredQueue({ search: analytics.focus_highlights.top_taluka_name })
-                }
-                className="self-start text-xs font-bold text-amber-950 hover:underline inline-flex items-center gap-1 pt-1"
-              >
-                <span>View {analytics.focus_highlights.top_taluka_name} Cases</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            <div className="p-4 rounded-xl border border-blue-200 bg-blue-50/70 space-y-2 flex flex-col justify-between">
-              <div className="space-y-1">
-                <div className="text-xs font-bold text-blue-900 flex items-center gap-1.5">
-                  <Building2 className="w-4 h-4" />
-                  <span>Most Recurring Issue Type</span>
-                </div>
-                <div className="text-base font-bold text-slate-950">
-                  {analytics.focus_highlights.top_category_name}
-                </div>
-                <p className="text-xs text-slate-800 leading-relaxed">
-                  {analytics.focus_highlights.top_category_reason}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => onNavigateTab("history")}
-                className="self-start text-xs font-bold text-blue-900 hover:underline inline-flex items-center gap-1 pt-1"
-              >
-                <span>Open Past Cases &amp; Rules</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
             </div>
           </div>
 
@@ -381,297 +183,6 @@ export function CommandOverviewPage({
         </section>
       )}
 
-      {/* Brief of Tickets Auto-Closed by Agent & Why */}
-      {analytics?.auto_closed_brief && (
-        <section className="bg-white border border-blue-200 rounded-2xl p-5 shadow-xs space-y-4">
-          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-blue-100 pb-3">
-            <div>
-              <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-blue-700">
-                <Bot className="w-4 h-4" />
-                <span>Automated Closure Brief &amp; Reasoning</span>
-              </div>
-              <h2 className="text-lg font-bold text-slate-950 mt-0.5">
-                Tickets Routed Automatically &amp; Why They Qualified
-              </h2>
-              <p className="text-xs text-slate-700 mt-0.5">
-                {analytics.auto_closed_brief.guardrails_summary}
-              </p>
-            </div>
-            <div className="flex items-center gap-2 text-xs">
-              <span className="px-3 py-1.5 rounded-lg bg-sky-50 border border-sky-300 text-sky-950 font-bold">
-                Live Auto-Routed: {analytics.auto_closed_brief.live_count}
-              </span>
-              <span className="px-3 py-1.5 rounded-lg bg-blue-50 border border-blue-200 text-blue-950 font-bold">
-                Dataset Auto-Closed: {analytics.auto_closed_brief.historical_count} / 800
-              </span>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {/* Live auto-routed cases */}
-            <div className="space-y-2.5">
-              <div className="text-xs font-bold uppercase tracking-wide text-blue-800">
-                Live Tickets Routed Automatically ({analytics.auto_closed_brief.live_count})
-              </div>
-              {analytics.auto_closed_brief.live_cases.length === 0 ? (
-                <div className="p-4 rounded-xl border border-dashed border-blue-200 text-xs text-slate-700">
-                  No live tickets are currently auto-routed (either sensitive holds, duplicate
-                  clusters, or reopened disputes apply).
-                </div>
-              ) : (
-                analytics.auto_closed_brief.live_cases.map((c) => {
-                  const ticketObj = queue.find((q) => q.grievance_id === c.grievance_id);
-                  return (
-                    <div
-                      key={c.grievance_id}
-                      className="p-4 rounded-xl border border-blue-200 bg-blue-50/40 space-y-2"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                          <span className="font-mono text-xs font-bold text-blue-900">
-                            {c.grievance_id}
-                          </span>
-                          <span className="mx-1.5 text-slate-400">·</span>
-                          <span className="text-sm font-bold text-slate-950">{c.subcategory}</span>
-                        </div>
-                        {ticketObj && (
-                          <button
-                            type="button"
-                            onClick={() => onSelectTicket(ticketObj)}
-                            className="px-3 py-1 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700"
-                          >
-                            Open Case File
-                          </button>
-                        )}
-                      </div>
-                      <p className="text-xs text-slate-800">
-                        {c.ai_summary} ({c.locality}, {c.taluka}) · Routed to{" "}
-                        <span className="font-semibold">{c.department_name}</span>
-                      </p>
-                      <div className="p-2.5 rounded-lg bg-white border border-blue-200 text-xs text-slate-800 space-y-1">
-                        <div className="font-bold text-blue-900">Why the agent auto-resolved this:</div>
-                        <div className="text-slate-700">{c.policy_gate_reason}</div>
-                        <ul className="list-disc pl-4 text-slate-700 space-y-0.5 pt-0.5">
-                          {c.reasons.map((r) => (
-                            <li key={r}>{r}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-
-            {/* Historical 93 Auto-Closed Breakdown */}
-            <div className="space-y-2.5">
-              <div className="text-xs font-bold uppercase tracking-wide text-blue-800">
-                Historical Pattern ({analytics.auto_closed_brief.historical_count} Routine Cases, 0 Sensitive)
-              </div>
-              <div className="p-4 rounded-xl border border-blue-200 bg-slate-50/70 space-y-3">
-                <div className="flex flex-wrap gap-1.5">
-                  {analytics.auto_closed_brief.historical_top_categories.map((hc) => (
-                    <span
-                      key={hc.category_id}
-                      className="px-2.5 py-1 rounded-lg bg-white border border-blue-200 text-xs font-semibold text-slate-800"
-                    >
-                      {hc.subcategory}: <span className="text-blue-700 font-bold">{hc.count}</span>
-                    </span>
-                  ))}
-                </div>
-                <div className="space-y-2">
-                  {analytics.auto_closed_brief.historical_samples.slice(0, 3).map((s) => (
-                    <div
-                      key={s.grievance_id}
-                      className="p-2.5 rounded-lg bg-white border border-slate-200 text-xs space-y-0.5"
-                    >
-                      <div className="font-semibold text-slate-950">
-                        <span className="font-mono text-blue-800">{s.grievance_id}</span> ·{" "}
-                        {s.subcategory} ({s.taluka})
-                      </div>
-                      <div className="text-slate-700">{s.resolution_text}</div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-      )}
-
-      {/* Main Split: Actionable Incidents + Team Workload */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        <section className="lg:col-span-2 bg-white border border-blue-200 rounded-2xl p-5 shadow-xs space-y-3.5">
-          <div className="flex items-center justify-between border-b border-blue-100 pb-3">
-            <div>
-              <h2 className="text-base font-bold text-slate-950">
-                Cases Requiring Human Attention Now ({urgentTickets.length})
-              </h2>
-              <p className="text-xs text-slate-700 mt-0.5">
-                Clear summary of what happened and why automated closure paused for supervisor review.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => onNavigateTab("queue")}
-              className="text-xs text-blue-700 font-bold inline-flex items-center gap-1 hover:underline"
-            >
-              <span>View Full Queue</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          {urgentTickets.length === 0 ? (
-            <div className="p-6 rounded-xl border border-dashed border-blue-200 text-center text-sm text-slate-700">
-              All active cases are currently resolved or within schedule. Click{" "}
-              <span className="font-semibold text-blue-800">Run 3 Demo Scenarios</span> at the top to see
-              live sensitive, dispute, and duplicate triage cases appear here.
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {urgentTickets.slice(0, 6).map((g) => {
-                const cat = catMap.get(g.category_id);
-                const dept = deptMap.get(g.department_id);
-                const statusBadge = formatStatusBadge(g.status);
-                const sla = formatSlaPlain(g);
-                return (
-                  <div
-                    key={g.grievance_id}
-                    className="p-4 rounded-xl border border-blue-200 hover:border-blue-400 bg-blue-50/25 space-y-2.5 transition-colors"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-bold text-slate-950 text-sm">
-                          {cat?.subcategory || g.category_id}
-                        </span>
-                        <span className="font-mono text-xs font-semibold text-blue-900">
-                          {g.grievance_id}
-                        </span>
-                        <span
-                          className={`px-2 py-0.5 rounded-md border text-xs font-semibold ${statusBadge.className}`}
-                        >
-                          {statusBadge.label}
-                        </span>
-                        {g.sensitive && (
-                          <span className="px-2 py-0.5 rounded-md bg-rose-100 text-rose-950 border border-rose-300 text-xs font-semibold">
-                            Protected Identity
-                          </span>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => onSelectTicket(g)}
-                        className="px-3.5 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700"
-                      >
-                        Open Case File
-                      </button>
-                    </div>
-
-                    <p className="text-sm text-slate-800 leading-relaxed">
-                      {buildTicketStory(g, cat, dept)}
-                    </p>
-
-                    <div className="flex flex-wrap items-center gap-3 text-xs text-slate-700 pt-0.5">
-                      <span>
-                        <span className="font-semibold text-slate-900">Assigned Desk:</span>{" "}
-                        {g.assigned_officer}
-                      </span>
-                      <span className={`px-2 py-0.5 rounded-md ${sla.toneClass}`}>
-                        {sla.headline} · {sla.detail}
-                      </span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
-
-        {/* Right Column: Live Department Assignment Snapshot + Quick Navigation */}
-        <aside className="space-y-4">
-          <div className="bg-white border border-blue-200 rounded-2xl p-4 shadow-xs space-y-3">
-            <div className="flex items-center justify-between border-b border-blue-100 pb-2">
-              <h2 className="text-sm font-bold text-slate-950">Active Team Workload</h2>
-              <button
-                type="button"
-                onClick={() => onNavigateTab("teams")}
-                className="text-xs text-blue-700 font-bold hover:underline"
-              >
-                Allocate Tasks →
-              </button>
-            </div>
-            {teamLoad.length === 0 ? (
-              <div className="text-xs text-slate-700 py-2">
-                No unassigned bottlenecks in the live queue right now. View all {departments.length}{" "}
-                department teams in <span className="font-semibold">Officers &amp; Teams</span>.
-              </div>
-            ) : (
-              <div className="space-y-2.5">
-                {teamLoad.map((entry) => (
-                  <div
-                    key={entry.department.department_id}
-                    className="p-2.5 rounded-xl border border-blue-100 bg-blue-50/40 flex items-center justify-between gap-2"
-                  >
-                    <div className="min-w-0">
-                      <div className="font-semibold text-xs text-slate-950 truncate">
-                        {entry.department.department_name}
-                      </div>
-                      <div className="text-xs text-slate-600 truncate">{entry.primaryOfficer}</div>
-                    </div>
-                    <div className="text-right shrink-0">
-                      <div className="text-xs font-bold text-blue-900">
-                        {entry.openTickets.length} open
-                      </div>
-                      {entry.urgentCount > 0 && (
-                        <div className="text-xs text-rose-700 font-semibold">
-                          {entry.urgentCount} urgent
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <div className="bg-gradient-to-br from-blue-700 to-blue-900 text-white rounded-2xl p-4 shadow-xs space-y-2.5 text-xs">
-            <div className="font-bold text-sm">Operator Quick Navigation</div>
-            <button
-              type="button"
-              onClick={() => onNavigateTab("assistant")}
-              className="w-full px-3 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-between text-left border border-white/15"
-            >
-              <span className="inline-flex items-center gap-2 font-semibold">
-                <Bot className="w-4 h-4 text-sky-200" />
-                <span>Open Command Assistant + Active Cases</span>
-              </span>
-              <span>→</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigateTab("map")}
-              className="w-full px-3 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-between text-left border border-white/15"
-            >
-              <span className="inline-flex items-center gap-2 font-semibold">
-                <MapPin className="w-4 h-4 text-sky-200" />
-                <span>Inspect 16-Taluka Nanded Map</span>
-              </span>
-              <span>→</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigateTab("sla")}
-              className="w-full px-3 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-between text-left border border-white/15"
-            >
-              <span className="inline-flex items-center gap-2 font-semibold">
-                <AlertTriangle className="w-4 h-4 text-amber-300" />
-                <span>Delay Watchdog &amp; Outreach Log</span>
-              </span>
-              <span>→</span>
-            </button>
-          </div>
-        </aside>
-      </div>
     </div>
   );
 }

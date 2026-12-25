@@ -1,17 +1,11 @@
-import { Search } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import { CaseRow, CaseRowsSkeleton } from "../components/ui";
 import type { Category, Department, Grievance } from "../lib/api";
-import {
-  buildTicketStory,
-  formatLocationPlain,
-  formatSlaPlain,
-  formatStatusBadge,
-  needsOfficerDecision,
-  isAutoRouted,
-} from "../lib/plainEnglish";
+import { isAutoRouted, needsOfficerDecision } from "../lib/plainEnglish";
 
 interface QueuePageProps {
   queue: Grievance[];
+  loading: boolean;
   categories: Category[];
   departments: Department[];
   initialDeptFilter?: string;
@@ -19,289 +13,145 @@ interface QueuePageProps {
   onSelectTicket: (ticket: Grievance) => void;
 }
 
-const PRIORITY_STYLE: Record<string, string> = {
-  CRITICAL: "bg-rose-100 text-rose-800 border-rose-300",
-  HIGH: "bg-amber-100 text-amber-800 border-amber-300",
-  MEDIUM: "bg-sky-100 text-sky-800 border-sky-300",
-  LOW: "bg-slate-100 text-slate-700 border-slate-300",
-};
+const VIEWS: Array<{ id: string; label: string; test: (g: Grievance) => boolean }> = [
+  { id: "all", label: "All complaints", test: () => true },
+  { id: "waiting", label: "Waiting for you", test: needsOfficerDecision },
+  { id: "critical", label: "Critical", test: (g) => g.priority === "CRITICAL" },
+  { id: "sensitive", label: "Identity protected", test: (g) => g.sensitive || g.identity_hiding },
+  { id: "late", label: "Late or at risk", test: (g) => g.sla_alert_status !== "NONE" },
+  { id: "disputed", label: "Reopened by citizen", test: (g) => g.status === "Disputed" },
+  { id: "auto", label: "Sent automatically", test: isAutoRouted },
+  { id: "done", label: "Fixed or closed", test: (g) => ["Resolved", "Closed", "Auto-Resolved"].includes(g.status) },
+];
 
-type QuickPreset = "all" | "needs_decision" | "auto_closed" | "sensitive" | "disputed" | "sla_risk";
+// Filters survive opening a case and coming back.
+let lastFilters = { search: "", dept: "", view: "all" };
 
 export function QueuePage({
   queue,
+  loading,
   categories,
   departments,
   initialDeptFilter = "",
   initialSearch = "",
   onSelectTicket,
 }: QueuePageProps) {
-  const [search, setSearch] = useState(initialSearch);
-  const [deptFilter, setDeptFilter] = useState(initialDeptFilter);
-  const [statusFilter, setStatusFilter] = useState("");
-  const [preset, setPreset] = useState<QuickPreset>("all");
+  const [search, setSearch] = useState(initialSearch || lastFilters.search);
+  const [dept, setDept] = useState(initialDeptFilter || lastFilters.dept);
+  const [view, setView] = useState(lastFilters.view);
+  const query = useDeferredValue(search.trim().toLowerCase());
 
   useEffect(() => {
-    setDeptFilter(initialDeptFilter);
-  }, [initialDeptFilter]);
+    lastFilters = { search, dept, view };
+  }, [search, dept, view]);
 
-  useEffect(() => {
-    setSearch(initialSearch);
-  }, [initialSearch]);
+  const catMap = useMemo(() => new Map(categories.map((c) => [c.category_id, c])), [categories]);
+  const deptMap = useMemo(() => new Map(departments.map((d) => [d.department_id, d])), [departments]);
 
-  const catMap = useMemo(
-    () => new Map(categories.map((c) => [c.category_id, c])),
-    [categories]
-  );
-  const deptMap = useMemo(
-    () => new Map(departments.map((d) => [d.department_id, d])),
-    [departments]
-  );
+  const shown = useMemo(() => {
+    const test = VIEWS.find((v) => v.id === view)?.test ?? (() => true);
+    return queue.filter(
+      (g) =>
+        test(g) &&
+        (!dept || g.department_id === dept) &&
+        (!query ||
+          [
+            g.grievance_id,
+            g.ai_summary,
+            g.english_complaint_text,
+            g.raw_complaint_text,
+            g.broad_location_taluka,
+            g.broad_location_locality,
+            g.assigned_officer,
+            catMap.get(g.category_id)?.subcategory,
+            deptMap.get(g.department_id)?.department_name,
+          ]
+            .join(" ")
+            .toLowerCase()
+            .includes(query))
+    );
+  }, [queue, view, dept, query, catMap, deptMap]);
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return queue.filter((g) => {
-      if (deptFilter && g.department_id !== deptFilter) return false;
-      if (statusFilter && g.status !== statusFilter) return false;
-      if (preset === "needs_decision" && !needsOfficerDecision(g)) return false;
-      if (preset === "auto_closed" && !isAutoRouted(g)) return false;
-      if (preset === "sensitive" && !g.sensitive && !g.identity_hiding) return false;
-      if (preset === "disputed" && g.status !== "Disputed") return false;
-      if (preset === "sla_risk" && g.sla_alert_status === "NONE") return false;
-      if (q) {
-        const cat = catMap.get(g.category_id);
-        const dept = deptMap.get(g.department_id);
-        const hay = [
-          g.grievance_id,
-          g.ai_summary,
-          g.english_complaint_text,
-          g.broad_location_taluka,
-          g.broad_location_locality,
-          g.assigned_officer,
-          cat?.subcategory,
-          dept?.department_name,
-        ]
-          .join(" ")
-          .toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [queue, deptFilter, statusFilter, preset, search, catMap, deptMap]);
+  const filtered = Boolean(search || dept || view !== "all");
+  const clear = () => {
+    setSearch("");
+    setDept("");
+    setView("all");
+  };
 
   return (
-    <div className="space-y-4 text-sm">
-      <header className="queue-heading">
-        <h1 className="district-section-title">Active Complaints</h1>
-        <p className="mt-1 text-sm text-slate-600">
-          {filtered.length} of {queue.length} complaints shown
-        </p>
-      </header>
-      {/* Quick Triage Pills + Search */}
-      <div className="bg-white border border-blue-200 rounded-2xl p-3.5 space-y-3">
-        <div className="flex flex-wrap items-center gap-2">
-          {(
-            [
-              { id: "all", label: `All Active Cases (${queue.length})` },
-              {
-                id: "needs_decision",
-                label: `Needs Human Decision (${queue.filter(needsOfficerDecision).length})`,
-              },
-              {
-                id: "auto_closed",
-                label: `Auto-Routed by AI (${
-                  queue.filter(isAutoRouted).length
-                })`,
-              },
-              {
-                id: "sensitive",
-                label: `Protected Sensitive (${queue.filter((g) => g.sensitive || g.identity_hiding).length})`,
-              },
-              {
-                id: "disputed",
-                label: `Citizen Disputes (${queue.filter((g) => g.status === "Disputed").length})`,
-              },
-              {
-                id: "sla_risk",
-                label: `Delay Alerts (${queue.filter((g) => g.sla_alert_status !== "NONE").length})`,
-              },
-            ] as Array<{ id: QuickPreset; label: string }>
-          ).map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setPreset(item.id)}
-              className={`px-3 py-1.5 rounded-full font-semibold transition-colors ${
-                preset === item.id
-                  ? "bg-blue-600 text-white"
-                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-              }`}
-            >
-              {item.label}
-            </button>
+    <div className="space-y-6">
+      <h1 className="page-title">Complaints</h1>
+
+      <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_14rem_16rem]">
+        <div className="relative">
+          <label htmlFor="queue-search" className="sr-only">
+            Search complaints
+          </label>
+          <input
+            id="queue-search"
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            onKeyDown={(e) => e.key === "Escape" && e.currentTarget.blur()}
+            placeholder="Search by problem, place or ticket number"
+            className="field pr-12"
+          />
+          {!search && <kbd className="pointer-events-none absolute right-2 top-2 max-lg:hidden">/</kbd>}
+        </div>
+        <select aria-label="Show" value={view} onChange={(e) => setView(e.target.value)} className="field">
+          {VIEWS.map((v) => (
+            <option key={v.id} value={v.id}>
+              {v.label} ({queue.filter(v.test).length})
+            </option>
           ))}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 text-slate-600 absolute left-2.5 top-2" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search complaint, area, officer, or ticket ID..."
-              className="border border-blue-200 rounded-xl pl-8 pr-2.5 py-1.5 w-64 bg-white"
-            />
-          </div>
-
-          <select
-            value={deptFilter}
-            onChange={(e) => setDeptFilter(e.target.value)}
-            className="border border-blue-200 rounded-xl px-2.5 py-1.5 bg-white"
-          >
-            <option value="">All 20 Departments</option>
-            {departments.map((d) => (
-              <option key={d.department_id} value={d.department_id}>
-                {d.department_name} ({d.department_id})
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="border border-blue-200 rounded-xl px-2.5 py-1.5 bg-white"
-          >
-            <option value="">All Statuses</option>
-            {[
-              "Submitted",
-              "In Review",
-              "In Progress",
-              "Auto-Resolved",
-              "Resolved",
-              "Closed",
-              "Disputed",
-              "Escalated",
-            ].map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
-
-          {(search || deptFilter || statusFilter || preset !== "all") && (
-            <button
-              type="button"
-              onClick={() => {
-                setSearch("");
-                setDeptFilter("");
-                setStatusFilter("");
-                setPreset("all");
-              }}
-              className="px-2.5 py-1.5 rounded border border-slate-300 text-slate-700 hover:bg-slate-100 font-medium"
-            >
-              Clear Filters
-            </button>
-          )}
-
-          <span className="ml-auto text-slate-700">
-            Showing {filtered.length} of {queue.length} cases
-          </span>
-        </div>
+        </select>
+        <select aria-label="Department" value={dept} onChange={(e) => setDept(e.target.value)} className="field">
+          <option value="">All departments</option>
+          {departments.map((d) => (
+            <option key={d.department_id} value={d.department_id}>
+              {d.department_name}
+            </option>
+          ))}
+        </select>
       </div>
 
-      {/* Natural-Language Case Cards */}
-      {filtered.length === 0 ? (
-        <div className="bg-white border border-blue-200 rounded-2xl p-8 text-center text-slate-700">
-          No cases match these filters. Clear your search or click{" "}
-          <span className="font-semibold text-slate-800">Run 3 Demo Scenarios</span> above.
+      <section className="panel overflow-hidden" aria-label="Complaints, most urgent first">
+        <div className="flex min-h-12 items-center justify-between border-b border-slate-200 px-6 text-sm text-slate-600">
+          <span aria-live="polite">
+            {loading ? "Loading" : filtered ? `${shown.length} of ${queue.length}` : `${queue.length}, most urgent first`}
+          </span>
+          {filtered && (
+            <button type="button" className="btn btn-quiet" onClick={clear}>
+              Clear filters
+            </button>
+          )}
         </div>
-      ) : (
-        <div className="space-y-3">
-          {filtered.map((g) => {
-            const cat = catMap.get(g.category_id);
-            const dept = deptMap.get(g.department_id);
-            const statusBadge = formatStatusBadge(g.status);
-            const loc = formatLocationPlain(g);
-            const sla = formatSlaPlain(g);
-
-            return (
-              <div
+        {loading ? (
+          <CaseRowsSkeleton rows={6} />
+        ) : shown.length === 0 ? (
+          <div className="px-6 py-10">
+            <p className="font-semibold">{filtered ? "No complaint matches" : "No complaints yet"}</p>
+            <p className="mt-1 text-sm text-slate-600">
+              {filtered
+                ? "Try a shorter word, or clear the filters."
+                : "When a citizen files one in the app, it appears here straight away."}
+            </p>
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-200">
+            {shown.map((g) => (
+              <CaseRow
                 key={g.grievance_id}
-                className="bg-white border border-slate-300 hover:border-blue-200 rounded-2xl p-4 space-y-2.5 transition-colors"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-base font-bold text-slate-900">
-                        {cat?.subcategory || g.category_id}
-                      </span>
-                      <span
-                        className={`px-2 py-0.5 rounded border text-[11px] font-semibold ${statusBadge.className}`}
-                      >
-                        {statusBadge.label}
-                      </span>
-                      <span
-                        className={`px-2 py-0.5 rounded border text-[11px] font-medium ${
-                          PRIORITY_STYLE[g.priority] || PRIORITY_STYLE.MEDIUM
-                        }`}
-                      >
-                        {g.priority} Priority
-                      </span>
-                      {g.identity_hiding && (
-                        <span className="px-2 py-0.5 rounded bg-rose-100 text-rose-900 border border-rose-300 text-[11px] font-semibold">
-                          Identity Protected ({g.anonymized_alias || "ANON"})
-                        </span>
-                      )}
-                      {g.duplicate_group_id && (
-                        <span className="px-2 py-0.5 rounded bg-sky-100 text-sky-900 border border-sky-300 text-[11px] font-semibold">
-                          Linked Duplicate Cluster
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-xs text-slate-700">
-                      Ticket <span className="font-mono font-semibold text-slate-700">{g.grievance_id}</span> ·{" "}
-                      Rule <span className="font-mono">{g.category_id}</span> · Assigned Team:{" "}
-                      <span className="font-semibold text-slate-800">
-                        {dept?.department_name || g.department_id}
-                      </span>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => onSelectTicket(g)}
-                    className="px-4 py-2 rounded bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 shrink-0"
-                  >
-                    Open Full Case →
-                  </button>
-                </div>
-
-                {/* Natural-Language Record */}
-                <p className="text-sm text-slate-800 leading-relaxed bg-slate-50 border border-blue-200 rounded-xl p-3">
-                  {buildTicketStory(g, cat, dept)}
-                </p>
-
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 pt-0.5">
-                  <div className="flex flex-wrap items-center gap-3">
-                    <span>
-                      <span className="font-semibold text-slate-800">Assigned Officer:</span>{" "}
-                      {g.assigned_officer}
-                    </span>
-                    <span>
-                      <span className="font-semibold text-slate-800">Location:</span> {loc.headline} (
-                      {loc.privacyNote})
-                    </span>
-                  </div>
-                  <span className={`px-2 py-0.5 rounded text-[11px] font-medium ${sla.toneClass}`}>
-                    {sla.headline} · {sla.detail}
-                  </span>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
+                ticket={g}
+                category={catMap.get(g.category_id)}
+                department={deptMap.get(g.department_id)}
+                onOpen={() => onSelectTicket(g)}
+              />
+            ))}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

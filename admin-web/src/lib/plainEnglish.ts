@@ -35,52 +35,59 @@ export function isAutoRouted(g: Grievance): boolean {
   );
 }
 
-export function formatStatusBadge(status: string): {
-  label: string;
-  className: string;
-} {
+/** Colour only where someone has to act: amber for reopened, red for escalated. */
+export function formatStatusBadge(status: string): { label: string; className: string } {
   switch (status) {
     case "In Review":
-      return {
-        label: "Needs Human Review",
-        className: "bg-amber-100 text-amber-900 border-amber-300",
-      };
+      return { label: "Waiting for you", className: "bg-slate-100 text-slate-800" };
     case "In Progress":
-      return {
-        label: "Work In Progress",
-        className: "bg-sky-100 text-sky-900 border-sky-300",
-      };
+      return { label: "Work started", className: "bg-brand-100 text-brand-700" };
     case "Auto-Resolved":
-      return {
-        label: "Auto-Resolved (Routine)",
-        className: "bg-sky-100 text-blue-900 border-blue-300",
-      };
     case "Resolved":
-      return {
-        label: "Marked Fixed by Officer",
-        className: "bg-sky-100 text-blue-900 border-blue-300",
-      };
+      return { label: "Fixed, citizen to confirm", className: "bg-brand-100 text-brand-700" };
     case "Closed":
-      return {
-        label: "Confirmed & Closed",
-        className: "bg-slate-200 text-slate-800 border-slate-300",
-      };
+      return { label: "Closed", className: "bg-slate-100 text-slate-600" };
     case "Disputed":
-      return {
-        label: "Reopened by Citizen Dispute",
-        className: "bg-purple-100 text-purple-900 border-purple-300",
-      };
+      return { label: "Reopened by citizen", className: "bg-amber-50 text-amber-700" };
     case "Escalated":
-      return {
-        label: "Escalated for Urgent Attention",
-        className: "bg-rose-100 text-rose-900 border-rose-300",
-      };
+      return { label: "Escalated", className: "bg-rose-50 text-rose-700" };
     default:
-      return {
-        label: status || "Submitted",
-        className: "bg-slate-100 text-slate-800 border-slate-200",
-      };
+      return { label: status || "Submitted", className: "bg-slate-100 text-slate-800" };
   }
+}
+
+/** Short deadline for lists. Red once missed, amber in the last day. */
+export function formatTimeLeft(g: Grievance): { text: string; className: string; open: boolean } {
+  if (["Resolved", "Closed", "Auto-Resolved"].includes(g.status)) {
+    return { text: "Done", className: "text-slate-600", open: false };
+  }
+  const hours = (new Date(g.due_at).getTime() - Date.now()) / 3_600_000;
+  const size = Math.abs(hours);
+  const amount =
+    size < 48
+      ? `${Math.max(1, Math.round(size))} hour${Math.round(size) > 1 ? "s" : ""}`
+      : `${Math.round(size / 24)} days`;
+  if (hours < 0) return { text: `${amount} overdue`, className: "text-rose-700", open: true };
+  return {
+    text: `${amount} left`,
+    className: hours <= 24 ? "text-amber-700" : "text-slate-900",
+    open: true,
+  };
+}
+
+/** One sentence: why did the system stop and ask a person? */
+export function whyHeld(g: Grievance): string {
+  const reason = g.policy_gate_reason || "";
+  if (g.status === "Disputed") return "The citizen says the problem is not fixed.";
+  if (reason.includes("OFFICER_CORRECTED_CATEGORY")) return "An officer changed the category. Start the work when ready.";
+  if (reason.includes("SAFETY_SCREEN_HOLD"))
+    return "The complaint mentions possible danger, so an officer must decide.";
+  if (g.sensitive) return "This is a sensitive complaint, so an officer must decide.";
+  if (g.identity_hiding) return "The person asked to stay anonymous, so an officer must decide.";
+  if (reason.includes("LOW_CONFIDENCE_HOLD")) return "The AI was not sure of the category. Please check it.";
+  if (reason.includes("DUPLICATE_CLUSTER_ALERT")) return "Similar reports exist nearby. Check whether they are the same problem.";
+  if (isAutoRouted(g)) return "Routine case. It was sent to the department automatically.";
+  return "An officer needs to check this case.";
 }
 
 export function formatLocationPlain(g: Grievance): {
@@ -145,7 +152,7 @@ export function formatSlaPlain(g: Grievance): {
   return {
     headline: "On Track",
     detail: `${timeText} · Low delay risk (${riskPct})`,
-    toneClass: "bg-blue-50 text-blue-800 border border-blue-200",
+    toneClass: "bg-brand-50 text-brand-800 border border-brand-200",
   };
 }
 
@@ -337,4 +344,27 @@ export function exportQueueBriefCsv(
   a.download = `nivaran-command-brief-${new Date().toISOString().slice(0, 10)}.csv`;
   a.click();
   URL.revokeObjectURL(url);
+}
+
+const DELIVERY: Record<string, string> = {
+  SIMULATED_SENT: "Test mode, not sent",
+  SIMULATED: "Test mode, not sent",
+  HELD_FOR_OFFICER: "Waiting for an officer",
+  WITHHELD_SAFETY_LOCK: "Kept private",
+  SKIPPED_ANONYMOUS: "Kept private",
+  SKIPPED_NO_PHONE: "No phone number",
+  SKIPPED_NO_EMAIL: "No email address",
+  PENDING: "Sending",
+  SENT: "Sent",
+  DELIVERED: "Delivered",
+  FAILED: "Failed",
+  COMPLETED: "Work done",
+};
+
+/** Work orders and messages: say plainly when nothing really left the building. */
+export function formatDelivery(status: string): string {
+  if (DELIVERY[status]) return DELIVERY[status];
+  if (/SIMULAT|MOCK/.test(status)) return "Test mode, not sent";
+  const words = status.replace(/_/g, " ").toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
