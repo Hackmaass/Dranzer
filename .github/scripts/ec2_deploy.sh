@@ -16,7 +16,14 @@ DC="$DOCKER compose"
 
 if [ "$REBUILD_BACKEND" = "true" ]; then
   echo "=== Rebuilding backend & applying idempotent SQL migrations ==="
+  # Keep the running version so it can be restored without a rebuild (docs/harness/DEPLOY.md).
+  if RUNNING_IMAGE="$($DOCKER inspect -f '{{.Image}}' nivaran-backend 2>/dev/null)"; then
+    $DOCKER tag "$RUNNING_IMAGE" nivaran-backend:previous
+  fi
   $DC build backend
+  # Stop here, with the old version still serving, if this server's .env is not ready for the new code.
+  $DC run --rm -T --no-deps backend uv run --no-sync python -c \
+    "from app.config import Settings; Settings().validate_security_config(); print('settings OK')"
   $DC run --rm -T --no-deps backend uv run --no-sync python scripts/run_migrations.py
   $DC up -d --no-deps backend
 else

@@ -40,6 +40,8 @@ Use separate working copies, or the two sessions will switch branches under each
 git worktree add ../Nivaran-ui -b ui/lane-b harden/p0-routing-safety
 ```
 
+Before pushing `main`, follow [DEPLOY.md](DEPLOY.md).
+
 ## Order
 
 1. **Organiser requirements:** A1-A5, B1-B4. Nothing else until these are DONE.
