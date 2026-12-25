@@ -19,6 +19,16 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
 from app.config import Settings, get_settings
+from app.security import normalize_e164_phone
+from app.services.media_service import (
+    safe_local_attachment_path,
+    validate_legacy_object_key,
+    validate_object_key,
+)
+
+
+class AttachmentQuotaExceededError(Exception):
+    """Raised when an uploader exceeds the unattached attachment quota."""
 
 
 def _parse_bool(val: Any) -> bool:
@@ -79,12 +89,14 @@ class DatabaseRepository:
         self._departments: dict[str, dict[str, Any]] = {}
         self._categories: dict[str, dict[str, Any]] = {}
         self._historical: list[dict[str, Any]] = []
+        self._citizen_accounts: dict[str, dict[str, Any]] = {}
         self._vault: dict[str, dict[str, Any]] = {}
         self._duplicate_groups: dict[str, dict[str, Any]] = {}
         self._grievances: dict[str, dict[str, Any]] = {}
         self._work_orders: list[dict[str, Any]] = []
         self._audit_logs: list[dict[str, Any]] = []
         self._notifications: list[dict[str, Any]] = []
+        self._media_attachments: dict[str, dict[str, Any]] = {}
         self._grievance_counter = 0
 
         if settings.has_postgres:
@@ -836,8 +848,106 @@ class DatabaseRepository:
         }
 
     # ------------------------------------------------------------------
-    # Citizen Vault (Isolated PII)
+    # Verified Citizen Accounts & Citizen Vault (Isolated PII)
     # ------------------------------------------------------------------
+    @staticmethod
+    def _vault_phones_match(phones: list[str | None], verified_e164: str) -> bool:
+        matched = False
+        for raw in phones:
+            if not raw or not str(raw).strip():
+                continue
+            try:
+                if normalize_e164_phone(str(raw)) != verified_e164:
+                    return False
+                matched = True
+            except ValueError:
+                return False
+        return matched
+
+    def get_or_create_citizen_account(
+        self,
+        *,
+        phone_lookup_hash: str,
+        verified_e164_phone: str,
+        legacy_candidate_ids: tuple[str, ...] = (),
+    ) -> str:
+        """Atomically resolve or create the persistent auth_user_id for a verified phone."""
+        if self._pool is not None:
+            with self._pool.connection() as conn:
+                with conn.transaction():
+                    existing = conn.execute(
+                        """
+                        UPDATE citizen_accounts
+                        SET updated_at = NOW()
+                        WHERE phone_lookup_hash = %s
+                        RETURNING auth_user_id
+                        """,
+                        (phone_lookup_hash,),
+                    ).fetchone()
+                    if existing:
+                        return str(existing["auth_user_id"])
+
+                    chosen_id: str | None = None
+                    for candidate in legacy_candidate_ids:
+                        taken = conn.execute(
+                            "SELECT 1 FROM citizen_accounts WHERE auth_user_id = %s::uuid",
+                            (candidate,),
+                        ).fetchone()
+                        if taken:
+                            continue
+                        vault_rows = conn.execute(
+                            "SELECT phone FROM citizen_vault WHERE auth_user_id = %s::uuid",
+                            (candidate,),
+                        ).fetchall()
+                        if vault_rows and self._vault_phones_match(
+                            [r.get("phone") for r in vault_rows], verified_e164_phone
+                        ):
+                            chosen_id = candidate
+                            break
+
+                    final_id = chosen_id or str(uuid.uuid4())
+                    row = conn.execute(
+                        """
+                        INSERT INTO citizen_accounts (auth_user_id, phone_lookup_hash)
+                        VALUES (%s::uuid, %s)
+                        ON CONFLICT (phone_lookup_hash) DO UPDATE
+                            SET updated_at = NOW()
+                        RETURNING auth_user_id
+                        """,
+                        (final_id, phone_lookup_hash),
+                    ).fetchone()
+                    return str(row["auth_user_id"])
+
+        with self._lock:
+            now = datetime.now(timezone.utc)
+            existing = self._citizen_accounts.get(phone_lookup_hash)
+            if existing:
+                existing["updated_at"] = now
+                return str(existing["auth_user_id"])
+
+            claimed_ids = {str(a["auth_user_id"]) for a in self._citizen_accounts.values()}
+            chosen_id = None
+            for candidate in legacy_candidate_ids:
+                if candidate in claimed_ids:
+                    continue
+                vault_rows = [
+                    v for v in self._vault.values() if str(v.get("auth_user_id")) == candidate
+                ]
+                if vault_rows and self._vault_phones_match(
+                    [v.get("phone") for v in vault_rows], verified_e164_phone
+                ):
+                    chosen_id = candidate
+                    break
+
+            auth_user_id = chosen_id or str(uuid.uuid4())
+            self._citizen_accounts[phone_lookup_hash] = {
+                "auth_user_id": auth_user_id,
+                "phone_lookup_hash": phone_lookup_hash,
+                "created_at": now,
+                "updated_at": now,
+            }
+            return auth_user_id
+
     def create_citizen_vault(
         self,
         *,
@@ -913,7 +1023,7 @@ class DatabaseRepository:
                     """,
                     (auth_user_id,),
                 ).fetchall()
-                return [_strip_embedding(r) for r in rows if r is not None]
+                return self._attach_media_versions([_strip_embedding(r) for r in rows if r is not None])
 
         matching_vaults = {
             vid: v["anonymized_alias"]
@@ -926,7 +1036,7 @@ class DatabaseRepository:
                 copy = {k: v for k, v in g.items() if k != "embedding"}
                 copy["anonymized_alias"] = matching_vaults[g["vault_id"]]
                 rows.append(copy)
-        return rows
+        return self._attach_media_versions(rows)
 
     # ------------------------------------------------------------------
     # Live Grievances & Duplicate Groups
@@ -1070,51 +1180,152 @@ class DatabaseRepository:
                 grp["status"] = status
             return grp
 
-    def create_grievance(self, record: dict[str, Any]) -> dict[str, Any]:
+    def _attach_media_versions(self, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        if not rows:
+            return rows
+        versions: dict[str, dict[str, str | None]] = {
+            r["grievance_id"]: {"before": None, "after": None}
+            for r in rows
+            if r.get("grievance_id")
+        }
+        gids = list(versions.keys())
+        if not gids:
+            return rows
+
         if self._pool is not None:
             with self._pool.connection() as conn:
-                row = conn.execute(
+                att_rows = conn.execute(
                     """
-                    INSERT INTO grievances (
-                        grievance_id, vault_id, duplicate_group_id,
-                        original_language, raw_complaint_text, english_complaint_text,
-                        image_url, ai_image_assessment,
-                        category_id, department_id, assigned_officer,
-                        broad_location_taluka, broad_location_locality,
-                        geo_lat, geo_lng, location_precision,
-                        priority, status, sensitive, identity_hiding, auto_resolution_allowed,
-                        ai_summary, ai_explanation, sentiment, confidence_score,
-                        policy_gate_reason, retrieved_case_ids,
-                        sla_days, due_at, sla_risk_score, sla_alert_status,
-                        langfuse_trace_id, langfuse_trace_url,
-                        resolution_actor, resolution_text, ai_auto_closed,
-                        embedding
-                    ) VALUES (
-                        %(grievance_id)s, %(vault_id)s, %(duplicate_group_id)s,
-                        %(original_language)s, %(raw_complaint_text)s, %(english_complaint_text)s,
-                        %(image_url)s, %(ai_image_assessment)s,
-                        %(category_id)s, %(department_id)s, %(assigned_officer)s,
-                        %(broad_location_taluka)s, %(broad_location_locality)s,
-                        %(geo_lat)s, %(geo_lng)s, %(location_precision)s,
-                        %(priority)s, %(status)s, %(sensitive)s, %(identity_hiding)s, %(auto_resolution_allowed)s,
-                        %(ai_summary)s, %(ai_explanation)s, %(sentiment)s, %(confidence_score)s,
-                        %(policy_gate_reason)s, %(retrieved_case_ids_json)s,
-                        %(sla_days)s, %(due_at)s, %(sla_risk_score)s, %(sla_alert_status)s,
-                        %(langfuse_trace_id)s, %(langfuse_trace_url)s,
-                        %(resolution_actor)s, %(resolution_text)s, %(ai_auto_closed)s,
-                        %(embedding)s
-                    )
-                    RETURNING *
+                    SELECT grievance_id, media_kind, attachment_id::text AS version_id
+                    FROM media_attachments
+                    WHERE grievance_id = ANY(%s) AND status = 'ATTACHED'
                     """,
-                    {
-                        **record,
-                        "retrieved_case_ids_json": Jsonb(record.get("retrieved_case_ids", [])),
-                    },
-                ).fetchone()
-            return _strip_embedding(row)  # type: ignore[return-value]
+                    (gids,),
+                ).fetchall()
+            for att in att_rows:
+                gid = att.get("grievance_id")
+                kind = att.get("media_kind")
+                if gid in versions and kind in ("before", "after"):
+                    versions[gid][kind] = str(att["version_id"])
+        else:
+            with self._lock:
+                for att in self._media_attachments.values():
+                    if att.get("status") != "ATTACHED":
+                        continue
+                    gid = att.get("grievance_id")
+                    kind = att.get("media_kind")
+                    if gid in versions and kind in ("before", "after"):
+                        versions[gid][kind] = str(att["attachment_id"])
+
+        for row in rows:
+            ver = versions.get(row.get("grievance_id", ""), {})
+            row["before_media_version"] = ver.get("before")
+            row["after_media_version"] = ver.get("after")
+        return rows
+
+    def create_grievance(
+        self,
+        record: dict[str, Any],
+        *,
+        vault_payload: dict[str, Any] | None = None,
+        attachment_id: str | None = None,
+    ) -> dict[str, Any]:
+        normalized_att_id: str | None = None
+        if attachment_id:
+            normalized_att_id = str(uuid.UUID(str(attachment_id).strip()))
+
+        if self._pool is not None:
+            with self._pool.connection() as conn:
+                with conn.transaction():
+                    if vault_payload is not None:
+                        conn.execute(
+                            """
+                            INSERT INTO citizen_vault (
+                                vault_id, auth_user_id, anonymized_alias, full_name, phone, email,
+                                precise_address, precise_lat, precise_lng
+                            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                            """,
+                            (
+                                vault_payload["vault_id"],
+                                vault_payload["auth_user_id"],
+                                vault_payload["anonymized_alias"],
+                                vault_payload["full_name"],
+                                vault_payload["phone"],
+                                vault_payload["email"],
+                                vault_payload["precise_address"],
+                                vault_payload["precise_lat"],
+                                vault_payload["precise_lng"],
+                            ),
+                        )
+                    row = conn.execute(
+                        """
+                        INSERT INTO grievances (
+                            grievance_id, vault_id, duplicate_group_id,
+                            original_language, raw_complaint_text, english_complaint_text,
+                            image_url, ai_image_assessment,
+                            category_id, department_id, assigned_officer,
+                            broad_location_taluka, broad_location_locality,
+                            geo_lat, geo_lng, location_precision,
+                            priority, status, sensitive, identity_hiding, auto_resolution_allowed,
+                            ai_summary, ai_explanation, sentiment, confidence_score,
+                            policy_gate_reason, retrieved_case_ids,
+                            sla_days, due_at, sla_risk_score, sla_alert_status,
+                            langfuse_trace_id, langfuse_trace_url,
+                            resolution_actor, resolution_text, ai_auto_closed,
+                            embedding
+                        ) VALUES (
+                            %(grievance_id)s, %(vault_id)s, %(duplicate_group_id)s,
+                            %(original_language)s, %(raw_complaint_text)s, %(english_complaint_text)s,
+                            %(image_url)s, %(ai_image_assessment)s,
+                            %(category_id)s, %(department_id)s, %(assigned_officer)s,
+                            %(broad_location_taluka)s, %(broad_location_locality)s,
+                            %(geo_lat)s, %(geo_lng)s, %(location_precision)s,
+                            %(priority)s, %(status)s, %(sensitive)s, %(identity_hiding)s, %(auto_resolution_allowed)s,
+                            %(ai_summary)s, %(ai_explanation)s, %(sentiment)s, %(confidence_score)s,
+                            %(policy_gate_reason)s, %(retrieved_case_ids_json)s,
+                            %(sla_days)s, %(due_at)s, %(sla_risk_score)s, %(sla_alert_status)s,
+                            %(langfuse_trace_id)s, %(langfuse_trace_url)s,
+                            %(resolution_actor)s, %(resolution_text)s, %(ai_auto_closed)s,
+                            %(embedding)s
+                        )
+                        RETURNING *
+                        """,
+                        {
+                            **record,
+                            "retrieved_case_ids_json": Jsonb(record.get("retrieved_case_ids", [])),
+                        },
+                    ).fetchone()
+                    if normalized_att_id is not None:
+                        linked = conn.execute(
+                            """
+                            UPDATE media_attachments
+                            SET grievance_id = %s, media_kind = 'before', status = 'ATTACHED',
+                                attached_at = NOW(), updated_at = NOW()
+                            WHERE attachment_id = %s AND status = 'CLAIMING'
+                            RETURNING attachment_id
+                            """,
+                            (record["grievance_id"], normalized_att_id),
+                        ).fetchone()
+                        if not linked:
+                            raise RuntimeError("Failed to bind claimed attachment to grievance.")
+            clean = _strip_embedding(row)
+            assert clean is not None
+            clean["before_media_version"] = normalized_att_id
+            clean["after_media_version"] = None
+            return clean
 
         with self._lock:
             now = datetime.now(timezone.utc)
+            att_row: dict[str, Any] | None = None
+            if normalized_att_id is not None:
+                att_row = self._media_attachments.get(normalized_att_id)
+                if not att_row or att_row.get("status") != "CLAIMING":
+                    raise RuntimeError("Failed to bind claimed attachment to grievance.")
+            if vault_payload is not None:
+                self._vault[vault_payload["vault_id"]] = {
+                    **vault_payload,
+                    "created_at": now,
+                }
             stored = {
                 **record,
                 "after_image_url": None,
@@ -1126,7 +1337,16 @@ class DatabaseRepository:
                 "resolved_at": now if record.get("ai_auto_closed") else None,
             }
             self._grievances[record["grievance_id"]] = stored
-            return {k: v for k, v in stored.items() if k != "embedding"}
+            if att_row is not None:
+                att_row["grievance_id"] = record["grievance_id"]
+                att_row["media_kind"] = "before"
+                att_row["status"] = "ATTACHED"
+                att_row["attached_at"] = now
+                att_row["updated_at"] = now
+            out = {k: v for k, v in stored.items() if k != "embedding"}
+            out["before_media_version"] = normalized_att_id
+            out["after_media_version"] = None
+            return out
 
     def get_grievance(self, grievance_id: str) -> dict[str, Any] | None:
         if self._pool is not None:
@@ -1134,11 +1354,13 @@ class DatabaseRepository:
                 row = conn.execute(
                     "SELECT * FROM grievances WHERE grievance_id = %s", (grievance_id,)
                 ).fetchone()
-                return _strip_embedding(row)
+                clean = _strip_embedding(row)
+                return self._attach_media_versions([clean])[0] if clean else None
         g = self._grievances.get(grievance_id)
         if not g:
             return None
-        return {k: v for k, v in g.items() if k != "embedding"}
+        clean = {k: v for k, v in g.items() if k != "embedding"}
+        return self._attach_media_versions([clean])[0]
 
     def list_grievances(
         self,
@@ -1177,7 +1399,7 @@ class DatabaseRepository:
             sql = f"SELECT * FROM grievances {where} ORDER BY {_QUEUE_ORDER_SQL} LIMIT %s"
             with self._pool.connection() as conn:
                 rows = conn.execute(sql, params).fetchall()
-                return [_strip_embedding(r) for r in rows if r is not None]
+                return self._attach_media_versions([_strip_embedding(r) for r in rows if r is not None])
 
         rows = list(self._grievances.values())
         if department_id:
@@ -1193,27 +1415,89 @@ class DatabaseRepository:
         if vault_id:
             rows = [r for r in rows if r.get("vault_id") == vault_id]
         rows.sort(key=_queue_order)
-        return [{k: v for k, v in r.items() if k != "embedding"} for r in rows[:limit]]
+        return self._attach_media_versions([{k: v for k, v in r.items() if k != "embedding"} for r in rows[:limit]])
 
-    def update_grievance(self, grievance_id: str, updates: dict[str, Any]) -> dict[str, Any] | None:
-        if not updates:
+    def update_grievance(
+        self,
+        grievance_id: str,
+        updates: dict[str, Any],
+        *,
+        after_attachment_id: str | None = None,
+    ) -> dict[str, Any] | None:
+        if not updates and not after_attachment_id:
             return self.get_grievance(grievance_id)
+        normalized_after_id: str | None = None
+        if after_attachment_id:
+            normalized_after_id = str(uuid.UUID(str(after_attachment_id).strip()))
+
         if self._pool is not None:
-            set_parts = [f"{k} = %s" for k in updates]
-            set_parts.append("updated_at = NOW()")
-            params = list(updates.values()) + [grievance_id]
-            sql = f"UPDATE grievances SET {', '.join(set_parts)} WHERE grievance_id = %s RETURNING *"
             with self._pool.connection() as conn:
-                row = conn.execute(sql, params).fetchone()
-                return _strip_embedding(row)
+                with conn.transaction():
+                    if updates:
+                        set_parts = [f"{k} = %s" for k in updates]
+                        set_parts.append("updated_at = NOW()")
+                        params = list(updates.values()) + [grievance_id]
+                        sql = f"UPDATE grievances SET {', '.join(set_parts)} WHERE grievance_id = %s RETURNING *"
+                        row = conn.execute(sql, params).fetchone()
+                    else:
+                        row = conn.execute(
+                            "SELECT * FROM grievances WHERE grievance_id = %s",
+                            (grievance_id,),
+                        ).fetchone()
+                    if not row:
+                        return None
+                    if normalized_after_id is not None:
+                        conn.execute(
+                            """
+                            UPDATE media_attachments
+                            SET status = 'REPLACED', updated_at = NOW()
+                            WHERE grievance_id = %s AND media_kind = 'after' AND status = 'ATTACHED'
+                            """,
+                            (grievance_id,),
+                        )
+                        linked = conn.execute(
+                            """
+                            UPDATE media_attachments
+                            SET grievance_id = %s, media_kind = 'after', status = 'ATTACHED',
+                                attached_at = NOW(), updated_at = NOW()
+                            WHERE attachment_id = %s AND status = 'CLAIMING'
+                            RETURNING attachment_id
+                            """,
+                            (grievance_id, normalized_after_id),
+                        ).fetchone()
+                        if not linked:
+                            raise RuntimeError("Failed to bind after-repair photo to grievance.")
+            clean = _strip_embedding(row)
+            return self._attach_media_versions([clean])[0] if clean else None
 
         with self._lock:
             g = self._grievances.get(grievance_id)
             if not g:
                 return None
+            after_row: dict[str, Any] | None = None
+            if normalized_after_id is not None:
+                after_row = self._media_attachments.get(normalized_after_id)
+                if not after_row or after_row.get("status") != "CLAIMING":
+                    raise RuntimeError("Failed to bind after-repair photo to grievance.")
+            now = datetime.now(timezone.utc)
             g.update(updates)
-            g["updated_at"] = datetime.now(timezone.utc)
-            return {k: v for k, v in g.items() if k != "embedding"}
+            g["updated_at"] = now
+            if after_row is not None:
+                for existing_att in self._media_attachments.values():
+                    if (
+                        existing_att.get("grievance_id") == grievance_id
+                        and existing_att.get("media_kind") == "after"
+                        and existing_att.get("status") == "ATTACHED"
+                    ):
+                        existing_att["status"] = "REPLACED"
+                        existing_att["updated_at"] = now
+                after_row["grievance_id"] = grievance_id
+                after_row["media_kind"] = "after"
+                after_row["status"] = "ATTACHED"
+                after_row["attached_at"] = now
+                after_row["updated_at"] = now
+            clean = {k: v for k, v in g.items() if k != "embedding"}
+            return self._attach_media_versions([clean])[0]
 
     # ------------------------------------------------------------------
     # Work-Orders, Audit Logs & Notifications Outbox
@@ -1385,13 +1669,13 @@ class DatabaseRepository:
         return list(reversed(rows))
 
     # ------------------------------------------------------------------
-    # Media Storage Upload (Supabase Storage REST or Local Dev Fallback)
+    # Media Attachments & Storage (Supabase Private Bucket or Local Disk)
     # ------------------------------------------------------------------
-    def upload_attachment_bytes(self, filename: str, data: bytes, content_type: str) -> str:
-        safe_name = f"{uuid.uuid4().hex}_{Path(filename).name}"
+    def store_attachment_bytes(self, object_key: str, data: bytes, content_type: str) -> str:
+        key = validate_object_key(object_key)
         if self.settings.has_remote_storage:
             bucket = self.settings.supabase_storage_bucket
-            url = f"{self.settings.supabase_url.rstrip('/')}/storage/v1/object/{bucket}/{safe_name}"
+            url = f"{self.settings.supabase_url.rstrip('/')}/storage/v1/object/{bucket}/{key}"
             headers = {
                 "Authorization": f"Bearer {self.settings.supabase_service_role_key}",
                 "apikey": self.settings.supabase_service_role_key,
@@ -1400,46 +1684,608 @@ class DatabaseRepository:
             }
             resp = httpx.post(url, content=data, headers=headers, timeout=15.0)
             resp.raise_for_status()
-            return f"supabase://{bucket}/{safe_name}"
+            return "supabase"
 
         if self.settings.require_remote_storage:
             raise RuntimeError(
                 "Supabase Storage credentials missing while REQUIRE_REMOTE_STORAGE=true; "
-                "refusing local /uploads fallback."
+                "refusing local disk fallback."
             )
 
-        upload_dir = Path("uploads")
-        upload_dir.mkdir(parents=True, exist_ok=True)
-        out_path = upload_dir / safe_name
+        out_path = safe_local_attachment_path(key)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_bytes(data)
-        return f"/uploads/{safe_name}"
+        return "local"
 
-    def download_attachment_bytes(self, image_url: str | None) -> bytes | None:
-        if not image_url:
-            return None
-        if image_url.startswith("/uploads/"):
-            candidate = Path(image_url.lstrip("/"))
-            if candidate.exists() and candidate.is_file():
-                return candidate.read_bytes()
-            return None
+    def delete_attachment_bytes(self, storage_backend: str, object_key: str) -> bool:
+        try:
+            key = validate_object_key(object_key)
+        except ValueError:
+            return False
+        if storage_backend == "local":
+            try:
+                safe_local_attachment_path(key).unlink(missing_ok=True)
+                return True
+            except Exception:
+                return False
         if (
-            image_url.startswith("supabase://")
+            storage_backend == "supabase"
             and self.settings.supabase_url
             and self.settings.supabase_service_role_key
         ):
-            rest_path = image_url.removeprefix("supabase://")
-            if "/" not in rest_path:
-                return None
-            bucket, obj_path = rest_path.split("/", 1)
-            url = f"{self.settings.supabase_url.rstrip('/')}/storage/v1/object/{bucket}/{obj_path}"
+            bucket = self.settings.supabase_storage_bucket
+            url = f"{self.settings.supabase_url.rstrip('/')}/storage/v1/object/{bucket}/{key}"
             headers = {
                 "Authorization": f"Bearer {self.settings.supabase_service_role_key}",
                 "apikey": self.settings.supabase_service_role_key,
             }
-            resp = httpx.get(url, headers=headers, timeout=15.0)
+            try:
+                resp = httpx.delete(url, headers=headers, timeout=10.0)
+                return resp.status_code in (200, 204, 404)
+            except Exception:
+                return False
+        return False
+
+    def read_legacy_attachment_bytes(self, storage_backend: str, legacy_key: str) -> bytes | None:
+        try:
+            key = validate_legacy_object_key(legacy_key)
+        except ValueError:
+            return None
+        if storage_backend == "local":
+            try:
+                candidate = safe_local_attachment_path(key, allow_legacy=True)
+            except ValueError:
+                return None
+            if candidate.exists() and candidate.is_file():
+                return candidate.read_bytes()
+            return None
+        if (
+            storage_backend == "supabase"
+            and self.settings.supabase_url
+            and self.settings.supabase_service_role_key
+        ):
+            bucket = self.settings.supabase_storage_bucket
+            url = f"{self.settings.supabase_url.rstrip('/')}/storage/v1/object/{bucket}/{key}"
+            headers = {
+                "Authorization": f"Bearer {self.settings.supabase_service_role_key}",
+                "apikey": self.settings.supabase_service_role_key,
+            }
+            try:
+                resp = httpx.get(url, headers=headers, timeout=15.0)
+            except Exception:
+                return None
             if resp.status_code == 200:
                 return resp.content
         return None
+
+    def read_attachment_bytes(self, storage_backend: str, object_key: str) -> bytes | None:
+        try:
+            key = validate_object_key(object_key)
+        except ValueError:
+            return None
+        if storage_backend == "local":
+            try:
+                candidate = safe_local_attachment_path(key)
+            except ValueError:
+                return None
+            if candidate.exists() and candidate.is_file():
+                return candidate.read_bytes()
+            return None
+        if (
+            storage_backend == "supabase"
+            and self.settings.supabase_url
+            and self.settings.supabase_service_role_key
+        ):
+            bucket = self.settings.supabase_storage_bucket
+            url = f"{self.settings.supabase_url.rstrip('/')}/storage/v1/object/{bucket}/{key}"
+            headers = {
+                "Authorization": f"Bearer {self.settings.supabase_service_role_key}",
+                "apikey": self.settings.supabase_service_role_key,
+            }
+            try:
+                resp = httpx.get(url, headers=headers, timeout=15.0)
+            except Exception:
+                return None
+            if resp.status_code == 200:
+                return resp.content
+        return None
+
+    def count_unattached_media_attachments(self, uploader_auth_user_id: str) -> int:
+        if self._pool is not None:
+            with self._pool.connection() as conn:
+                row = conn.execute(
+                    """
+                    SELECT COUNT(*) AS cnt
+                    FROM media_attachments
+                    WHERE uploader_auth_user_id = %s::uuid
+                      AND status IN ('UPLOADED', 'CLAIMING')
+                    """,
+                    (uploader_auth_user_id,),
+                ).fetchone()
+                return int(row["cnt"] if row else 0)
+        with self._lock:
+            return sum(
+                1
+                for r in self._media_attachments.values()
+                if str(r.get("uploader_auth_user_id")) == uploader_auth_user_id
+                and r.get("status") in ("UPLOADED", "CLAIMING")
+            )
+
+    def create_media_attachment(
+        self,
+        *,
+        attachment_id: str,
+        uploader_auth_user_id: str | None,
+        uploader_role: str,
+        provenance_source: str = "authenticated_upload",
+        storage_backend: str,
+        object_key: str,
+        content_type: str,
+        byte_size: int,
+        max_unattached_per_user: int | None = None,
+    ) -> dict[str, Any]:
+        if self._pool is not None:
+            with self._pool.connection() as conn:
+                with conn.transaction():
+                    if (
+                        provenance_source == "authenticated_upload"
+                        and uploader_auth_user_id is not None
+                        and max_unattached_per_user is not None
+                    ):
+                        conn.execute(
+                            "SELECT pg_advisory_xact_lock(hashtext(%s))",
+                            (uploader_auth_user_id,),
+                        )
+                        cnt_row = conn.execute(
+                            """
+                            SELECT COUNT(*) AS cnt
+                            FROM media_attachments
+                            WHERE uploader_auth_user_id = %s::uuid
+                              AND status IN ('UPLOADED', 'CLAIMING')
+                            """,
+                            (uploader_auth_user_id,),
+                        ).fetchone()
+                        if int(cnt_row["cnt"] if cnt_row else 0) >= max_unattached_per_user:
+                            raise AttachmentQuotaExceededError(
+                                f"Maximum {max_unattached_per_user} unattached uploads allowed."
+                            )
+                    return conn.execute(
+                        """
+                        INSERT INTO media_attachments (
+                            attachment_id, uploader_auth_user_id, uploader_role,
+                            provenance_source, storage_backend, object_key,
+                            content_type, byte_size, status
+                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'UPLOADED')
+                        RETURNING *
+                        """,
+                        (
+                            attachment_id,
+                            uploader_auth_user_id,
+                            uploader_role,
+                            provenance_source,
+                            storage_backend,
+                            object_key,
+                            content_type,
+                            byte_size,
+                        ),
+                    ).fetchone()
+
+        with self._lock:
+            if (
+                provenance_source == "authenticated_upload"
+                and uploader_auth_user_id is not None
+                and max_unattached_per_user is not None
+            ):
+                active_cnt = sum(
+                    1
+                    for r in self._media_attachments.values()
+                    if str(r.get("uploader_auth_user_id")) == uploader_auth_user_id
+                    and r.get("status") in ("UPLOADED", "CLAIMING")
+                )
+                if active_cnt >= max_unattached_per_user:
+                    raise AttachmentQuotaExceededError(
+                        f"Maximum {max_unattached_per_user} unattached uploads allowed."
+                    )
+            now = datetime.now(timezone.utc)
+            row = {
+                "attachment_id": attachment_id,
+                "uploader_auth_user_id": uploader_auth_user_id,
+                "uploader_role": uploader_role,
+                "provenance_source": provenance_source,
+                "storage_backend": storage_backend,
+                "object_key": object_key,
+                "content_type": content_type,
+                "byte_size": byte_size,
+                "grievance_id": None,
+                "media_kind": None,
+                "status": "UPLOADED",
+                "created_at": now,
+                "updated_at": now,
+                "attached_at": None,
+            }
+            self._media_attachments[attachment_id] = row
+            return dict(row)
+
+    def get_media_attachment(self, attachment_id: str) -> dict[str, Any] | None:
+        try:
+            normalized_id = str(uuid.UUID(str(attachment_id).strip()))
+        except ValueError:
+            return None
+        if self._pool is not None:
+            with self._pool.connection() as conn:
+                return conn.execute(
+                    "SELECT * FROM media_attachments WHERE attachment_id = %s",
+                    (normalized_id,),
+                ).fetchone()
+        with self._lock:
+            row = self._media_attachments.get(normalized_id)
+            return dict(row) if row else None
+
+    def get_grievance_media_attachment(
+        self, grievance_id: str, media_kind: str
+    ) -> dict[str, Any] | None:
+        if media_kind not in {"before", "after"}:
+            return None
+        if self._pool is not None:
+            with self._pool.connection() as conn:
+                return conn.execute(
+                    """
+                    SELECT * FROM media_attachments
+                    WHERE grievance_id = %s AND media_kind = %s AND status = 'ATTACHED'
+                    ORDER BY attached_at DESC NULLS LAST, created_at DESC
+                    LIMIT 1
+                    """,
+                    (grievance_id, media_kind),
+                ).fetchone()
+        with self._lock:
+            for row in self._media_attachments.values():
+                if (
+                    row.get("grievance_id") == grievance_id
+                    and row.get("media_kind") == media_kind
+                    and row.get("status") == "ATTACHED"
+                ):
+                    return dict(row)
+            return None
+
+    def claim_media_attachment(
+        self, attachment_id: str, *, uploader_auth_user_id: str
+    ) -> tuple[str, dict[str, Any] | None]:
+        try:
+            normalized_id = str(uuid.UUID(str(attachment_id).strip()))
+        except ValueError:
+            return "NOT_FOUND", None
+
+        if self._pool is not None:
+            with self._pool.connection() as conn:
+                with conn.transaction():
+                    row = conn.execute(
+                        "SELECT * FROM media_attachments WHERE attachment_id = %s FOR UPDATE",
+                        (normalized_id,),
+                    ).fetchone()
+                    if not row:
+                        return "NOT_FOUND", None
+                    if str(row["uploader_auth_user_id"]) != uploader_auth_user_id:
+                        return "FORBIDDEN", None
+                    if row["status"] != "UPLOADED":
+                        return "CONFLICT", None
+                    updated = conn.execute(
+                        """
+                        UPDATE media_attachments
+                        SET status = 'CLAIMING', updated_at = NOW()
+                        WHERE attachment_id = %s AND status = 'UPLOADED'
+                        RETURNING *
+                        """,
+                        (normalized_id,),
+                    ).fetchone()
+                    return ("OK", updated) if updated else ("CONFLICT", None)
+
+        with self._lock:
+            row = self._media_attachments.get(normalized_id)
+            if not row:
+                return "NOT_FOUND", None
+            if str(row["uploader_auth_user_id"]) != uploader_auth_user_id:
+                return "FORBIDDEN", None
+            if row["status"] != "UPLOADED":
+                return "CONFLICT", None
+            row["status"] = "CLAIMING"
+            row["updated_at"] = datetime.now(timezone.utc)
+            return "OK", dict(row)
+
+    def release_media_attachment_claim(self, attachment_id: str) -> None:
+        try:
+            normalized_id = str(uuid.UUID(str(attachment_id).strip()))
+        except ValueError:
+            return
+        if self._pool is not None:
+            with self._pool.connection() as conn:
+                conn.execute(
+                    """
+                    UPDATE media_attachments
+                    SET status = 'UPLOADED', updated_at = NOW()
+                    WHERE attachment_id = %s AND status = 'CLAIMING'
+                    """,
+                    (normalized_id,),
+                )
+            return
+        with self._lock:
+            row = self._media_attachments.get(normalized_id)
+            if row and row["status"] == "CLAIMING":
+                row["status"] = "UPLOADED"
+                row["updated_at"] = datetime.now(timezone.utc)
+
+    def finalize_media_attachment(
+        self, attachment_id: str, *, grievance_id: str, media_kind: str
+    ) -> dict[str, Any] | None:
+        try:
+            normalized_id = str(uuid.UUID(str(attachment_id).strip()))
+        except ValueError:
+            return None
+        if self._pool is not None:
+            with self._pool.connection() as conn:
+                with conn.transaction():
+                    conn.execute(
+                        """
+                        UPDATE media_attachments
+                        SET status = 'REPLACED', updated_at = NOW()
+                        WHERE grievance_id = %s AND media_kind = %s AND status = 'ATTACHED'
+                        """,
+                        (grievance_id, media_kind),
+                    )
+                    return conn.execute(
+                        """
+                        UPDATE media_attachments
+                        SET grievance_id = %s, media_kind = %s, status = 'ATTACHED',
+                            attached_at = NOW(), updated_at = NOW()
+                        WHERE attachment_id = %s AND status = 'CLAIMING'
+                        RETURNING *
+                        """,
+                        (grievance_id, media_kind, normalized_id),
+                    ).fetchone()
+
+        with self._lock:
+            now = datetime.now(timezone.utc)
+            for existing in self._media_attachments.values():
+                if (
+                    existing.get("grievance_id") == grievance_id
+                    and existing.get("media_kind") == media_kind
+                    and existing.get("status") == "ATTACHED"
+                ):
+                    existing["status"] = "REPLACED"
+                    existing["updated_at"] = now
+            row = self._media_attachments.get(normalized_id)
+            if not row or row["status"] != "CLAIMING":
+                return None
+            row["grievance_id"] = grievance_id
+            row["media_kind"] = media_kind
+            row["status"] = "ATTACHED"
+            row["attached_at"] = now
+            row["updated_at"] = now
+            return dict(row)
+
+    def bind_legacy_media_attachment(
+        self,
+        *,
+        attachment_id: str,
+        grievance_id: str,
+        media_kind: str,
+        canonical_url: str,
+        storage_backend: str,
+        object_key: str,
+        content_type: str,
+        byte_size: int,
+    ) -> str:
+        """Atomically insert legacy_migration attachment and rewrite grievance canonical URL."""
+        column = "image_url" if media_kind == "before" else "after_image_url"
+        if self._pool is not None:
+            with self._pool.connection() as conn:
+                with conn.transaction():
+                    g_row = conn.execute(
+                        f"SELECT {column} AS cur_url FROM grievances WHERE grievance_id = %s FOR UPDATE",
+                        (grievance_id,),
+                    ).fetchone()
+                    if not g_row:
+                        return "NOT_FOUND"
+                    existing_att = conn.execute(
+                        """
+                        SELECT attachment_id FROM media_attachments
+                        WHERE grievance_id = %s AND media_kind = %s AND status = 'ATTACHED'
+                        FOR UPDATE
+                        """,
+                        (grievance_id, media_kind),
+                    ).fetchone()
+                    if existing_att:
+                        if g_row["cur_url"] != canonical_url:
+                            conn.execute(
+                                f"UPDATE grievances SET {column} = %s, updated_at = NOW() WHERE grievance_id = %s",
+                                (canonical_url, grievance_id),
+                            )
+                        return "ALREADY_MIGRATED"
+                    conn.execute(
+                        """
+                        INSERT INTO media_attachments (
+                            attachment_id, uploader_auth_user_id, uploader_role,
+                            provenance_source, storage_backend, object_key,
+                            content_type, byte_size, grievance_id, media_kind,
+                            status, attached_at
+                        ) VALUES (
+                            %s, NULL, 'legacy_unknown', 'legacy_migration',
+                            %s, %s, %s, %s, %s, %s, 'ATTACHED', NOW()
+                        )
+                        """,
+                        (
+                            attachment_id,
+                            storage_backend,
+                            object_key,
+                            content_type,
+                            byte_size,
+                            grievance_id,
+                            media_kind,
+                        ),
+                    )
+                    conn.execute(
+                        f"UPDATE grievances SET {column} = %s, updated_at = NOW() WHERE grievance_id = %s",
+                        (canonical_url, grievance_id),
+                    )
+            return "MIGRATED"
+
+        with self._lock:
+            g = self._grievances.get(grievance_id)
+            if not g:
+                return "NOT_FOUND"
+            for att in self._media_attachments.values():
+                if (
+                    att.get("grievance_id") == grievance_id
+                    and att.get("media_kind") == media_kind
+                    and att.get("status") == "ATTACHED"
+                ):
+                    if g.get(column) != canonical_url:
+                        g[column] = canonical_url
+                        g["updated_at"] = datetime.now(timezone.utc)
+                    return "ALREADY_MIGRATED"
+            now = datetime.now(timezone.utc)
+            self._media_attachments[attachment_id] = {
+                "attachment_id": attachment_id,
+                "uploader_auth_user_id": None,
+                "uploader_role": "legacy_unknown",
+                "provenance_source": "legacy_migration",
+                "storage_backend": storage_backend,
+                "object_key": object_key,
+                "content_type": content_type,
+                "byte_size": byte_size,
+                "grievance_id": grievance_id,
+                "media_kind": media_kind,
+                "status": "ATTACHED",
+                "created_at": now,
+                "updated_at": now,
+                "attached_at": now,
+            }
+            g[column] = canonical_url
+            g["updated_at"] = now
+            return "MIGRATED"
+
+    def list_grievances_with_legacy_media(self) -> list[dict[str, Any]]:
+        if self._pool is not None:
+            with self._pool.connection() as conn:
+                return conn.execute(
+                    """
+                    SELECT grievance_id, image_url, after_image_url
+                    FROM grievances
+                    WHERE (image_url IS NOT NULL AND image_url NOT LIKE '/api/grievances/%/media/%')
+                       OR (after_image_url IS NOT NULL AND after_image_url NOT LIKE '/api/grievances/%/media/%')
+                    ORDER BY created_at ASC
+                    """
+                ).fetchall()
+        with self._lock:
+            out: list[dict[str, Any]] = []
+            for g in self._grievances.values():
+                img = g.get("image_url")
+                after = g.get("after_image_url")
+                if (img and not str(img).startswith("/api/grievances/")) or (
+                    after and not str(after).startswith("/api/grievances/")
+                ):
+                    out.append(
+                        {
+                            "grievance_id": g["grievance_id"],
+                            "image_url": img,
+                            "after_image_url": after,
+                        }
+                    )
+            return out
+
+    def purge_expired_media_attachments(
+        self,
+        *,
+        uploaded_ttl_seconds: int,
+        claiming_ttl_seconds: int,
+        now: datetime | None = None,
+        batch_size: int = 50,
+    ) -> dict[str, int]:
+        """Safely lock & purge expired UPLOADED, stale CLAIMING, REPLACED, or retrying PURGING media."""
+        current = now or datetime.now(timezone.utc)
+        uploaded_cutoff = current - timedelta(seconds=max(1, int(uploaded_ttl_seconds)))
+        claiming_cutoff = current - timedelta(seconds=max(1, int(claiming_ttl_seconds)))
+
+        candidates: list[dict[str, Any]] = []
+        if self._pool is not None:
+            with self._pool.connection() as conn:
+                with conn.transaction():
+                    candidates = conn.execute(
+                        """
+                        SELECT * FROM media_attachments
+                        WHERE (
+                            (status = 'UPLOADED' AND created_at < %s)
+                            OR (status = 'CLAIMING' AND updated_at < %s)
+                            OR status IN ('REPLACED', 'PURGING')
+                        )
+                        ORDER BY created_at ASC
+                        LIMIT %s
+                        FOR UPDATE SKIP LOCKED
+                        """,
+                        (uploaded_cutoff, claiming_cutoff, batch_size),
+                    ).fetchall()
+                    if candidates:
+                        cids = [c["attachment_id"] for c in candidates]
+                        conn.execute(
+                            """
+                            UPDATE media_attachments
+                            SET status = 'PURGING', updated_at = NOW()
+                            WHERE attachment_id = ANY(%s)
+                              AND status <> 'ATTACHED'
+                            """,
+                            (cids,),
+                        )
+        else:
+            with self._lock:
+                for row in sorted(self._media_attachments.values(), key=lambda r: r["created_at"]):
+                    if len(candidates) >= batch_size:
+                        break
+                    st = row.get("status")
+                    if st == "ATTACHED":
+                        continue
+                    created = row.get("created_at") or current
+                    updated = row.get("updated_at") or created
+                    if (
+                        (st == "UPLOADED" and created < uploaded_cutoff)
+                        or (st == "CLAIMING" and updated < claiming_cutoff)
+                        or st in ("REPLACED", "PURGING")
+                    ):
+                        row["status"] = "PURGING"
+                        row["updated_at"] = current
+                        candidates.append(dict(row))
+
+        deleted_ids: list[Any] = []
+        failed = 0
+        for row in candidates:
+            if row.get("status") == "ATTACHED":
+                continue
+            ok = self.delete_attachment_bytes(
+                str(row.get("storage_backend") or ""),
+                str(row.get("object_key") or ""),
+            )
+            if ok:
+                deleted_ids.append(row["attachment_id"])
+            else:
+                failed += 1
+
+        if deleted_ids:
+            if self._pool is not None:
+                with self._pool.connection() as conn:
+                    with conn.transaction():
+                        conn.execute(
+                            """
+                            DELETE FROM media_attachments
+                            WHERE attachment_id = ANY(%s) AND status = 'PURGING'
+                            """,
+                            (deleted_ids,),
+                        )
+            else:
+                with self._lock:
+                    for aid in deleted_ids:
+                        existing = self._media_attachments.get(str(aid))
+                        if existing and existing.get("status") == "PURGING":
+                            self._media_attachments.pop(str(aid), None)
+
+        return {"candidates": len(candidates), "deleted": len(deleted_ids), "failed": failed}
 
 
 @lru_cache(maxsize=1)

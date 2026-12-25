@@ -55,18 +55,13 @@ def test_trace_payload_redacts_pii_fields() -> None:
     assert "9876543210" not in safe["complaint"]
 
 
-def test_exif_gps_stripped_when_hide_identity_enabled() -> None:
+def test_exif_gps_stripped_always_and_never_returned() -> None:
     jpeg_bytes = _make_jpeg_with_gps()
-    routine = process_uploaded_image(jpeg_bytes, "image/jpeg", strip_exif=False)
-    assert routine.exif_stripped is False
-    assert routine.exif_lat is not None and round(routine.exif_lat, 2) == 19.15
-
-    sensitive = process_uploaded_image(jpeg_bytes, "image/jpeg", strip_exif=True)
-    assert sensitive.exif_stripped is True
-    assert sensitive.exif_lat is None
-    assert sensitive.exif_lng is None
-    # Verify output image bytes contain zero GPS EXIF
-    reopened = Image.open(BytesIO(sensitive.data))
+    sanitized = process_uploaded_image(jpeg_bytes, "image/jpeg")
+    assert sanitized.exif_stripped is True
+    assert not hasattr(sanitized, "exif_lat")
+    assert not hasattr(sanitized, "exif_lng")
+    reopened = Image.open(BytesIO(sanitized.data))
     lat, lng = extract_exif_gps(reopened)
     assert lat is None and lng is None
 

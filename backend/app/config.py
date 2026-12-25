@@ -1,6 +1,7 @@
 """Application configuration loaded from environment variables."""
 
 from functools import lru_cache
+import os
 from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -31,8 +32,21 @@ class Settings(BaseSettings):
     demo_officer_passcode: str = ""
     officer_token_expire_hours: int = 8
     citizen_token_expire_hours: int = 24
+    anonymous_token_expire_hours: int = 8
     officer_login_max_attempts: int = 5
     officer_login_window_seconds: int = 300
+    citizen_otp_max_attempts: int = 5
+    citizen_otp_window_seconds: int = 300
+    anonymous_session_max_requests: int = 10
+    anonymous_session_window_seconds: int = 300
+    media_upload_max_requests: int = 20
+    media_upload_window_seconds: int = 300
+    max_unattached_attachments_per_user: int = 5
+    unattached_attachment_ttl_seconds: int = 3600
+    stale_claiming_attachment_ttl_seconds: int = 300
+    citizen_otp_provider: str = "twilio"
+    dev_citizen_mock_otp: str = ""
+    citizen_identity_pepper: str = ""
     trusted_proxy_ips: str = ""
     public_base_url: str = ""  # e.g. https://api.example.org, needed behind a TLS proxy
     allowed_origins: str = "http://localhost:5173,http://localhost:8081,http://localhost:19006"
@@ -76,6 +90,9 @@ class Settings(BaseSettings):
     twilio_account_sid: str = ""
     twilio_auth_token: str = ""
     twilio_from_number: str = ""
+    twilio_api_key_sid: str = ""
+    twilio_api_key_secret: str = ""
+    twilio_verify_service_sid: str = ""
 
     # Policy & SLA Thresholds
     auto_resolve_confidence_threshold: float = 0.85
@@ -122,6 +139,15 @@ class Settings(BaseSettings):
     def is_development_env(self) -> bool:
         return self.app_env.strip().lower() in {"development", "dev", "local"}
 
+    def effective_citizen_pepper(self) -> str:
+        """Return HMAC pepper for citizen identity hashing (dev-only fallback in local dev)."""
+        pepper = (self.citizen_identity_pepper or "").strip()
+        if pepper:
+            return pepper
+        if self.is_development_env():
+            return "nivaran-local-dev-citizen-pepper-only"
+        raise RuntimeError("CITIZEN_IDENTITY_PEPPER must be configured outside development mode.")
+
     def validate_security_config(self) -> None:
         """Fail closed unless explicit development mode (development, dev, or local) has safe deployed secrets."""
         if self.is_development_env():
@@ -151,6 +177,35 @@ class Settings(BaseSettings):
                 f"Unsafe DEMO_OFFICER_PASSCODE for APP_ENV={env_label}. "
                 f"Leave empty to disable officer demo login or configure a random secret (>= {DEMO_PASSCODE_MIN_LENGTH} chars)."
             )
+        pepper = (self.citizen_identity_pepper or "").strip()
+        if (
+            not pepper
+            or len(pepper) < 32
+            or is_placeholder_secret(pepper)
+            or pepper == secret
+        ):
+            raise RuntimeError(
+                f"Unsafe or missing CITIZEN_IDENTITY_PEPPER for APP_ENV={env_label}. "
+                "Configure a random CITIZEN_IDENTITY_PEPPER (>=32 chars, distinct from JWT_SECRET)."
+            )
+        if (self.citizen_otp_provider or "").strip().lower() == "mock":
+            raise RuntimeError(
+                f"Mock citizen OTP provider is forbidden for APP_ENV={env_label}. "
+                "Set CITIZEN_OTP_PROVIDER=twilio outside local development."
+            )
+        for env_key in ("WEB_CONCURRENCY", "UVICORN_WORKERS"):
+            raw_workers = os.environ.get(env_key, "").strip()
+            if not raw_workers:
+                continue
+            try:
+                workers = int(raw_workers)
+            except ValueError as exc:
+                raise RuntimeError(f"Invalid integer value for {env_key} in APP_ENV={env_label}.") from exc
+            if workers > 1:
+                raise RuntimeError(
+                    f"{env_key}={workers} is unsupported in APP_ENV={env_label} with process-local "
+                    "rate limiters; run a single worker (--workers 1) until a shared store is configured."
+                )
 
 
 @lru_cache(maxsize=1)

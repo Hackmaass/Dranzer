@@ -32,7 +32,7 @@ export function TtsPlayButton({
   text: string;
   language: AppLanguage;
 }) {
-  const { baseUrl, token } = useCitizenAuth();
+  const { baseUrl, token, getSessionId, isSessionCurrent, getActiveToken } = useCitizenAuth();
   const t = TRANSLATIONS[language];
   const [loading, setLoading] = useState(false);
   const [playing, setPlaying] = useState(false);
@@ -77,16 +77,19 @@ export function TtsPlayButton({
       await stopPlayback();
       return;
     }
-    if (!token || !text.trim()) return;
+    const reqSession = getSessionId();
+    const activeToken = getActiveToken();
+    if (!activeToken || !token || !text.trim()) return;
 
     setLoading(true);
     setError(null);
     try {
       const { bytes, contentType, provider } = await citizenApi.synthesizeTts(
         baseUrl,
-        token,
+        activeToken,
         { text, language }
       );
+      if (!isSessionCurrent(reqSession)) return;
       if (provider === "fallback_silent") {
         if (Platform.OS === "web" && typeof window !== "undefined" && "speechSynthesis" in window) {
           const utter = new window.SpeechSynthesisUtterance(text);
@@ -119,16 +122,23 @@ export function TtsPlayButton({
           void stopPlayback();
         };
         audioEl.onerror = () => {
-          setError("Unable to play synthesized audio in browser.");
+          if (isSessionCurrent(reqSession)) {
+            setError("Unable to play synthesized audio in browser.");
+          }
           void stopPlayback();
         };
         await audioEl.play();
+        if (!isSessionCurrent(reqSession)) {
+          await stopPlayback();
+          return;
+        }
         setPlaying(true);
       } else {
         await setAudioModeAsync({
           allowsRecording: false,
           playsInSilentMode: true,
         });
+        if (!isSessionCurrent(reqSession)) return;
         const dataUri = `data:${contentType || "audio/mpeg"};base64,${arrayBufferToBase64(bytes)}`;
         const player = createAudioPlayer(dataUri);
         nativePlayerRef.current = player;
@@ -141,9 +151,12 @@ export function TtsPlayButton({
         setPlaying(true);
       }
     } catch (err) {
+      if (!isSessionCurrent(reqSession)) return;
       setError(err instanceof Error ? err.message : "TTS unavailable");
     } finally {
-      setLoading(false);
+      if (isSessionCurrent(reqSession)) {
+        setLoading(false);
+      }
     }
   };
 

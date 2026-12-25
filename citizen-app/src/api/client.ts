@@ -47,6 +47,12 @@ export interface IntakeDraftResponse {
 export interface CitizenGrievance {
   grievance_id: string;
   anonymized_alias: string | null;
+  image_url?: string | null;
+  before_media_version?: string | null;
+  ai_image_assessment?: string | null;
+  after_image_url?: string | null;
+  after_media_version?: string | null;
+  ai_verification_assessment?: string | null;
   category_id: string;
   department_id: string;
   broad_location_taluka: string;
@@ -69,12 +75,47 @@ export interface CitizenGrievance {
   created_at: string;
 }
 
-async function apiRequest<T>(
+export interface CitizenAuthTokenResponse {
+  access_token: string;
+  token_type: string;
+  role: "citizen" | "officer";
+  display_name: string;
+  auth_type: "registered" | "anonymous" | "officer";
+  is_anonymous: boolean;
+}
+
+export interface CitizenAuthBridge {
+  onUnauthorized: (originSessionId: number) => void;
+  resolveSessionId: (requestToken: string | null) => number;
+}
+
+let citizenAuthBridge: CitizenAuthBridge | null = null;
+
+export function registerCitizenAuthBridge(bridge: CitizenAuthBridge | null): () => void {
+  citizenAuthBridge = bridge;
+  return () => {
+    if (citizenAuthBridge === bridge) {
+      citizenAuthBridge = null;
+    }
+  };
+}
+
+async function fetchWithCitizenSession(
   baseUrl: string,
   path: string,
   token: string | null,
   init: RequestInit = {}
-): Promise<T> {
+): Promise<Response> {
+  const requiresSessionTracking = Boolean(token) && !path.startsWith("/api/auth/");
+  let originBridge: CitizenAuthBridge | null = null;
+  let originSessionId = -1;
+  if (requiresSessionTracking) {
+    originBridge = citizenAuthBridge;
+    if (!originBridge) {
+      throw new Error("Citizen session handler is not initialized yet.");
+    }
+    originSessionId = originBridge.resolveSessionId(token);
+  }
   const isFormData = typeof FormData !== "undefined" && init.body instanceof FormData;
   const headers: Record<string, string> = {
     ...(isFormData ? {} : { "Content-Type": "application/json" }),
@@ -84,9 +125,39 @@ async function apiRequest<T>(
     headers.Authorization = `Bearer ${token}`;
   }
   const res = await fetch(`${baseUrl.replace(/\/$/, "")}${path}`, { ...init, headers });
+  if (
+    res.status === 401 &&
+    requiresSessionTracking &&
+    originBridge &&
+    citizenAuthBridge === originBridge
+  ) {
+    originBridge.onUnauthorized(originSessionId);
+  }
+  return res;
+}
+
+async function parseErrorMessage(res: Response): Promise<string> {
+  const errText = await res.text();
+  try {
+    const parsed = JSON.parse(errText) as { detail?: unknown };
+    if (typeof parsed.detail === "string" && parsed.detail.trim()) {
+      return parsed.detail;
+    }
+  } catch {
+    // Fallback to raw text for non-JSON error responses.
+  }
+  return errText || `HTTP ${res.status}`;
+}
+
+async function apiRequest<T>(
+  baseUrl: string,
+  path: string,
+  token: string | null,
+  init: RequestInit = {}
+): Promise<T> {
+  const res = await fetchWithCitizenSession(baseUrl, path, token, init);
   if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(errText || `HTTP ${res.status}`);
+    throw new Error(await parseErrorMessage(res));
   }
   return (await res.json()) as T;
 }
@@ -98,19 +169,30 @@ export const citizenApi = {
   getCategories: (baseUrl: string) =>
     apiRequest<CategoryItem[]>(baseUrl, "/api/categories", null),
 
-  getCitizenToken: (
-    baseUrl: string,
-    payload: { user_id?: string; name: string; phone?: string }
-  ) =>
-    apiRequest<{ access_token: string; display_name: string }>(
+  startCitizenOtp: (baseUrl: string, payload: { phone: string }) =>
+    apiRequest<{ status: "pending"; message: string }>(
       baseUrl,
-      "/api/auth/demo-token",
+      "/api/auth/citizen/otp/start",
       null,
       {
         method: "POST",
-        body: JSON.stringify({ role: "citizen", ...payload }),
+        body: JSON.stringify(payload),
       }
     ),
+
+  verifyCitizenOtp: (
+    baseUrl: string,
+    payload: { phone: string; code: string; name?: string }
+  ) =>
+    apiRequest<CitizenAuthTokenResponse>(baseUrl, "/api/auth/citizen/otp/verify", null, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  signInAnonymous: (baseUrl: string) =>
+    apiRequest<CitizenAuthTokenResponse>(baseUrl, "/api/auth/citizen/anonymous", null, {
+      method: "POST",
+    }),
 
   uploadImage: async (
     baseUrl: string,
@@ -118,17 +200,29 @@ export const citizenApi = {
     uri: string,
     mimeType: string,
     hideIdentity: boolean
-  ): Promise<{ image_url: string; exif_lat: number | null; exif_lng: number | null; exif_stripped: boolean }> => {
+  ): Promise<{
+    attachment_id: string;
+    content_type: string;
+    byte_size: number;
+    exif_stripped: boolean;
+  }> => {
+    const normalizedMime = (mimeType || "image/jpeg").toLowerCase();
+    const ext =
+      normalizedMime === "image/png"
+        ? "png"
+        : normalizedMime === "image/webp"
+          ? "webp"
+          : "jpg";
     const form = new FormData();
     if (Platform.OS === "web") {
       const resp = await fetch(uri);
       const blob = await resp.blob();
-      form.append("file", blob, "complaint.jpg");
+      form.append("file", blob, `complaint.${ext}`);
     } else {
       form.append("file", {
         uri,
-        name: "complaint.jpg",
-        type: mimeType || "image/jpeg",
+        name: `complaint.${ext}`,
+        type: normalizedMime,
       } as unknown as Blob);
     }
     form.append("hide_identity", String(hideIdentity));
@@ -136,6 +230,35 @@ export const citizenApi = {
       method: "POST",
       body: form,
     });
+  },
+
+  getGrievanceMediaUrl: (
+    baseUrl: string,
+    grievanceId: string,
+    kind: "before" | "after"
+  ): string =>
+    `${baseUrl.replace(/\/$/, "")}/api/grievances/${encodeURIComponent(grievanceId)}/media/${kind}`,
+
+  fetchGrievanceMediaBlob: async (
+    baseUrl: string,
+    token: string,
+    grievanceId: string,
+    kind: "before" | "after",
+    signal?: AbortSignal
+  ): Promise<Blob | null> => {
+    const res = await fetchWithCitizenSession(
+      baseUrl,
+      `/api/grievances/${encodeURIComponent(grievanceId)}/media/${kind}`,
+      token,
+      { method: "GET", signal }
+    );
+    if (res.status === 404) {
+      return null;
+    }
+    if (!res.ok) {
+      throw new Error(await parseErrorMessage(res));
+    }
+    return await res.blob();
   },
 
   createIntakeDraft: (
@@ -148,7 +271,7 @@ export const citizenApi = {
       locality?: string;
       geo_lat?: number | null;
       geo_lng?: number | null;
-      image_url?: string | null;
+      attachment_id?: string | null;
       audio_base64?: string | null;
       audio_mime_type?: string | null;
       anonymous: boolean;
@@ -171,7 +294,7 @@ export const citizenApi = {
       broad_location_locality: string;
       geo_lat: number | null;
       geo_lng: number | null;
-      image_url: string | null;
+      attachment_id: string | null;
       ai_image_assessment: string | null;
       audio_base64?: string | null;
       audio_mime_type?: string | null;
@@ -208,16 +331,12 @@ export const citizenApi = {
     token: string,
     payload: { text: string; language: "en" | "mr" | "hi" }
   ): Promise<{ bytes: ArrayBuffer; contentType: string; provider: string }> => {
-    const res = await fetch(`${baseUrl.replace(/\/$/, "")}/api/tts`, {
+    const res = await fetchWithCitizenSession(baseUrl, "/api/tts", token, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
       body: JSON.stringify(payload),
     });
     if (!res.ok) {
-      throw new Error(`TTS failed: HTTP ${res.status}`);
+      throw new Error(await parseErrorMessage(res));
     }
     const bytes = await res.arrayBuffer();
     const contentType = res.headers.get("content-type") || "audio/mpeg";

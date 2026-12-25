@@ -34,6 +34,26 @@ class AuthenticatedUser:
     display_name: str
     phone: str | None = None
     department_id: str | None = None
+    auth_type: Literal["registered", "anonymous", "officer"] | None = None
+    is_anonymous: bool = False
+
+    def __post_init__(self) -> None:
+        resolved = self.auth_type
+        if resolved is None:
+            if self.role == "officer":
+                resolved = "officer"
+                object.__setattr__(self, "auth_type", resolved)
+            else:
+                raise ValueError("Citizen AuthenticatedUser must explicitly specify auth_type.")
+        if self.role == "officer":
+            if resolved != "officer" or self.is_anonymous:
+                raise ValueError("Officer identity must have auth_type='officer' and is_anonymous=False.")
+        elif resolved not in {"registered", "anonymous"}:
+            raise ValueError("Citizen identity must use auth_type 'registered' or 'anonymous'.")
+        elif self.is_anonymous != (resolved == "anonymous"):
+            raise ValueError("Citizen is_anonymous flag must match auth_type.")
+        if self.is_anonymous and self.phone is not None:
+            raise ValueError("Anonymous identities cannot carry a verified phone number.")
 
 
 def create_access_token(
@@ -41,19 +61,33 @@ def create_access_token(
     user_id: str,
     role: Literal["citizen", "officer"],
     display_name: str,
+    auth_type: Literal["registered", "anonymous", "officer"],
     phone: str | None = None,
     department_id: str | None = None,
     settings: Settings | None = None,
     expires_hours: int = 24,
 ) -> str:
-    """Create a signed HS256 JWT token."""
+    """Create a signed HS256 JWT token enforcing strict role/auth_type invariants."""
     cfg = settings or get_settings()
+    if role == "officer":
+        if auth_type != "officer":
+            raise ValueError("Officer tokens must specify auth_type='officer'.")
+        is_anon = False
+    else:
+        if auth_type not in {"registered", "anonymous"}:
+            raise ValueError("Citizen tokens must specify auth_type 'registered' or 'anonymous'.")
+        is_anon = auth_type == "anonymous"
+        if not is_anon and (not phone or not phone.strip()):
+            raise ValueError("Registered citizen tokens require a verified phone number.")
+
     now = datetime.now(timezone.utc)
     payload = {
         "sub": user_id,
         "role": role,
+        "auth_type": auth_type,
+        "is_anonymous": is_anon,
         "name": display_name,
-        "phone": phone,
+        "phone": None if is_anon else phone,
         "department_id": department_id,
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(hours=expires_hours)).timestamp()),
@@ -87,13 +121,95 @@ def decode_access_token(token: str, settings: Settings | None = None) -> Authent
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Malformed authentication claims",
         )
+
+    raw_auth_type = payload.get("auth_type")
+    raw_anon = payload.get("is_anonymous")
+    raw_phone = payload.get("phone")
+
+    if role == "officer":
+        # Allow strict WP-01B officer claims OR legacy pre-WP-01B officer tokens missing both claims.
+        if (raw_auth_type is None) != (raw_anon is None):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Malformed officer authentication claims",
+            )
+        if raw_auth_type is not None and (raw_auth_type != "officer" or raw_anon is not False):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Inconsistent officer authentication claims",
+            )
+        resolved_auth_type: Literal["registered", "anonymous", "officer"] = "officer"
+        is_anon = False
+    else:
+        if raw_auth_type not in {"registered", "anonymous"} or not isinstance(raw_anon, bool):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Malformed citizen authentication claims",
+            )
+        if (raw_auth_type == "anonymous") != raw_anon:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Inconsistent citizen authentication claims",
+            )
+        if raw_anon and raw_phone is not None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Anonymous citizen token cannot contain a phone claim",
+            )
+        if not raw_anon and (not isinstance(raw_phone, str) or not raw_phone.strip()):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Registered citizen token missing verified phone claim",
+            )
+        resolved_auth_type = raw_auth_type
+        is_anon = raw_anon
+
     return AuthenticatedUser(
         user_id=sub.strip(),
         role=role,
         display_name=str(payload.get("name") or sub),
-        phone=payload.get("phone"),
+        phone=None if is_anon else (str(raw_phone).strip() if raw_phone is not None else None),
         department_id=payload.get("department_id"),
+        auth_type=resolved_auth_type,
+        is_anonymous=is_anon,
     )
+
+
+_E164_RE = re.compile(r"^\+[1-9]\d{7,14}$", re.ASCII)
+
+
+def normalize_e164_phone(raw_phone: str) -> str:
+    """Normalize local Indian or international phone input into strict E.164 format."""
+    cleaned = re.sub(r"[\s().-]+", "", (raw_phone or "").strip())
+    if not cleaned:
+        raise ValueError("Phone number is required.")
+    if cleaned.startswith("+"):
+        normalized = cleaned
+    elif len(cleaned) == 10 and cleaned[0] in "6789" and cleaned.isdigit():
+        normalized = f"+91{cleaned}"
+    elif len(cleaned) == 11 and cleaned.startswith("0") and cleaned[1] in "6789" and cleaned.isdigit():
+        normalized = f"+91{cleaned[1:]}"
+    elif len(cleaned) == 12 and cleaned.startswith("91") and cleaned[2] in "6789" and cleaned.isdigit():
+        normalized = f"+{cleaned}"
+    else:
+        raise ValueError("Enter a valid E.164 phone number (e.g. +919876543210).")
+    if not _E164_RE.fullmatch(normalized):
+        raise ValueError("Enter a valid E.164 phone number (e.g. +919876543210).")
+    return normalized
+
+
+def hash_citizen_phone(e164_phone: str, settings: Settings) -> str:
+    """Compute a keyed HMAC-SHA256 digest of a normalized E.164 phone number."""
+    pepper = settings.effective_citizen_pepper().encode("utf-8")
+    return hmac.new(pepper, e164_phone.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def to_auth_uuid(user_id: str) -> str:
+    """Resolve an identity subject cleanly to a canonical UUID string."""
+    try:
+        return str(uuid.UUID(user_id))
+    except ValueError:
+        return str(uuid.uuid5(uuid.NAMESPACE_DNS, f"nivaran:{user_id}"))
 
 
 def verify_officer_passcode(submitted: str, settings: Settings) -> bool:
@@ -166,39 +282,74 @@ class OfficerLoginRateLimiter:
             victim_key = min(evictable, key=lambda k: (len(self._failures[k]), self._failures[k][-1]))
             del self._failures[victim_key]
 
+    def _check_allowed_locked(self, key: str, now: float) -> tuple[bool, int]:
+        bucket = self._failures.get(key)
+        if not bucket:
+            if len(self._failures) >= self._max_tracked_keys:
+                self._cleanup_expired_locked(now)
+                if len(self._failures) >= self._max_tracked_keys:
+                    # Table saturated exclusively with active lockouts; fail safe briefly.
+                    earliest_unlock = min((b[0] for b in self._failures.values() if b), default=now)
+                    retry_after = max(1, math.ceil(self._window_seconds - (now - earliest_unlock)))
+                    return False, retry_after
+            return True, 0
+        self._prune(bucket, now)
+        if not bucket:
+            del self._failures[key]
+            return True, 0
+        if len(bucket) < self._max_attempts:
+            return True, 0
+        retry_after = max(1, math.ceil(self._window_seconds - (now - bucket[0])))
+        return False, retry_after
+
+    def _record_locked(self, key: str, now: float) -> None:
+        if key not in self._failures and len(self._failures) >= self._max_tracked_keys:
+            self._cleanup_expired_locked(now)
+            if len(self._failures) >= self._max_tracked_keys:
+                # Preserve active lockouts rather than letting flood traffic push them out.
+                return
+        bucket = self._failures.setdefault(key, deque())
+        self._prune(bucket, now)
+        bucket.append(now)
+
     def check_allowed(self, key: str) -> tuple[bool, int]:
         now = time.monotonic()
         with self._lock:
-            bucket = self._failures.get(key)
-            if not bucket:
-                if len(self._failures) >= self._max_tracked_keys:
-                    self._cleanup_expired_locked(now)
-                    if len(self._failures) >= self._max_tracked_keys:
-                        # Table saturated exclusively with active lockouts; fail safe briefly.
-                        earliest_unlock = min((b[0] for b in self._failures.values() if b), default=now)
-                        retry_after = max(1, math.ceil(self._window_seconds - (now - earliest_unlock)))
-                        return False, retry_after
-                return True, 0
-            self._prune(bucket, now)
-            if not bucket:
-                del self._failures[key]
-                return True, 0
-            if len(bucket) < self._max_attempts:
-                return True, 0
-            retry_after = max(1, math.ceil(self._window_seconds - (now - bucket[0])))
-            return False, retry_after
+            return self._check_allowed_locked(key, now)
 
     def record_failure(self, key: str) -> None:
         now = time.monotonic()
         with self._lock:
-            if key not in self._failures and len(self._failures) >= self._max_tracked_keys:
-                self._cleanup_expired_locked(now)
-                if len(self._failures) >= self._max_tracked_keys:
-                    # Preserve active lockouts rather than letting flood traffic push them out.
-                    return
-            bucket = self._failures.setdefault(key, deque())
-            self._prune(bucket, now)
-            bucket.append(now)
+            self._record_locked(key, now)
+
+    def consume_attempt(self, key: str) -> tuple[bool, int]:
+        """Atomically check allowance and record an attempt inside a single lock acquisition."""
+        now = time.monotonic()
+        with self._lock:
+            allowed, retry_after = self._check_allowed_locked(key, now)
+            if not allowed:
+                return False, retry_after
+            self._record_locked(key, now)
+            return True, 0
+
+    @classmethod
+    def check_and_record_pair(
+        cls,
+        first: "OfficerLoginRateLimiter",
+        first_key: str,
+        second: "OfficerLoginRateLimiter",
+        second_key: str,
+    ) -> tuple[bool, int]:
+        """Atomically reserve one attempt across two limiters in consistent lock order."""
+        now = time.monotonic()
+        with first._lock, second._lock:
+            ok1, retry1 = first._check_allowed_locked(first_key, now)
+            ok2, retry2 = second._check_allowed_locked(second_key, now)
+            if not ok1 or not ok2:
+                return False, max(retry1 if not ok1 else 0, retry2 if not ok2 else 0, 1)
+            first._record_locked(first_key, now)
+            second._record_locked(second_key, now)
+            return True, 0
 
     def reset(self, key: str) -> None:
         with self._lock:
@@ -236,6 +387,38 @@ def require_officer(user: AuthenticatedUser = Depends(get_current_user)) -> Auth
             detail="Officer or administrator role required",
         )
     return user
+
+
+def require_citizen(user: AuthenticatedUser = Depends(get_current_user)) -> AuthenticatedUser:
+    """Enforce citizen role for citizen-only endpoints such as self-tracking and disputes."""
+    if user.role != "citizen":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Citizen role required",
+        )
+    return user
+
+
+def is_grievance_owner(user: AuthenticatedUser, vault: dict[str, Any] | None) -> bool:
+    """Return True only when the authenticated citizen's server UUID owns the grievance vault."""
+    if user.role != "citizen" or not vault or not vault.get("auth_user_id"):
+        return False
+    return str(vault["auth_user_id"]) == to_auth_uuid(user.user_id)
+
+
+def require_grievance_reader(user: AuthenticatedUser, vault: dict[str, Any] | None) -> None:
+    """Allow reading a ticket only for officers or the verified owning citizen."""
+    if user.role == "officer":
+        return
+    if is_grievance_owner(user, vault):
+        return
+    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
+
+
+def require_grievance_owner(citizen: AuthenticatedUser, vault: dict[str, Any] | None) -> None:
+    """Allow citizen-only mutations exclusively for the owning citizen."""
+    if not is_grievance_owner(citizen, vault):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
 
 
 _PHONE_RE = re.compile(r"(?:\+?91[\s-]?)?[6-9]\d{9}\b")

@@ -53,8 +53,8 @@ def test_require_remote_storage_blocks_ephemeral_local_uploads() -> None:
 
     # Bypass validate_security_config directly to ensure runtime write path also refuses local /uploads
     repo = DatabaseRepository(bad_cfg)
-    with pytest.raises(RuntimeError, match="refusing local /uploads fallback"):
-        repo.upload_attachment_bytes("evidence.jpg", b"abc", "image/jpeg")
+    with pytest.raises(RuntimeError, match="refusing local disk fallback"):
+        repo.store_attachment_bytes("0" * 32 + ".jpg", b"abc", "image/jpeg")
 
 
 def test_modal_circuit_breaker_trips_and_recovers(monkeypatch: pytest.MonkeyPatch) -> None:

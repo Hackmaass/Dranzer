@@ -9,6 +9,8 @@ class GrievanceAgentState(TypedDict, total=False):
     # Identifiers & Privacy Metadata
     grievance_id: str
     vault_id: str | None
+    vault_payload: dict[str, Any] | None
+    attachment_id: str | None
     anonymized_alias: str
     citizen_phone: str | None
     citizen_email: str | None

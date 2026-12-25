@@ -11,8 +11,8 @@ import {
   Volume2,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type ChangeEvent } from "react";
+import { AuthenticatedMediaImage } from "../components/AuthenticatedMediaImage";
 import {
-  API_BASE_URL,
   api,
   type Category,
   type Department,
@@ -60,7 +60,7 @@ export function CaseDetailPage({
   const [customOfficer, setCustomOfficer] = useState("");
   const [status, setStatus] = useState("In Review");
   const [resolutionText, setResolutionText] = useState("");
-  const [afterImageUrl, setAfterImageUrl] = useState("");
+  const [afterAttachmentId, setAfterAttachmentId] = useState<string | null>(null);
 
   const [selectedChannels, setSelectedChannels] = useState<OutreachChannel[]>(["whatsapp", "voice_call"]);
   const [customOutreachMsg, setCustomOutreachMsg] = useState("");
@@ -80,7 +80,7 @@ export function CaseDetailPage({
       setOfficerSelect(data.grievance.assigned_officer);
       setStatus(data.grievance.status);
       setResolutionText(data.grievance.resolution_text || "");
-      setAfterImageUrl(data.grievance.after_image_url || "");
+      setAfterAttachmentId(null);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : "Failed to load complete case file");
     } finally {
@@ -116,7 +116,7 @@ export function CaseDetailPage({
     setActionMsg(null);
     try {
       const uploaded = await api.uploadMedia(token, file, dossier.grievance.identity_hiding);
-      setAfterImageUrl(uploaded.image_url);
+      setAfterAttachmentId(uploaded.attachment_id);
       setActionMsg("Repair photo uploaded. Save your status update to run visual check.");
     } catch (err) {
       setActionMsg(err instanceof Error ? err.message : "Photo upload failed");
@@ -156,9 +156,10 @@ export function CaseDetailPage({
       const updated = await api.updateStatus(token, dossier.grievance.grievance_id, {
         status,
         resolution_text: resolutionText || undefined,
-        after_image_url: afterImageUrl || undefined,
+        after_attachment_id: afterAttachmentId || undefined,
       });
       onTicketUpdated({ ...updated, anonymized_alias: dossier.grievance.anonymized_alias });
+      setAfterAttachmentId(null);
       setActionMsg("Case answer & status saved; citizen status alert queued.");
       await loadDossier();
     } catch (err) {
@@ -266,7 +267,6 @@ export function CaseDetailPage({
   const badge = formatStatusBadge(g.status);
   const loc = formatLocationPlain(g);
   const sla = formatSlaPlain(g);
-  const mediaSrc = g.image_url?.startsWith("/uploads/") ? `${API_BASE_URL}${g.image_url}` : g.image_url;
 
   return (
     <div className="space-y-5 text-slate-900">
@@ -368,18 +368,17 @@ export function CaseDetailPage({
               </div>
             )}
 
-            {mediaSrc && (
+            {g.image_url && (
               <div className="p-3 rounded border border-slate-300 space-y-1.5">
                 <div className="text-xs font-semibold text-slate-600">Attached Photo Evidence</div>
-                {g.image_url?.startsWith("/uploads/") ? (
-                  <img
-                    src={mediaSrc}
-                    alt="Uploaded complaint evidence"
-                    className="max-h-56 rounded border border-slate-300"
-                  />
-                ) : (
-                  <div className="text-xs font-mono text-slate-600">{g.image_url}</div>
-                )}
+                <AuthenticatedMediaImage
+                  token={token}
+                  grievanceId={g.grievance_id}
+                  kind="before"
+                  mediaVersion={g.before_media_version ?? g.updated_at}
+                  alt="Uploaded complaint evidence"
+                  className="max-h-56 rounded border border-slate-300"
+                />
                 {g.ai_image_assessment && (
                   <div className="text-xs text-slate-700">{g.ai_image_assessment}</div>
                 )}
@@ -423,7 +422,13 @@ export function CaseDetailPage({
                     Before/After Proof Photo (Optional)
                   </label>
                   <label className="block border border-dashed border-blue-200 rounded-xl px-3 py-2 text-sm text-center cursor-pointer text-slate-700 hover:bg-slate-50">
-                    <span>{afterImageUrl ? "After Photo Ready (Replace)" : "Upload After-Repair Photo"}</span>
+                    <span>
+                      {afterAttachmentId
+                        ? "New After Photo Staged (Replace)"
+                        : g.after_image_url
+                          ? "After Photo Uploaded (Replace)"
+                          : "Upload After-Repair Photo"}
+                    </span>
                     <input
                       type="file"
                       accept="image/*"
@@ -442,6 +447,20 @@ export function CaseDetailPage({
               placeholder="Write the official department response / inspection result..."
               className="w-full border border-blue-200 rounded-xl px-3 py-2 text-sm bg-white"
             />
+
+            {g.after_image_url && (
+              <div className="p-3 rounded border border-slate-300 space-y-1.5">
+                <div className="text-xs font-semibold text-slate-600">After-Repair Proof Photo</div>
+                <AuthenticatedMediaImage
+                  token={token}
+                  grievanceId={g.grievance_id}
+                  kind="after"
+                  mediaVersion={g.after_media_version ?? g.updated_at}
+                  alt="After-repair proof evidence"
+                  className="max-h-56 rounded border border-slate-300"
+                />
+              </div>
+            )}
 
             {g.ai_verification_assessment && (
               <div className="p-2.5 rounded bg-sky-50 border border-sky-300 text-xs text-sky-900">

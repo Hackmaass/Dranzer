@@ -16,6 +16,9 @@ def settings() -> Settings:
         app_env="development",
         jwt_secret="test-jwt-secret-key-at-least-32-chars-wp01a",
         demo_officer_passcode="test-officer-passcode-wp01a",
+        citizen_identity_pepper="test-citizen-identity-pepper-at-least-32-chars",
+        citizen_otp_provider="mock",
+        dev_citizen_mock_otp="123456",
         database_url="",
         gemini_api_key="",
         elevenlabs_api_key="",
@@ -44,10 +47,16 @@ def client(settings: Settings, repo: DatabaseRepository) -> TestClient:
 
 @pytest.fixture()
 def citizen_headers(client: TestClient) -> dict[str, str]:
-    tok = client.post(
-        "/api/auth/demo-token",
-        json={"role": "citizen", "user_id": "citizen-test-01", "name": "Asha Patil", "phone": "+919876543210"},
-    ).json()["access_token"]
+    assert (
+        client.post("/api/auth/citizen/otp/start", json={"phone": "+919876543210"}).status_code
+        == 200
+    )
+    res = client.post(
+        "/api/auth/citizen/otp/verify",
+        json={"phone": "+919876543210", "code": "123456", "name": "Asha Patil"},
+    )
+    assert res.status_code == 200
+    tok = res.json()["access_token"]
     return {"Authorization": f"Bearer {tok}"}
 
 

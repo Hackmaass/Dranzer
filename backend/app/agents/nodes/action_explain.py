@@ -86,7 +86,9 @@ def make_action_explain_node(
                     "resolution_text": state.get("resolution_text"),
                     "ai_auto_closed": bool(state["ai_auto_closed"]),
                     "embedding": state.get("embedding"),
-                }
+                },
+                vault_payload=state.get("vault_payload"),
+                attachment_id=state.get("attachment_id"),
             )
             persisted["anonymized_alias"] = state.get("anonymized_alias")
 

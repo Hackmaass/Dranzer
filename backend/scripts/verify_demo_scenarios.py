@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.config import get_settings  # noqa: E402
 from app.main import create_app  # noqa: E402
+from app.security import create_access_token  # noqa: E402
 from app.services.geo_service import NANDED_TALUKA_CENTROIDS  # noqa: E402
 
 
@@ -46,18 +47,41 @@ def main() -> int:
     traces: list[tuple[str, str]] = []
 
     with TestClient(app) as client:
-        # Tokens
-        citizen_resp = client.post(
-            "/api/auth/demo-token",
-            json={
-                "role": "citizen",
-                "user_id": str(uuid.uuid4()),
-                "name": "Priya Deshmukh",
-                "phone": "+919988776655",
-            },
-        )
-        assert citizen_resp.status_code == 200, citizen_resp.text
-        cit_headers = {"Authorization": f"Bearer {citizen_resp.json()['access_token']}"}
+        # Anonymous citizen session endpoint sanity check
+        anon_resp = client.post("/api/auth/citizen/anonymous")
+        assert anon_resp.status_code == 200, anon_resp.text
+        assert anon_resp.json()["is_anonymous"] is True
+
+        # Use verified OTP endpoint when dev mock OTP is enabled; otherwise mint an explicit test-script registered JWT.
+        if (
+            s.is_development_env()
+            and s.citizen_otp_provider.strip().lower() == "mock"
+            and s.dev_citizen_mock_otp.strip()
+        ):
+            assert (
+                client.post("/api/auth/citizen/otp/start", json={"phone": "+919988776655"}).status_code
+                == 200
+            )
+            citizen_resp = client.post(
+                "/api/auth/citizen/otp/verify",
+                json={
+                    "phone": "+919988776655",
+                    "code": s.dev_citizen_mock_otp.strip(),
+                    "name": "Priya Deshmukh",
+                },
+            )
+            assert citizen_resp.status_code == 200, citizen_resp.text
+            cit_token = citizen_resp.json()["access_token"]
+        else:
+            cit_token = create_access_token(
+                user_id=str(uuid.uuid4()),
+                role="citizen",
+                auth_type="registered",
+                display_name="Priya Deshmukh",
+                phone="+919988776655",
+                settings=s,
+            )
+        cit_headers = {"Authorization": f"Bearer {cit_token}"}
 
         officer_resp = client.post(
             "/api/auth/officer-login",
@@ -179,7 +203,7 @@ def main() -> int:
         assert upload_resp.status_code == 200, upload_resp.text
         uploaded = upload_resp.json()
         assert uploaded["exif_stripped"] is True
-        assert uploaded["image_url"].startswith("supabase://"), uploaded
+        assert uploaded["attachment_id"], uploaded
 
         draft2_resp = client.post(
             "/api/grievances/intake-draft",
@@ -191,7 +215,7 @@ def main() -> int:
                 "locality": "Bhokar Bus Stand",
                 "geo_lat": 19.2189,
                 "geo_lng": 77.6760,
-                "image_url": uploaded["image_url"],
+                "attachment_id": uploaded["attachment_id"],
                 "anonymous": True,
             },
         )
@@ -212,7 +236,7 @@ def main() -> int:
                 "broad_location_locality": "Bhokar Bus Stand",
                 "geo_lat": 19.2189,
                 "geo_lng": 77.6760,
-                "image_url": uploaded["image_url"],
+                "attachment_id": uploaded["attachment_id"],
                 "ai_image_assessment": draft2["ai_image_assessment"],
                 "sentiment": draft2["sentiment"],
                 "confidence_score": 0.96,
@@ -241,6 +265,12 @@ def main() -> int:
 
         assert s2["langfuse_trace_url"]
         traces.append(("Scenario 2 (Sensitive C017)", s2["langfuse_trace_url"]))
+        media_unauth = client.get(f"/api/grievances/{s2['grievance_id']}/media/before")
+        assert media_unauth.status_code == 401, media_unauth.status_code
+        media_auth = client.get(
+            f"/api/grievances/{s2['grievance_id']}/media/before", headers=cit_headers
+        )
+        assert media_auth.status_code == 200, media_auth.text
         print(
             f"  PASSED: {s2['grievance_id']} blocked auto-close (In Review), EXIF stripped, "
             f"stored on Supabase Storage, snapped to TALUKA_CENTROID, zero PII."

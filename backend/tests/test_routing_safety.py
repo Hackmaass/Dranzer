@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from fastapi.testclient import TestClient
+from jose import jwt
 import pytest
 
 from app.agents.nodes.policy_gate import evaluate_policy_gate
@@ -14,7 +15,10 @@ from app.security import twilio_signature
 from app.services.gemini_service import GeminiService
 from app.services.routing_service import sign_draft, suggest_route
 
-USER = "citizen-test-01"
+
+def _user_id(headers: dict[str, str]) -> str:
+    """The server mints citizen IDs, so read it from the session token."""
+    return str(jwt.get_unverified_claims(headers["Authorization"].split()[1])["sub"])
 
 
 def _submit(client: TestClient, headers: dict[str, str], text: str, category: str, **extra) -> dict:
@@ -34,7 +38,7 @@ def _submit(client: TestClient, headers: dict[str, str], text: str, category: st
     return res.json()
 
 
-def _token(settings: Settings, text: str, category: str, *, user: str = USER, confidence: float = 0.95) -> str:
+def _token(settings: Settings, text: str, category: str, *, user: str = "nobody", confidence: float = 0.95) -> str:
     return sign_draft(
         user_id=user,
         raw_text=text,
@@ -65,7 +69,7 @@ def test_sensitive_text_overrides_routine_category_even_with_signed_draft(
     expected: str,
 ) -> None:
     ticket = _submit(
-        client, citizen_headers, text, claimed, draft_token=_token(settings, text, claimed)
+        client, citizen_headers, text, claimed, draft_token=_token(settings, text, claimed, user=_user_id(citizen_headers))
     )
     master = repo.get_category(expected)
     assert ticket["category_id"] == expected
@@ -88,7 +92,7 @@ def test_signed_routine_draft_is_dispatched_but_not_called_resolved(
     client: TestClient, citizen_headers: dict[str, str], settings: Settings
 ) -> None:
     text = "Large pothole on the road near Vazirabad."
-    ticket = _submit(client, citizen_headers, text, "C001", draft_token=_token(settings, text, "C001"))
+    ticket = _submit(client, citizen_headers, text, "C001", draft_token=_token(settings, text, "C001", user=_user_id(citizen_headers)))
     assert ticket["policy_gate_reason"].startswith("AUTO_WORKFLOW_APPROVED")
     assert ticket["status"] == "In Progress"
     assert ticket["resolved_at"] is None
@@ -100,8 +104,8 @@ def test_draft_token_cannot_be_reused_or_forged(
 ) -> None:
     text = "Large pothole on the road near Vazirabad."
     token = {
-        "text": _token(settings, "Some other complaint", "C001"),
-        "category": _token(settings, text, "C009"),
+        "text": _token(settings, "Some other complaint", "C001", user=_user_id(citizen_headers)),
+        "category": _token(settings, text, "C009", user=_user_id(citizen_headers)),
         "user": _token(settings, text, "C001", user="someone-else"),
         "garbage": "not-a-token",
         "access_token": citizen_headers["Authorization"].removeprefix("Bearer "),

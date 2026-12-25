@@ -78,6 +78,25 @@ A typed dictionary (`TypedDict`) passed sequentially across the 5 compiled LangG
 | **AI & Speech** | **Gemini 2.5 Flash + `gemini-embedding-2` + ElevenLabs** | Unified 768d multimodal embedding space across English, Marathi, Hindi, audio, and images, paired with multilingual ElevenLabs audio (`TTSService`). *(Heavier custom CV/video/Indic-STT models offload to **Modal GPU** `$30/mo` starter credits so EC2 stays lean.)* |
 | **Mobile App** | **Expo SDK 58 + EAS** | Shared `#f2f6fc`/`#2563eb` design system (`theme.ts`), native `expo-audio`/`expo-location`/`expo-image-picker`, and cloud `.apk` builds via `android-eas.yml`. |
 
+### Tables (`database/schema.sql` and `database/migrations/`)
+
+| Table | Holds | Notes |
+| :--- | :--- | :--- |
+| `departments` | 20 Nanded administrative offices | Mock webhook IDs (`MOCK-WEBHOOK-Dxxx`), service scopes & jurisdiction mapping |
+| `categories` | 30 statutory grievance categories | Dynamic policy flags: `sensitive`, `identity_hiding`, `auto_resolution_allowed`, `sla_days` |
+| `historical_grievances` | 800 historical Nanded grievances | `VECTOR(768)` + HNSW index (`idx_hist_embedding_hnsw` using `vector_cosine_ops`) |
+| `citizen_accounts` | Verified citizen identity index (`auth_user_id UUID PK`, HMAC-SHA256 `phone_lookup_hash UNIQUE`) | **Row-Level Security (`ENABLE ROW LEVEL SECURITY`)** isolates direct PostgREST access; binds returning verified citizens to persistent UUIDs without storing plaintext phone numbers in the identity index |
+| `citizen_vault` | Sensitive Citizen PII (`full_name`, `phone`, `email`, exact lat/lng) | **Row-Level Security (`ENABLE ROW LEVEL SECURITY`)** blocks PostgREST reads; exposed only via `ANON-xxxx` alias unless authorized officer triage accesses `/api/admin/grievances/{id}/full` |
+| `duplicate_groups` | Suggested / Confirmed / Dismissed incident clusters | Preserves every individual ticket FK while grouping repeat locality spikes |
+| `grievances` | Live operational grievances | Tracks `location_precision` (`EXACT_CIVIC` vs `TALUKA_CENTROID`), `VECTOR(768)` HNSW index (`idx_grievances_embedding_hnsw`), policy flags, SLA watchdog & dispute counts |
+| `work_orders` | Simulated department webhook dispatches | Audit-logged JSON payloads per routed department |
+| `audit_logs` | Hash-chained immutable action ledger | Every row links `prev_hash` -> SHA-256 `entry_hash` (`audit_service.py`), verifiable continuously via `verify_chain()` |
+| `notifications_outbox` | WhatsApp / Twilio SMS / Voice Call / Email / Push log | Tracks delivery state (`SIMULATED_SENT`, `LIVE_SENT`, `WITHHELD_SAFETY_LOCK`, `SKIPPED_ANONYMOUS`) |
+| `match_historical_grievances` & `match_live_grievances` | PostgreSQL `pgvector` SQL RPCs | Cosine similarity search (`1 - (embedding <=> query_embedding)`) constrained by taluka and time window |
+
+### Dual-Mode Repository (`backend/app/db.py`)
+`DatabaseRepository` uses a `psycopg_pool.ConnectionPool(min_size=1, max_size=8)` backed by `pgvector` when `DATABASE_URL` is configured, and transparently falls back to an **in-memory CSV-seeded store protected by `threading.RLock()`** when `DATABASE_URL` is empty — enabling `100%` offline unit tests (`pytest`) and zero-setup local demonstrations.
+
 ---
 
 ## 4. Security, Privacy & Direct-Push CI/CD Invariants

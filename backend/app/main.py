@@ -4,12 +4,10 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
-from pathlib import Path
 import uuid
 
 from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 
 from app.config import Settings, get_settings
 from app.db import DatabaseRepository, get_repo
@@ -17,13 +15,24 @@ from app.routers.admin import router as admin_router
 from app.routers.grievances import router as grievances_router
 from app.routers.media import router as media_router
 from app.routers.reference import router as reference_router
-from app.schemas import DemoTokenRequest, DemoTokenResponse, OfficerLoginRequest
+from app.schemas import (
+    CitizenOtpStartRequest,
+    CitizenOtpStartResponse,
+    CitizenOtpVerifyRequest,
+    DemoTokenRequest,
+    DemoTokenResponse,
+    OfficerLoginRequest,
+)
 from app.security import (
     OfficerLoginRateLimiter,
     create_access_token,
     extract_client_ip,
+    hash_citizen_phone,
+    normalize_e164_phone,
+    to_auth_uuid,
     verify_officer_passcode,
 )
+from app.services.otp_service import CitizenOtpProvider, get_otp_provider
 from app.services.sla_service import sweep_open_grievances
 
 
@@ -50,6 +59,14 @@ async def lifespan(app: FastAPI):
                 except Exception:
                     # Keep periodic watchdog alive even if a transient DB poll fails.
                     pass
+                try:
+                    await asyncio.to_thread(
+                        repo.purge_expired_media_attachments,
+                        uploaded_ttl_seconds=cfg.unattached_attachment_ttl_seconds,
+                        claiming_ttl_seconds=cfg.stale_claiming_attachment_ttl_seconds,
+                    )
+                except Exception:
+                    pass
 
     if int(cfg.sla_sweep_interval_seconds) > 0:
         sweeper_task = asyncio.create_task(_sla_sweep_loop())
@@ -74,12 +91,34 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         max_attempts=settings.officer_login_max_attempts,
         window_seconds=settings.officer_login_window_seconds,
     )
+    citizen_otp_ip_limiter = OfficerLoginRateLimiter(
+        max_attempts=settings.citizen_otp_max_attempts,
+        window_seconds=settings.citizen_otp_window_seconds,
+    )
+    citizen_otp_phone_limiter = OfficerLoginRateLimiter(
+        max_attempts=settings.citizen_otp_max_attempts,
+        window_seconds=settings.citizen_otp_window_seconds,
+    )
+    anonymous_session_limiter = OfficerLoginRateLimiter(
+        max_attempts=settings.anonymous_session_max_requests,
+        window_seconds=settings.anonymous_session_window_seconds,
+    )
+    media_upload_ip_limiter = OfficerLoginRateLimiter(
+        max_attempts=settings.media_upload_max_requests,
+        window_seconds=settings.media_upload_window_seconds,
+    )
+    media_upload_user_limiter = OfficerLoginRateLimiter(
+        max_attempts=settings.media_upload_max_requests,
+        window_seconds=settings.media_upload_window_seconds,
+    )
     app = FastAPI(
         title="Nivaran — Agentic AI Grievance Redressal API",
         version="0.1.0",
         description="HackFusion 4.0 backend powering Citizen Mobile App & Officer Command Centre.",
         lifespan=lifespan,
     )
+    app.state.media_upload_ip_limiter = media_upload_ip_limiter
+    app.state.media_upload_user_limiter = media_upload_user_limiter
 
     app.add_middleware(
         CORSMiddleware,
@@ -89,10 +128,6 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         allow_headers=["*"],
         expose_headers=["X-TTS-Provider", "X-TTS-Language"],
     )
-
-    upload_dir = Path("uploads")
-    upload_dir.mkdir(parents=True, exist_ok=True)
-    app.mount("/uploads", StaticFiles(directory=str(upload_dir)), name="uploads")
 
     app.include_router(reference_router)
     app.include_router(media_router)
@@ -121,9 +156,159 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
             },
         }
 
+    def _issue_anonymous_citizen_response(cfg: Settings) -> DemoTokenResponse:
+        # Always mint a fresh server UUID; never trust client-supplied user_id, phone, or name.
+        anon_uid = str(uuid.uuid4())
+        token = create_access_token(
+            user_id=anon_uid,
+            role="citizen",
+            auth_type="anonymous",
+            display_name="Anonymous Citizen",
+            phone=None,
+            settings=cfg,
+            expires_hours=cfg.anonymous_token_expire_hours,
+        )
+        return DemoTokenResponse(
+            access_token=token,
+            role="citizen",
+            display_name="Anonymous Citizen",
+            auth_type="anonymous",
+            is_anonymous=True,
+        )
+
+    @app.post("/api/auth/citizen/otp/start", response_model=CitizenOtpStartResponse, tags=["auth"])
+    def start_citizen_otp(
+        body: CitizenOtpStartRequest,
+        request: Request,
+        cfg: Settings = Depends(get_settings),
+        otp_provider: CitizenOtpProvider = Depends(get_otp_provider),
+    ) -> CitizenOtpStartResponse:
+        """Initiate SMS OTP verification via Twilio Verify without leaking account existence."""
+        try:
+            e164_phone = normalize_e164_phone(body.phone)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+            ) from exc
+
+        client_ip = extract_client_ip(request, cfg)
+        phone_hash = hash_citizen_phone(e164_phone, cfg)
+        ip_key = f"start:{client_ip}"
+        phone_key = f"start:{phone_hash}"
+
+        # Atomically check & reserve both IP and phone buckets to eliminate concurrent bypass windows.
+        allowed, retry_after = OfficerLoginRateLimiter.check_and_record_pair(
+            citizen_otp_ip_limiter, ip_key, citizen_otp_phone_limiter, phone_key
+        )
+        if not allowed:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many OTP requests. Please wait before requesting another code.",
+                headers={"Retry-After": str(retry_after)},
+            )
+
+        otp_provider.start_verification(e164_phone)
+        return CitizenOtpStartResponse(
+            status="pending",
+            message="If the phone number is valid, a verification code has been sent.",
+        )
+
+    @app.post("/api/auth/citizen/otp/verify", response_model=DemoTokenResponse, tags=["auth"])
+    def verify_citizen_otp(
+        body: CitizenOtpVerifyRequest,
+        request: Request,
+        cfg: Settings = Depends(get_settings),
+        repo: DatabaseRepository = Depends(get_repo),
+        otp_provider: CitizenOtpProvider = Depends(get_otp_provider),
+    ) -> DemoTokenResponse:
+        """Verify Twilio SMS OTP, resolve/create persistent citizen account, and issue JWT."""
+        try:
+            e164_phone = normalize_e164_phone(body.phone)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+            ) from exc
+
+        code = body.code.strip()
+        if not code:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Verification code is required.",
+            )
+
+        client_ip = extract_client_ip(request, cfg)
+        phone_hash = hash_citizen_phone(e164_phone, cfg)
+        ip_key = f"verify:{client_ip}"
+        phone_key = f"verify:{phone_hash}"
+
+        # Reserve brute-force verification attempt atomically before contacting upstream provider.
+        allowed, retry_after = OfficerLoginRateLimiter.check_and_record_pair(
+            citizen_otp_ip_limiter, ip_key, citizen_otp_phone_limiter, phone_key
+        )
+        if not allowed:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many failed verification attempts. Please wait before retrying.",
+                headers={"Retry-After": str(retry_after)},
+            )
+
+        approved = otp_provider.check_verification(e164_phone, code)
+        if not approved:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid or expired verification code.",
+            )
+
+        citizen_otp_ip_limiter.reset(ip_key)
+        citizen_otp_phone_limiter.reset(phone_key)
+
+        candidates: list[str] = [to_auth_uuid(f"citizen-{e164_phone}")]
+        if e164_phone.startswith("+91") and len(e164_phone) == 13:
+            candidates.append(to_auth_uuid(f"citizen-{e164_phone.removeprefix('+91')}"))
+
+        auth_user_id = repo.get_or_create_citizen_account(
+            phone_lookup_hash=phone_hash,
+            verified_e164_phone=e164_phone,
+            legacy_candidate_ids=tuple(candidates),
+        )
+        display_name = (body.name or "").strip() or "Verified Citizen"
+        token = create_access_token(
+            user_id=auth_user_id,
+            role="citizen",
+            auth_type="registered",
+            display_name=display_name,
+            phone=e164_phone,
+            settings=cfg,
+            expires_hours=cfg.citizen_token_expire_hours,
+        )
+        return DemoTokenResponse(
+            access_token=token,
+            role="citizen",
+            display_name=display_name,
+            auth_type="registered",
+            is_anonymous=False,
+        )
+
+    @app.post("/api/auth/citizen/anonymous", response_model=DemoTokenResponse, tags=["auth"])
+    def issue_anonymous_citizen_session(
+        request: Request,
+        cfg: Settings = Depends(get_settings),
+    ) -> DemoTokenResponse:
+        """Issue an ephemeral, server-minted anonymous citizen session JWT."""
+        client_ip = extract_client_ip(request, cfg)
+        allowed, retry_after = anonymous_session_limiter.consume_attempt(f"anon:{client_ip}")
+        if not allowed:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many anonymous session requests. Please wait before retrying.",
+                headers={"Retry-After": str(retry_after)},
+            )
+        return _issue_anonymous_citizen_response(cfg)
+
     @app.post("/api/auth/demo-token", response_model=DemoTokenResponse, tags=["auth"])
     def issue_demo_token(
         body: DemoTokenRequest,
+        request: Request,
         cfg: Settings = Depends(get_settings),
     ) -> DemoTokenResponse:
         if body.role != "citizen":
@@ -131,18 +316,16 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Officer authentication requires POST /api/auth/officer-login with valid credentials.",
             )
-        # shortcut: WP-01B will replace deterministic citizen demo identity with verified ownership
-        uid = body.user_id or f"citizen-{uuid.uuid4().hex[:8]}"
-        name = body.name or "Nanded Citizen"
-        token = create_access_token(
-            user_id=uid,
-            role="citizen",
-            display_name=name,
-            phone=body.phone,
-            settings=cfg,
-            expires_hours=cfg.citizen_token_expire_hours,
-        )
-        return DemoTokenResponse(access_token=token, role="citizen", display_name=name)
+        client_ip = extract_client_ip(request, cfg)
+        allowed, retry_after = anonymous_session_limiter.consume_attempt(f"anon:{client_ip}")
+        if not allowed:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many anonymous session requests. Please wait before retrying.",
+                headers={"Retry-After": str(retry_after)},
+            )
+        # Legacy compatibility: ignore client-supplied user_id, phone, and name to prevent impersonation.
+        return _issue_anonymous_citizen_response(cfg)
 
     @app.post("/api/auth/officer-login", response_model=DemoTokenResponse, tags=["auth"])
     def login_officer(
@@ -151,21 +334,20 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         cfg: Settings = Depends(get_settings),
     ) -> DemoTokenResponse:
         """Issue a server-controlled officer JWT only after verifying DEMO_OFFICER_PASSCODE."""
+        if not cfg.demo_officer_passcode.strip():
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Officer demo authentication is not configured on the server.",
+            )
         client_ip = extract_client_ip(request, cfg)
-        allowed, retry_after = login_limiter.check_allowed(client_ip)
+        allowed, retry_after = login_limiter.consume_attempt(client_ip)
         if not allowed:
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                 detail="Too many failed officer login attempts. Please wait before retrying.",
                 headers={"Retry-After": str(retry_after)},
             )
-        if not cfg.demo_officer_passcode.strip():
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Officer demo authentication is not configured on the server.",
-            )
         if not verify_officer_passcode(body.passcode, cfg):
-            login_limiter.record_failure(client_ip)
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid officer passcode.",
@@ -174,6 +356,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         token = create_access_token(
             user_id="officer-demo-01",
             role="officer",
+            auth_type="officer",
             display_name="District Duty Officer",
             settings=cfg,
             expires_hours=cfg.officer_token_expire_hours,
@@ -182,6 +365,8 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
             access_token=token,
             role="officer",
             display_name="District Duty Officer",
+            auth_type="officer",
+            is_anonymous=False,
         )
 
     return app

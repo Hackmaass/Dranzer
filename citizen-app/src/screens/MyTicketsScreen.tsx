@@ -29,7 +29,7 @@ export function MyTicketsScreen({
   renderTtsButton,
 }: MyTicketsScreenProps) {
   const wide = useWindowDimensions().width >= 900;
-  const { baseUrl, token } = useCitizenAuth();
+  const { baseUrl, token, getSessionId, isSessionCurrent, getActiveToken } = useCitizenAuth();
   const t = TRANSLATIONS[language];
 
   const [tickets, setTickets] = useState<CitizenGrievance[]>([]);
@@ -40,18 +40,24 @@ export function MyTicketsScreen({
   const [error, setError] = useState<string | null>(null);
 
   const loadTickets = useCallback(async () => {
-    if (!token) return;
+    const reqSession = getSessionId();
+    const activeToken = getActiveToken();
+    if (!activeToken || !token) return;
     setLoading(true);
     setError(null);
     try {
-      const items = await citizenApi.getMyGrievances(baseUrl, token);
+      const items = await citizenApi.getMyGrievances(baseUrl, activeToken);
+      if (!isSessionCurrent(reqSession)) return;
       setTickets(items);
     } catch (e) {
+      if (!isSessionCurrent(reqSession)) return;
       setError(e instanceof Error ? e.message : "Failed to load tickets");
     } finally {
-      setLoading(false);
+      if (isSessionCurrent(reqSession)) {
+        setLoading(false);
+      }
     }
-  }, [baseUrl, token]);
+  }, [baseUrl, token, getSessionId, isSessionCurrent, getActiveToken]);
 
   useEffect(() => {
     void loadTickets();
@@ -67,12 +73,16 @@ export function MyTicketsScreen({
     }
   }, [initialSelectedTicket]);
 
+  const renderedSessionId = getSessionId();
   const handleUpdated = (updated: CitizenGrievance) => {
+    if (!isSessionCurrent(renderedSessionId)) return;
     setSelected(updated);
     setTickets((prev) =>
-      prev.map((item) =>
-        item.grievance_id === updated.grievance_id ? updated : item
-      )
+      isSessionCurrent(renderedSessionId)
+        ? prev.map((item) =>
+            item.grievance_id === updated.grievance_id ? updated : item
+          )
+        : prev
     );
   };
 
