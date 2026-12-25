@@ -74,6 +74,10 @@ JSON logs with a request ID, OpenTelemetry on HTTP, database and AI calls, p50/p
 
 > 30 per person and 300 per network every 5 minutes for drafts, speech and the assistant. Sign-in without a number is limited to 10 per network every 5 minutes: raise `ANONYMOUS_SESSION_MAX_REQUESTS` before a demo on shared Wi-Fi.
 
+### A13. Corruption complaints wait for an officer - DONE
+
+> Approved by the owner on 26 Dec. `INTEGRITY_HOLD` keeps the category and its official flags. No false holds in the 800 supplied cases. Checked with a spoken Marathi complaint.
+
 ## Extras, only after A1-A5
 
 - **Learning from corrections:** retrain a small classifier on A4's examples. Promote it only if it beats the old one on a fixed test set with zero safety failures. It may add human review, never remove it.

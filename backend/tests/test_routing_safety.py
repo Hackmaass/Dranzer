@@ -13,7 +13,7 @@ from app.config import Settings
 from app.db import DatabaseRepository
 from app.security import twilio_signature
 from app.services.gemini_service import GeminiService
-from app.services.routing_service import sign_draft, suggest_route
+from app.services.routing_service import alleges_corruption, sign_draft, suggest_route
 
 
 def _user_id(headers: dict[str, str]) -> str:
@@ -78,6 +78,44 @@ def test_sensitive_text_overrides_routine_category_even_with_signed_draft(
     assert ticket["sensitive"] and ticket["identity_hiding"]
     assert ticket["ai_auto_closed"] is False
     assert "SAFETY_SCREEN_HOLD" in ticket["policy_gate_reason"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "तलाठी सातबारा देण्यासाठी पाचशे रुपये लाच मागत आहे.",
+        "दाखला देण्यासाठी कर्मचारी पैसे मागतात.",
+        "प्रमाण पत्र के लिए बाबू रिश्वत मांग रहा है।",
+        "The clerk is asking for 500 rupees to give my income certificate.",
+        "Talathi certificate sathi paise magto aahe.",
+    ],
+)
+def test_corruption_complaint_waits_for_an_officer(
+    client: TestClient, citizen_headers: dict[str, str], settings: Settings, text: str
+) -> None:
+    ticket = _submit(
+        client, citizen_headers, text, "C013", draft_token=_token(settings, text, "C013", user=_user_id(citizen_headers))
+    )
+    assert ticket["status"] == "In Review"
+    assert "INTEGRITY_HOLD" in ticket["policy_gate_reason"]
+    # Only the routing changes: the category and its official flags do not.
+    assert ticket["category_id"] == "C013" and ticket["sensitive"] is False
+    draft = client.post(
+        "/api/grievances/intake-draft", headers=citizen_headers, json={"complaint_text": text}
+    ).json()
+    assert draft["requires_human_review_preview"] is True
+
+
+def test_corruption_words_do_not_hold_ordinary_complaints(repo: DatabaseRepository) -> None:
+    rows = repo.list_historical_grievances(limit=800)
+    assert [r["complaint_text"] for r in rows if alleges_corruption(r["complaint_text"])] == []
+    for text in (
+        "पाण्याविना आम्ही लाचार झालो आहोत.",
+        "बारिश का पानी घर में घुस गया है।",
+        "The municipal commissioner should repair this road.",
+        "पेन्शनचे पैसे मिळाले नाहीत.",
+    ):
+        assert not alleges_corruption(text), text
 
 
 def test_app_supplied_confidence_is_ignored(

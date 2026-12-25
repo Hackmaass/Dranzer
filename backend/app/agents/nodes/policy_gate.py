@@ -46,8 +46,16 @@ def evaluate_policy_gate(
             "resolution_text": None,
             "policy_gate_reason": (
                 f"MANDATORY_HUMAN_REVIEW ({category_row['category_id']}): "
-                "Sensitive or identity-hiding category; auto-resolution strictly disabled."
-                + (f" {safety_hold_reason}" if safety_hold_reason else "")
+                + " ".join(
+                    part
+                    for part in (
+                        "Sensitive or identity-hiding category; auto-resolution strictly disabled."
+                        if sensitive or cat_identity_hiding or not auto_allowed
+                        else None,
+                        safety_hold_reason,
+                    )
+                    if part
+                )
             ),
         }
 

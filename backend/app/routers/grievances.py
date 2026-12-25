@@ -45,6 +45,7 @@ from app.services.idempotency import IdempotencyStore
 from app.services.media_service import ALLOWED_IMAGE_TYPES
 from app.services.routing_service import (
     FALLBACK_CATEGORY_ID,
+    alleges_corruption,
     authorize_route,
     screen_safety,
     sign_draft,
@@ -216,6 +217,7 @@ def create_intake_draft(
             or cat["identity_hiding"]
             or not cat["auto_resolution_allowed"]
             or conf_score < cfg.auto_resolve_confidence_threshold
+            or alleges_corruption(f"{transcript}\n{english}")
         ),
         identity_hiding_preview=hide_identity,
         draft_token=sign_draft(

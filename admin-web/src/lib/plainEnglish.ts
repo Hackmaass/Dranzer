@@ -82,6 +82,8 @@ export function whyHeld(g: Grievance): string {
   if (reason.includes("OFFICER_CORRECTED_CATEGORY")) return "An officer changed the category. Start the work when ready.";
   if (reason.includes("SAFETY_SCREEN_HOLD"))
     return "The complaint mentions possible danger, so an officer must decide.";
+  if (reason.includes("INTEGRITY_HOLD"))
+    return "The complaint mentions a bribe or corruption. Read it before the department receives it.";
   if (g.sensitive) return "This is a sensitive complaint, so an officer must decide.";
   if (g.identity_hiding) return "The person asked to stay anonymous, so an officer must decide.";
   if (reason.includes("LOW_CONFIDENCE_HOLD")) return "The AI was not sure of the category. Please check it.";

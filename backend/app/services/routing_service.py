@@ -180,6 +180,28 @@ _SAFETY: tuple[tuple[tuple[str, ...], str, int], ...] = (
 )
 
 
+# Wording that alleges corruption. The accused may work in the department the complaint would go to,
+# so an officer reads it first. The category and its Category Master flags stay as they are.
+_CORRUPTION_LATIN = re.compile(
+    r"\b(?:brib\w*|corrupt\w*|kickbacks?|extort\w*|embezzl\w*|misappropriat\w*|under the table|scams?"
+    r"|laa?ch|rish[wv]at\w*|ghoos|bhrashta\w*|bhrasht"
+    r"|(?:ask|demand)\w*\b.{0,30}?(?:\b(?:money|cash|rupees?|rs)\b|₹)"
+    r"|(?:pais[ae]|paishe|rupay\w*)\s+(?:maa?ng?|mag)\w*)"
+)
+_CORRUPTION_DEV = re.compile(
+    unicodedata.normalize(
+        "NFC",
+        rf"(?<![{_DEV}])(?:लाच(?!ार)|रिश्वत|घूस|भ्रष्ट|चिरीमिरी|घोटाळ|घोटाल"
+        r"|(?:पैसे|पैसा|पैशांची|पैशाची|रुपये|रुपयांची|रुपए)\s+(?:की\s+)?(?:माग|मांग|माँग))",
+    )
+)
+
+
+def alleges_corruption(text: str) -> bool:
+    norm = _normalise(text)
+    return bool(_CORRUPTION_LATIN.search(norm) or _CORRUPTION_DEV.search(norm))
+
+
 @lru_cache(maxsize=1)
 def _compiled() -> dict[str, tuple[re.Pattern[str], re.Pattern[str]]]:
     return {
@@ -317,6 +339,14 @@ def authorize_route(
                 f"SAFETY_SCREEN_HOLD: Complaint text contains {safety.category_id} safety signals "
                 f"({', '.join(safety.signals)}) but was submitted as {chosen}; "
                 "protected routing applied for human review.",
+            )
+
+        if alleges_corruption(combined):
+            return AuthorizedRoute(
+                chosen,
+                UNSURE if verified_confidence is None else verified_confidence,
+                "INTEGRITY_HOLD: Complaint alleges bribery or corruption; an officer must read it "
+                "before the department receives it.",
             )
 
     second = suggest_route(combined, categories)
