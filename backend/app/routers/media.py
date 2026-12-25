@@ -14,6 +14,7 @@ from app.security import (
     OfficerLoginRateLimiter,
     extract_client_ip,
     get_current_user,
+    limit_ai_use,
     to_auth_uuid,
 )
 from app.services.media_service import (
@@ -114,7 +115,7 @@ async def upload_media(
     }
 
 
-@router.post("/tts")
+@router.post("/tts", dependencies=[Depends(limit_ai_use)])
 def text_to_speech(
     body: TTSRequest,
     _user: AuthenticatedUser = Depends(get_current_user),

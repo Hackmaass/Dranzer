@@ -490,3 +490,22 @@ def scrub_dict_for_trace(payload: dict[str, Any]) -> dict[str, Any]:
             safe[key] = val
     return safe
 
+
+def limit_ai_use(
+    request: Request,
+    user: AuthenticatedUser = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+) -> None:
+    """Cap the calls that cost money, per person and per network."""
+    allowed, retry_after = OfficerLoginRateLimiter.check_and_record_pair(
+        request.app.state.ai_network_limiter,
+        extract_client_ip(request, settings),
+        request.app.state.ai_user_limiter,
+        user.user_id,
+    )
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many requests. Please wait a few minutes and try again.",
+            headers={"Retry-After": str(retry_after)},
+        )

@@ -41,6 +41,11 @@ class Settings(BaseSettings):
     anonymous_session_window_seconds: int = 300
     media_upload_max_requests: int = 20
     media_upload_window_seconds: int = 300
+    # Calls that spend Gemini or ElevenLabs credit. The network limit is higher because
+    # many people can share one address (public Wi-Fi, mobile networks).
+    ai_requests_per_user: int = 30
+    ai_requests_per_network: int = 300
+    ai_requests_window_seconds: int = 300
     max_unattached_attachments_per_user: int = 5
     unattached_attachment_ttl_seconds: int = 3600
     stale_claiming_attachment_ttl_seconds: int = 300

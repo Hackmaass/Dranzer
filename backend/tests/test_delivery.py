@@ -223,3 +223,18 @@ def test_latency_is_reported_by_route_without_case_ids(client, citizen_headers, 
     assert any(r["route"].endswith("/{grievance_id}") and r["p95_ms"] > 0 for r in routes)
     assert gid not in json.dumps(routes)
     assert client.get("/api/admin/performance", headers=citizen_headers).status_code == 403
+
+
+def test_paid_ai_calls_are_limited_per_person(client: TestClient, citizen_headers: dict) -> None:
+    body = {"text": "Test", "language": "en"}
+    client.app.state.ai_user_limiter._max_attempts = 2
+    codes = [client.post("/api/tts", json=body, headers=citizen_headers).status_code for _ in range(3)]
+    assert codes[2] == 429 and 429 not in codes[:2]
+
+    # The draft shares the same allowance; another person on the same network is unaffected.
+    draft = {"complaint_text": "Pothole near the school", "language": "en"}
+    blocked = client.post("/api/grievances/intake-draft", json=draft, headers=citizen_headers)
+    assert blocked.status_code == 429 and int(blocked.headers["Retry-After"]) > 0
+    other = client.post("/api/auth/citizen/anonymous").json()["access_token"]
+    ok = client.post("/api/grievances/intake-draft", json=draft, headers={"Authorization": f"Bearer {other}"})
+    assert ok.status_code == 200

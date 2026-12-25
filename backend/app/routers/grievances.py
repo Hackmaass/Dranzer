@@ -27,6 +27,7 @@ from app.security import (
     AuthenticatedUser,
     generate_anon_alias,
     get_current_user,
+    limit_ai_use,
     require_citizen,
     require_grievance_owner,
     require_grievance_reader,
@@ -106,7 +107,11 @@ def _resolve_owned_attachment(
     return attachment
 
 
-@router.post("/intake-draft", response_model=IntakeDraftResponse)
+@router.post(
+    "/intake-draft",
+    response_model=IntakeDraftResponse,
+    dependencies=[Depends(limit_ai_use)],
+)
 def create_intake_draft(
     body: IntakeDraftRequest,
     user: AuthenticatedUser = Depends(get_current_user),

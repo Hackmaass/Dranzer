@@ -123,6 +123,14 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     )
     app.state.submit_idempotency = IdempotencyStore()
     app.state.request_metrics = RequestMetrics()
+    app.state.ai_user_limiter = OfficerLoginRateLimiter(
+        max_attempts=settings.ai_requests_per_user,
+        window_seconds=settings.ai_requests_window_seconds,
+    )
+    app.state.ai_network_limiter = OfficerLoginRateLimiter(
+        max_attempts=settings.ai_requests_per_network,
+        window_seconds=settings.ai_requests_window_seconds,
+    )
     app.state.media_upload_ip_limiter = media_upload_ip_limiter
     app.state.media_upload_user_limiter = media_upload_user_limiter
 

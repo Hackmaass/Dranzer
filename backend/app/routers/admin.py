@@ -19,7 +19,7 @@ from app.schemas import (
     GrievanceOut,
     WorkOrderCreateRequest,
 )
-from app.security import AuthenticatedUser, generate_anon_alias, mask_contact, require_officer
+from app.security import AuthenticatedUser, generate_anon_alias, limit_ai_use, mask_contact, require_officer
 from app.services.audit_service import record_audit_event, verify_audit_chain
 from app.services.command_assistant import answer_command_query
 from app.services.embedding_service import EmbeddingService
@@ -210,7 +210,7 @@ def preview_autonomous_voice_call(
     }
 
 
-@router.post("/admin/assistant")
+@router.post("/admin/assistant", dependencies=[Depends(limit_ai_use)])
 def query_command_assistant(
     body: CommandAssistantRequest,
     _officer: AuthenticatedUser = Depends(require_officer),

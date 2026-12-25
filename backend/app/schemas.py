@@ -116,7 +116,8 @@ class IntakeDraftRequest(BaseModel):
     geo_lng: float | None = None
     attachment_id: str | None = None
     image_url: str | None = None
-    audio_base64: str | None = None
+    # A 60-second recording is about 1.5 MB of base64.
+    audio_base64: str | None = Field(default=None, max_length=8_000_000)
     audio_mime_type: str | None = None
     anonymous: bool = False
 
@@ -158,7 +159,8 @@ class GrievanceSubmitRequest(BaseModel):
     attachment_id: str | None = None
     image_url: str | None = None
     ai_image_assessment: str | None = None
-    audio_base64: str | None = None
+    # A 60-second recording is about 1.5 MB of base64.
+    audio_base64: str | None = Field(default=None, max_length=8_000_000)
     audio_mime_type: str | None = None
     sentiment: str = "Neutral"
     confidence_score: float = Field(default=0.85, ge=0.0, le=1.0)
