@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Landmark } from "lucide-react";
+
 import { Layout, TAB_TITLES, type AdminTab } from "./components/Layout";
 import { PageSkeleton, ShortcutHelp, Toast, type ToastState } from "./components/ui";
 import {
@@ -62,7 +62,7 @@ function OfficerLoginCard({
     <main className="grid min-h-dvh lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
       <section className="flex flex-col justify-between gap-10 bg-brand-900 px-6 py-8 text-white lg:px-12 lg:py-12">
         <div className="flex items-center gap-3">
-          <Landmark className="size-7 text-brand-200" aria-hidden="true" />
+          <img src="/logo.png" alt="" width={40} height={40} className="rounded-lg" />
           <span className="font-display text-lg font-semibold">Nivaran</span>
         </div>
         <div>

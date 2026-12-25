@@ -146,7 +146,14 @@ async function parseErrorMessage(res: Response): Promise<string> {
   } catch {
     // Fallback to raw text for non-JSON error responses.
   }
-  return errText || `HTTP ${res.status}`;
+  return errText && errText.length < 200 && !errText.startsWith("<") ? errText : `HTTP ${res.status}`;
+}
+
+/** The server has no voice right now: the phone should read this text itself. */
+export class SpeechUnavailableError extends Error {
+  constructor(readonly text: string) {
+    super("SPEECH_UNAVAILABLE");
+  }
 }
 
 async function apiRequest<T>(
@@ -305,10 +312,13 @@ export const citizenApi = {
       citizen_name?: string;
       citizen_phone?: string;
       confirmed_by_citizen: boolean;
-    }
+    },
+    idempotencyKey: string
   ) =>
     apiRequest<CitizenGrievance>(baseUrl, "/api/grievances", token, {
       method: "POST",
+      // Pressing Send twice, or retrying after a lost connection, never files two complaints.
+      headers: { "Idempotency-Key": idempotencyKey },
       body: JSON.stringify(payload),
     }),
 
@@ -330,17 +340,20 @@ export const citizenApi = {
     baseUrl: string,
     token: string,
     payload: { text: string; language: "en" | "mr" | "hi" }
-  ): Promise<{ bytes: ArrayBuffer; contentType: string; provider: string }> => {
+  ): Promise<{ bytes: ArrayBuffer; contentType: string }> => {
     const res = await fetchWithCitizenSession(baseUrl, "/api/tts", token, {
       method: "POST",
       body: JSON.stringify(payload),
     });
+    if (res.status === 503) {
+      const body = (await res.json().catch(() => null)) as { detail?: { text?: string } } | null;
+      throw new SpeechUnavailableError(body?.detail?.text || payload.text);
+    }
     if (!res.ok) {
       throw new Error(await parseErrorMessage(res));
     }
     const bytes = await res.arrayBuffer();
     const contentType = res.headers.get("content-type") || "audio/mpeg";
-    const provider = res.headers.get("x-tts-provider") || "unknown";
-    return { bytes, contentType, provider };
+    return { bytes, contentType };
   },
 };

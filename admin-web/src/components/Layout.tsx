@@ -5,7 +5,6 @@ import {
   Compass,
   CopyCheck,
   Database,
-  Landmark,
   LayoutList,
   MapPin,
   Menu,
@@ -138,7 +137,7 @@ export function Layout({
       <aside className="on-green bg-brand-900 text-white lg:sticky lg:top-0 lg:h-dvh lg:overflow-y-auto">
         <div className="flex items-center justify-between px-4 py-4 lg:px-6 lg:py-6">
           <div className="flex items-center gap-3">
-            <Landmark className="size-6 text-brand-200" aria-hidden="true" />
+            <img src="/logo.png" alt="" width={36} height={36} className="rounded-lg" />
             <div>
               <div className="font-display text-lg font-semibold leading-6">Nivaran</div>
               <div className="text-xs text-brand-200">Nanded district</div>

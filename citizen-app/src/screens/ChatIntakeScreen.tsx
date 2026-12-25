@@ -1,528 +1,440 @@
-import { citizenHeadingFont, citizenBodyFont } from "../theme";
-import React, { useEffect, useState } from "react";
-import {
-  ScrollView,
-  StyleSheet,
-  Switch,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from "react-native";
-import {
-  citizenApi,
-  type CategoryItem,
-  type CitizenGrievance,
-  type IntakeDraftResponse,
-} from "../api/client";
-import { EvidencePicker } from "../components/EvidencePicker";
-import { LanguageSelector } from "../components/LanguageSelector";
+import React, { useEffect, useRef, useState } from "react";
+import { BackHandler, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { citizenApi, type CategoryItem, type CitizenGrievance, type IntakeDraftResponse } from "../api/client";
+import { PhotoPicker, PlacePicker, type Photo, type Place } from "../components/EvidencePicker";
 import { TtsPlayButton } from "../components/TtsPlayButton";
-import { VoiceRecorder } from "../components/VoiceRecorder";
+import { Button, Notice, Skeleton } from "../components/ui";
+import { VoiceRecorder, type VoiceClip } from "../components/VoiceRecorder";
 import { useCitizenAuth } from "../context/CitizenAuthContext";
-import { TRANSLATIONS, type AppLanguage } from "../i18n/translations";
+import {
+  categoryName,
+  departmentName,
+  errorText,
+  fill,
+  formatDate,
+  talukaName,
+  TRANSLATIONS,
+  type AppLanguage,
+} from "../i18n/translations";
+import { color, ui } from "../theme";
 
 interface ChatIntakeScreenProps {
+  active: boolean;
   language: AppLanguage;
-  onChangeLanguage: (lang: AppLanguage) => void;
+  categories: CategoryItem[];
   onSubmitted: (ticket: CitizenGrievance) => void;
-  renderTtsButton?: (text: string, lang: AppLanguage) => React.ReactNode;
+  onOpenTicket: (ticket: CitizenGrievance) => void;
 }
 
-export function ChatIntakeScreen({
-  language,
-  onChangeLanguage,
-  onSubmitted,
-  renderTtsButton,
-}: ChatIntakeScreenProps) {
-  const {
-    baseUrl,
-    token,
-    authMode,
-    citizenName,
-    citizenPhone,
-    getSessionId,
-    isSessionCurrent,
-    getActiveToken,
-  } = useCitizenAuth();
+type Step = "tell" | "where" | "check" | "sent";
+
+const NO_PLACE: Place = { taluka: "", locality: "", lat: null, lng: null };
+/** The server uses this text and category when it could not understand the complaint. */
+const NOT_HEARD = "[Voice recording needs manual text verification]";
+const UNSURE_CATEGORY = "C028";
+const newKey = () => `app-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+
+export function ChatIntakeScreen({ active, language, categories, onSubmitted, onOpenTicket }: ChatIntakeScreenProps) {
+  const { baseUrl, authMode, citizenName, citizenPhone, getSessionId, isSessionCurrent, getActiveToken } =
+    useCitizenAuth();
   const t = TRANSLATIONS[language];
-  const isAnonymousSession = authMode === "anonymous";
+  const noNumber = authMode === "anonymous";
 
+  const [step, setStep] = useState<Step>("tell");
   const [text, setText] = useState("");
-  const [taluka, setTaluka] = useState("Nanded");
-  const [locality, setLocality] = useState("Vazirabad");
-  const [geoLat, setGeoLat] = useState<number | null>(null);
-  const [geoLng, setGeoLng] = useState<number | null>(null);
-  const [photoUri, setPhotoUri] = useState<string | null>(null);
-  const [photoMime, setPhotoMime] = useState<string | null>(null);
-  const [audioBase64, setAudioBase64] = useState<string | null>(null);
-  const [audioMime, setAudioMime] = useState<string | null>(null);
-  const [anonymous, setAnonymous] = useState(isAnonymousSession);
-  const effectiveAnonymous = isAnonymousSession || anonymous;
-
-  const [categories, setCategories] = useState<CategoryItem[]>([]);
+  const [clip, setClip] = useState<VoiceClip | null>(null);
+  const [hide, setHide] = useState(false);
+  const [place, setPlace] = useState<Place>(NO_PLACE);
+  const [photo, setPhoto] = useState<Photo | null>(null);
   const [draft, setDraft] = useState<IntakeDraftResponse | null>(null);
-  const [editedTranscript, setEditedTranscript] = useState("");
-  const [selectedCategoryId, setSelectedCategoryId] = useState("");
-  const [uploadedAttachmentId, setUploadedAttachmentId] = useState<string | null>(null);
+  const [words, setWords] = useState("");
+  const [categoryId, setCategoryId] = useState("");
+  const [notHeard, setNotHeard] = useState(false);
+  const [choosing, setChoosing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [lastCreated, setLastCreated] = useState<CitizenGrievance | null>(null);
+  const [sent, setSent] = useState<{ ticket: CitizenGrievance; changed: boolean } | null>(null);
+
+  const uploaded = useRef<{ uri: string; hidden: boolean; id: string } | null>(null);
+  const sendKey = useRef(newKey());
+  const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const anonymous = noNumber || hide;
+
+  const goTo = (next: Step) => {
+    setError(null);
+    setStep(next);
+    scroll.current?.scrollTo({ y: 0, animated: false });
+  };
 
   useEffect(() => {
-    let active = true;
-    citizenApi
-      .getCategories(baseUrl)
-      .then((rows) => {
-        if (active && Array.isArray(rows)) setCategories(rows);
-      })
-      .catch(() => {
-        // Optional category list fallback handled gracefully on Draft card
-      });
-    return () => {
-      active = false;
-    };
-  }, [baseUrl]);
+    if (!active) return;
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (busy) return true;
+      if (step === "where") goTo("tell");
+      else if (step === "check") goTo("where");
+      else return false;
+      return true;
+    });
+    return () => sub.remove();
+  }, [active, step, busy]);
 
-  const handlePrepareDraft = async () => {
-    const reqSession = getSessionId();
-    const activeToken = getActiveToken();
-    if (!activeToken || !token) return;
-    setBusy(true);
-    setError(null);
-    setLastCreated(null);
-    try {
-      let attachmentId: string | null = null;
-      let effLat = geoLat;
-      let effLng = geoLng;
-
-      if (photoUri) {
-        const uploaded = await citizenApi.uploadImage(
-          baseUrl,
-          activeToken,
-          photoUri,
-          photoMime || "image/jpeg",
-          effectiveAnonymous
-        );
-        if (!isSessionCurrent(reqSession)) return;
-        attachmentId = uploaded.attachment_id;
-      }
-      setUploadedAttachmentId(attachmentId);
-
-      const res = await citizenApi.createIntakeDraft(baseUrl, activeToken, {
-        complaint_text: text,
-        language,
-        taluka,
-        locality,
-        geo_lat: effLat,
-        geo_lng: effLng,
-        attachment_id: attachmentId,
-        audio_base64: audioBase64,
-        audio_mime_type: audioMime,
-        anonymous: effectiveAnonymous,
-      });
-      if (!isSessionCurrent(reqSession)) return;
-      setDraft(res);
-      setEditedTranscript(res.transcript_text || text);
-      setSelectedCategoryId(res.suggested_category_id);
-    } catch (err) {
-      if (!isSessionCurrent(reqSession)) return;
-      setError(err instanceof Error ? err.message : "Failed to prepare draft");
-    } finally {
-      if (isSessionCurrent(reqSession)) {
-        setBusy(false);
-      }
-    }
-  };
-
-  const handleConfirmSubmit = async () => {
-    const reqSession = getSessionId();
-    const activeToken = getActiveToken();
-    if (!activeToken || !token || !draft) return;
-    const finalTranscript = editedTranscript.trim() || draft.transcript_text || text;
-    if (finalTranscript.length < 5) {
-      setError("Please type or edit at least 5 characters describing the issue before submitting.");
+  const prepare = async () => {
+    const session = getSessionId();
+    const token = getActiveToken();
+    if (!token) return;
+    if (!place.taluka || place.locality.trim().length < 2) {
+      setError(t.needPlace);
       return;
     }
-    const chosenCatId = selectedCategoryId || draft.suggested_category_id;
-    const chosenCat = categories.find((c) => c.category_id === chosenCatId);
-    const transcriptChanged = finalTranscript !== (draft.transcript_text || "").trim();
-    const forceHide = Boolean(effectiveAnonymous || draft.identity_hiding_preview || chosenCat?.identity_hiding);
-
     setBusy(true);
     setError(null);
     try {
-      const created = await citizenApi.submitConfirmedGrievance(baseUrl, activeToken, {
-        raw_complaint_text: finalTranscript,
-        english_complaint_text: transcriptChanged ? finalTranscript : draft.english_complaint_text,
-        original_language: draft.detected_language || language,
-        category_id: chosenCatId,
-        broad_location_taluka: draft.broad_location_taluka,
-        broad_location_locality: draft.broad_location_locality,
-        geo_lat: draft.geo_lat,
-        geo_lng: draft.geo_lng,
-        attachment_id: uploadedAttachmentId,
-        ai_image_assessment: draft.ai_image_assessment,
-        audio_base64: audioBase64,
-        audio_mime_type: audioMime,
-        sentiment: draft.sentiment,
-        confidence_score: draft.confidence_score,
-        draft_token: draft.draft_token,
-        anonymous: forceHide,
-        citizen_name: effectiveAnonymous ? undefined : citizenName || undefined,
-        citizen_phone: effectiveAnonymous ? undefined : citizenPhone || undefined,
-        confirmed_by_citizen: true,
-      });
-      if (!isSessionCurrent(reqSession)) return;
-      setLastCreated(created);
-      setDraft(null);
-      setText("");
-      setPhotoUri(null);
-      setAudioBase64(null);
-      setUploadedAttachmentId(null);
-      onSubmitted(created);
-    } catch (err) {
-      if (!isSessionCurrent(reqSession)) return;
-      setError(err instanceof Error ? err.message : "Submission failed");
-    } finally {
-      if (isSessionCurrent(reqSession)) {
-        setBusy(false);
+      if (photo && (uploaded.current?.uri !== photo.uri || uploaded.current.hidden !== anonymous)) {
+        const res = await citizenApi.uploadImage(baseUrl, token, photo.uri, photo.mimeType, anonymous);
+        if (!isSessionCurrent(session)) return;
+        uploaded.current = { uri: photo.uri, hidden: anonymous, id: res.attachment_id };
       }
+      const res = await citizenApi.createIntakeDraft(baseUrl, token, {
+        complaint_text: text.trim(),
+        language,
+        taluka: place.taluka,
+        locality: place.locality.trim(),
+        geo_lat: place.lat,
+        geo_lng: place.lng,
+        attachment_id: photo ? uploaded.current?.id : null,
+        audio_base64: clip?.base64,
+        audio_mime_type: clip?.mimeType,
+        anonymous,
+      });
+      if (!isSessionCurrent(session)) return;
+      setDraft(res);
+      setNotHeard(res.transcript_text === NOT_HEARD);
+      setWords(res.transcript_text === NOT_HEARD ? text : res.transcript_text || text);
+      setCategoryId(res.suggested_category_id);
+      setChoosing(false);
+      sendKey.current = newKey();
+      goTo("check");
+    } catch (err) {
+      if (isSessionCurrent(session)) setError(errorText(err, language));
+    } finally {
+      if (isSessionCurrent(session)) setBusy(false);
     }
   };
 
-  return (
-    <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
-      <LanguageSelector value={language} onChange={onChangeLanguage} />
+  const send = async () => {
+    const session = getSessionId();
+    const token = getActiveToken();
+    if (!token || !draft) return;
+    const finalWords = words.trim();
+    if (finalWords.length < 5) {
+      setError(t.tooShort);
+      return;
+    }
+    const chosen = categories.find((c) => c.category_id === categoryId);
+    setBusy(true);
+    setError(null);
+    try {
+      const ticket = await citizenApi.submitConfirmedGrievance(
+        baseUrl,
+        token,
+        {
+          raw_complaint_text: finalWords,
+          english_complaint_text:
+            finalWords === (draft.transcript_text || "").trim() ? draft.english_complaint_text : finalWords,
+          original_language: draft.detected_language || language,
+          category_id: categoryId,
+          broad_location_taluka: draft.broad_location_taluka,
+          broad_location_locality: draft.broad_location_locality,
+          geo_lat: draft.geo_lat,
+          geo_lng: draft.geo_lng,
+          attachment_id: photo ? (uploaded.current?.id ?? null) : null,
+          ai_image_assessment: draft.ai_image_assessment,
+          audio_base64: clip?.base64,
+          audio_mime_type: clip?.mimeType,
+          sentiment: draft.sentiment,
+          confidence_score: draft.confidence_score,
+          draft_token: draft.draft_token,
+          anonymous: Boolean(anonymous || draft.identity_hiding_preview || chosen?.identity_hiding),
+          citizen_name: anonymous ? undefined : citizenName || undefined,
+          citizen_phone: anonymous ? undefined : citizenPhone || undefined,
+          confirmed_by_citizen: true,
+        },
+        sendKey.current
+      );
+      if (!isSessionCurrent(session)) return;
+      setSent({ ticket, changed: ticket.category_id !== categoryId });
+      setDraft(null);
+      setText("");
+      setClip(null);
+      setPhoto(null);
+      setPlace(NO_PLACE);
+      uploaded.current = null;
+      sendKey.current = newKey();
+      goTo("sent");
+      onSubmitted(ticket);
+    } catch (err) {
+      if (isSessionCurrent(session)) setError(errorText(err, language));
+    } finally {
+      if (isSessionCurrent(session)) setBusy(false);
+    }
+  };
 
-      {lastCreated ? (
-        <View style={styles.successCard}>
-          <Text style={styles.successTitle}>
-            Submitted: {lastCreated.grievance_id}
-          </Text>
-          <Text style={styles.successText}>
-            Status: {lastCreated.status} · Department: {lastCreated.department_id} · SLA:{" "}
-            {lastCreated.sla_days}d
-          </Text>
-          {lastCreated.identity_hiding ? (
-            <Text style={styles.privacyTag}>
-              Identity Protected ({lastCreated.anonymized_alias}) · Human Review Enforced
-            </Text>
-          ) : null}
-          {renderTtsButton
-            ? renderTtsButton(
-                `Ticket ${lastCreated.grievance_id} submitted. Current status is ${lastCreated.status}.`,
-                language
-              )
-            : null}
+  const typeName = (id: string) =>
+    categoryName(id, language, categories.find((c) => c.category_id === id)?.subcategory);
+  const deptName = (id: string) =>
+    departmentName(
+      id,
+      language,
+      categories.find((c) => c.responsible_department_id === id)?.responsible_department
+    );
+
+  const draftType = categoryId === UNSURE_CATEGORY ? t.unsureType : typeName(categoryId);
+
+  const number = step === "tell" ? 1 : step === "where" ? 2 : 3;
+  const chosen = categories.find((c) => c.category_id === categoryId);
+  const danger = Boolean(chosen?.sensitive || draft?.urgency === "CRITICAL");
+  const personReviews = Boolean(danger || draft?.requires_human_review_preview);
+
+  return (
+    <ScrollView
+      ref={scroll}
+      contentContainerStyle={ui.page}
+      keyboardShouldPersistTaps="handled"
+      automaticallyAdjustKeyboardInsets
+    >
+      {step !== "sent" ? (
+        <View style={styles.progress}>
+          <Text style={ui.small}>{fill(t.step, { n: number })}</Text>
+          <View style={styles.bars}>
+            {[1, 2, 3].map((n) => (
+              <View key={n} style={[styles.barPart, n <= number && styles.barDone]} />
+            ))}
+          </View>
         </View>
       ) : null}
 
-      {!draft ? (
-        <View style={styles.card}>
-          <Text style={styles.title}>{t.promptTitle}</Text>
-          <TextInput
-            multiline
-            numberOfLines={4}
-            value={text}
-            onChangeText={setText}
-            placeholder={t.placeholder}
-            style={styles.textarea}
-          />
-
-          <VoiceRecorder
-            hasAudio={Boolean(audioBase64)}
-            onAudioCaptured={(b64, mime) => {
-              setAudioBase64(b64);
-              setAudioMime(mime);
-            }}
-            onClearAudio={() => {
-              setAudioBase64(null);
-              setAudioMime(null);
-            }}
-          />
-
-          <EvidencePicker
-            taluka={taluka}
-            onChangeTaluka={setTaluka}
-            locality={locality}
-            onChangeLocality={setLocality}
-            geoLat={geoLat}
-            geoLng={geoLng}
-            onChangeGeo={(lat, lng) => {
-              setGeoLat(lat);
-              setGeoLng(lng);
-            }}
-            photoUri={photoUri}
-            onChangePhoto={(uri, mime) => {
-              setPhotoUri(uri);
-              setPhotoMime(mime);
-              setUploadedAttachmentId(null);
-            }}
-            hideIdentity={effectiveAnonymous}
-          />
-
-          <View style={styles.switchRow}>
-            <Text style={styles.switchLabel}>{t.anonymousToggle}</Text>
-            <Switch
-              value={effectiveAnonymous}
-              disabled={isAnonymousSession}
-              onValueChange={(val) => {
-                if (!isAnonymousSession) setAnonymous(val);
-              }}
-              trackColor={{ false: "#cbd5e1", true: "#93c5fd" }}
-              thumbColor={effectiveAnonymous ? "#2563eb" : "#f8fafc"}
+      {step === "tell" ? (
+        <>
+          <View>
+            <Text accessibilityRole="header" style={ui.h1}>
+              {t.tellTitle}
+            </Text>
+            <Text style={[ui.body, { color: color.muted }]}>{t.tellHint}</Text>
+          </View>
+          <VoiceRecorder clip={clip} onChange={setClip} t={t} />
+          <View>
+            <Text style={ui.label}>{t.orType}</Text>
+            <TextInput
+              accessibilityLabel={t.orType}
+              multiline
+              value={text}
+              onChangeText={setText}
+              placeholder={t.tellPlaceholder}
+              placeholderTextColor={color.muted}
+              maxLength={4000}
+              style={[ui.input, styles.textarea]}
             />
           </View>
+          {noNumber ? (
+            <Text style={ui.small}>{t.hiddenAlready}</Text>
+          ) : (
+            <View style={styles.switchRow}>
+              <View style={styles.grow}>
+                <Text style={ui.strong}>{t.hideMe}</Text>
+                <Text style={ui.small}>{t.hideMeNote}</Text>
+              </View>
+              <Switch
+                accessibilityLabel={t.hideMe}
+                value={hide}
+                onValueChange={setHide}
+                trackColor={{ false: color.control, true: color.brand }}
+                thumbColor="#FFFFFF"
+              />
+            </View>
+          )}
+          {error ? <Notice tone="attention">{error}</Notice> : null}
+          <Button
+            kind="primary"
+            label={t.next}
+            onPress={() => {
+              if (!clip && text.trim().length < 5) setError(t.needWords);
+              else goTo("where");
+            }}
+          />
+        </>
+      ) : null}
 
-          {error ? <Text style={styles.error}>{error}</Text> : null}
-
-          <TouchableOpacity
-            disabled={busy}
-            onPress={() => void handlePrepareDraft()}
-            style={[styles.primaryBtn, busy && styles.disabledBtn]}
-          >
-            <Text style={styles.primaryBtnText}>
-              {busy ? t.analyzing : t.analyzeBtn}
+      {step === "where" ? (
+        busy ? (
+          <View accessibilityLiveRegion="polite" style={{ gap: 16 }}>
+            <Text style={ui.h2}>{t.preparing}</Text>
+            <Skeleton height={96} />
+            <Skeleton height={56} />
+            <Skeleton height={56} />
+          </View>
+        ) : (
+          <>
+            <Text accessibilityRole="header" style={ui.h1}>
+              {t.whereTitle}
             </Text>
-          </TouchableOpacity>
-        </View>
-      ) : (
-        <View style={styles.card}>
-          <Text style={styles.title}>{t.confirmCardTitle}</Text>
+            <PlacePicker place={place} onChange={setPlace} language={language} t={t} />
+            <PhotoPicker photo={photo} onChange={setPhoto} t={t} />
+            {error ? <Notice tone="attention">{error}</Notice> : null}
+            <View style={styles.actions}>
+              <Button label={t.back} onPress={() => goTo("tell")} />
+              <Button kind="primary" style={styles.grow} label={t.prepare} onPress={() => void prepare()} />
+            </View>
+          </>
+        )
+      ) : null}
 
-          <View style={styles.draftBox}>
-            <Text style={styles.bold}>Transcript (Edit if voice heard wrong):</Text>
+      {step === "check" && draft ? (
+        <>
+          <View>
+            <Text accessibilityRole="header" style={ui.h1}>
+              {t.checkTitle}
+            </Text>
+            <Text style={[ui.body, { color: color.muted }]}>{t.checkHint}</Text>
+          </View>
+          {danger ? (
+            <View style={styles.danger}>
+              <Notice tone="danger">{t.danger}</Notice>
+              <Button label={t.call112} onPress={() => void Linking.openURL("tel:112")} />
+            </View>
+          ) : null}
+          <View>
+            <Text style={ui.label}>{t.yourWords}</Text>
+            {notHeard && words.trim().length < 5 ? (
+              <Text style={[ui.body, { color: color.amber, marginBottom: 8 }]}>{t.notHeard}</Text>
+            ) : null}
             <TextInput
+              accessibilityLabel={t.yourWords}
               multiline
-              numberOfLines={3}
-              value={editedTranscript}
-              onChangeText={setEditedTranscript}
-              style={styles.draftInput}
+              editable={!busy}
+              value={words}
+              onChangeText={setWords}
+              maxLength={4000}
+              style={[ui.input, styles.textarea]}
             />
-
-            <Text style={styles.draftRow}>
-              <Text style={styles.bold}>Category: </Text>
-              {(categories.find((c) => c.category_id === selectedCategoryId)?.category_id || draft.suggested_category_id)} —{" "}
-              {(categories.find((c) => c.category_id === selectedCategoryId)?.subcategory || draft.suggested_subcategory)}
-            </Text>
-
-            {categories.length > 0 ? (
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.chipRow}
-              >
-                {categories.map((cat) => {
-                  const active = (selectedCategoryId || draft.suggested_category_id) === cat.category_id;
-                  return (
-                    <TouchableOpacity
-                      key={cat.category_id}
-                      onPress={() => setSelectedCategoryId(cat.category_id)}
-                      style={[styles.catChip, active && styles.catChipActive]}
-                    >
-                      <Text style={[styles.catChipText, active && styles.catChipTextActive]}>
-                        {cat.category_id}: {cat.subcategory}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
+          </View>
+          <View style={ui.card}>
+            <View style={styles.fact}>
+              <View style={styles.grow}>
+                <Text style={ui.small}>{t.problemType}</Text>
+                <Text style={ui.strong}>{draftType}</Text>
+              </View>
+              <Button
+                kind="quiet"
+                label={choosing ? t.cancel : t.change}
+                accessibilityLabel={`${t.problemType}: ${choosing ? t.cancel : t.change}`}
+                disabled={busy || categories.length === 0}
+                onPress={() => setChoosing((v) => !v)}
+              />
+            </View>
+            {choosing ? (
+              <ScrollView nestedScrollEnabled style={styles.types} accessibilityRole="radiogroup">
+                {categories.map((c) => (
+                  <Pressable
+                    key={c.category_id}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: c.category_id === categoryId }}
+                    aria-checked={c.category_id === categoryId}
+                    onPress={() => {
+                      setCategoryId(c.category_id);
+                      setChoosing(false);
+                    }}
+                    style={[styles.type, c.category_id === categoryId && { backgroundColor: color.brandTint }]}
+                  >
+                    <Text style={c.category_id === categoryId ? ui.strong : ui.body}>{typeName(c.category_id)}</Text>
+                  </Pressable>
+                ))}
               </ScrollView>
             ) : null}
-
-            <Text style={styles.draftRow}>
-              <Text style={styles.bold}>Location: </Text>
-              {draft.broad_location_locality}, {draft.broad_location_taluka}
-            </Text>
-            <Text style={styles.draftRow}>
-              <Text style={styles.bold}>Urgency & Confidence: </Text>
-              {draft.urgency} · {(draft.confidence_score * 100).toFixed(0)}%
-            </Text>
-            <Text style={styles.draftRow}>
-              <Text style={styles.bold}>Summary: </Text>
-              {draft.ai_summary}
-            </Text>
-            <Text style={styles.draftRow}>
-              <Text style={styles.bold}>English Normalized: </Text>
-              {draft.english_complaint_text}
-            </Text>
-            {draft.ai_image_assessment ? (
-              <Text style={styles.draftRow}>{draft.ai_image_assessment}</Text>
+            {chosen ? (
+              <View style={styles.factLine}>
+                <Text style={ui.small}>{t.goesTo}</Text>
+                <Text style={ui.body}>{deptName(chosen.responsible_department_id)}</Text>
+              </View>
             ) : null}
-            {draft.missing_details.length > 0 ? (
-              <Text style={styles.missingText}>
-                Missing details suggested: {draft.missing_details.join("; ")}
+            <View style={styles.factLine}>
+              <Text style={ui.small}>{t.place}</Text>
+              <Text style={ui.body}>
+                {draft.broad_location_locality}, {talukaName(draft.broad_location_taluka, language)}
               </Text>
-            ) : null}
-            {draft.requires_human_review_preview ||
-            categories.find((c) => c.category_id === selectedCategoryId)?.sensitive ? (
-              <Text style={styles.privacyTag}>
-                Policy Note: Sensitive / human-review category (auto-close disabled).
-              </Text>
-            ) : null}
-            <Text style={styles.disclaimer}>{draft.advisory_disclaimer}</Text>
+              {photo ? <Text style={ui.small}>{t.photoAdded}</Text> : null}
+            </View>
           </View>
-
-          {renderTtsButton ? (
-            renderTtsButton(
-              `Draft ready. Category ${draft.suggested_subcategory}. Location ${draft.broad_location_locality}, ${draft.broad_location_taluka}.`,
-              language
-            )
-          ) : (
-            <TtsPlayButton
-              text={`Draft ready. Category ${draft.suggested_subcategory}. Location ${draft.broad_location_locality}, ${draft.broad_location_taluka}.`}
-              language={language}
-            />
-          )}
-
-          {error ? <Text style={styles.error}>{error}</Text> : null}
-
+          {language === "en" && !notHeard && draft.missing_details.length > 0 ? (
+            <Notice tone="info">{`${t.addMore} ${draft.missing_details.join(", ")}`}</Notice>
+          ) : null}
+          {personReviews ? <Text style={ui.body}>{t.personReviews}</Text> : null}
+          <TtsPlayButton
+            language={language}
+            text={`${words}. ${t.problemType}: ${draftType}. ${t.place}: ${draft.broad_location_locality}, ${talukaName(draft.broad_location_taluka, language)}.`}
+          />
+          {error ? <Notice tone="attention">{error}</Notice> : null}
           <View style={styles.actions}>
-            <TouchableOpacity
-              disabled={busy}
-              onPress={() => setDraft(null)}
-              style={styles.secondaryBtn}
-            >
-              <Text style={styles.secondaryBtnText}>{t.editBtn}</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              disabled={busy}
-              onPress={() => void handleConfirmSubmit()}
-              style={[styles.confirmBtn, busy && styles.disabledBtn]}
-            >
-              <Text style={styles.primaryBtnText}>
-                {busy ? "Submitting..." : t.confirmSubmitBtn}
-              </Text>
-            </TouchableOpacity>
+            <Button label={t.back} disabled={busy} onPress={() => goTo("where")} />
+            <Button
+              kind="primary"
+              style={styles.grow}
+              label={busy ? t.sending : t.send}
+              busy={busy}
+              onPress={() => void send()}
+            />
           </View>
-        </View>
-      )}
+        </>
+      ) : null}
+
+      {step === "sent" && sent ? (
+        <>
+          <View accessibilityLiveRegion="polite" style={{ gap: 8 }}>
+            <Text accessibilityRole="header" style={ui.h1}>
+              {t.sentTitle}
+            </Text>
+            <Text style={ui.body}>
+              {fill(t.sentNext, {
+                dept: deptName(sent.ticket.department_id),
+                date: formatDate(sent.ticket.due_at, language),
+              })}{" "}
+              {sent.ticket.status === "In Progress" ? "" : t.sentReview}
+            </Text>
+          </View>
+          <View style={ui.card}>
+            <Text style={ui.small}>{t.sentNumber}</Text>
+            <Text selectable style={ui.h2}>
+              {sent.ticket.grievance_id}
+            </Text>
+          </View>
+          {sent.changed ? (
+            <Notice tone="info">{fill(t.typeChanged, { type: typeName(sent.ticket.category_id) })}</Notice>
+          ) : null}
+          <Button kind="primary" label={t.viewComplaint} onPress={() => onOpenTicket(sent.ticket)} />
+          <Button
+            label={t.another}
+            onPress={() => {
+              setSent(null);
+              goTo("tell");
+            }}
+          />
+        </>
+      ) : null}
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  scroll: { flex: 1 },
-  content: { padding: 8, paddingBottom: 32 },
-  card: {
-    backgroundColor: "#ffffff",
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: "#dbeafe",
-    padding: 14,
-  },
-  title: { fontFamily: citizenHeadingFont, fontSize: 22, fontWeight: "800", color: "#0a0a0a", marginBottom: 8 },
-  textarea: {
-    borderWidth: 1,
-    borderColor: "#cbd5e1",
-    borderRadius: 10,
-    padding: 10,
-    fontFamily: citizenBodyFont,
-    fontSize: 16,
-    minHeight: 92,
-    textAlignVertical: "top",
-    color: "#0f172a",
-    backgroundColor: "#f8fafc",
-  },
-  switchRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginTop: 12,
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    borderRadius: 10,
-    backgroundColor: "#eff6ff",
-    borderWidth: 1,
-    borderColor: "#dbeafe",
-  },
-  switchLabel: { fontFamily: citizenBodyFont, fontSize: 15, fontWeight: "700", color: "#1e3a8a" },
-  primaryBtn: {
-    marginTop: 14,
-    backgroundColor: "#2563eb",
-    paddingVertical: 13,
-    borderRadius: 10,
-    alignItems: "center",
-  },
-  confirmBtn: {
-    flex: 1,
-    backgroundColor: "#2563eb",
-    paddingVertical: 13,
-    borderRadius: 10,
-    alignItems: "center",
-  },
-  secondaryBtn: {
-    paddingHorizontal: 16,
-    paddingVertical: 13,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: "#bfdbfe",
-    backgroundColor: "#eff6ff",
-    alignItems: "center",
-  },
-  secondaryBtnText: { color: "#1d4ed8", fontFamily: citizenBodyFont, fontWeight: "800", fontSize: 15 },
-  primaryBtnText: { color: "#ffffff", fontFamily: citizenBodyFont, fontWeight: "800", fontSize: 15 },
-  disabledBtn: { opacity: 0.6 },
-  error: { color: "#be123c", fontSize: 12, marginTop: 8 },
-  draftBox: {
-    backgroundColor: "#eff6ff",
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: "#bfdbfe",
-    padding: 12,
-    gap: 6,
-  },
-  draftInput: {
-    borderWidth: 1,
-    borderColor: "#93c5fd",
-    borderRadius: 8,
-    padding: 8,
-    backgroundColor: "#ffffff",
-    fontFamily: citizenBodyFont,
-    fontSize: 15,
-    color: "#0f172a",
-    minHeight: 64,
-    textAlignVertical: "top",
-  },
-  chipRow: {
-    gap: 6,
-    paddingVertical: 4,
-  },
-  catChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: "#bfdbfe",
-    backgroundColor: "#ffffff",
-  },
-  catChipActive: {
-    backgroundColor: "#2563eb",
-    borderColor: "#2563eb",
-  },
-  catChipText: {
-    fontFamily: citizenBodyFont,
-    fontSize: 12,
-    fontWeight: "600",
-    color: "#1e3a8a",
-  },
-  catChipTextActive: {
-    color: "#ffffff",
-  },
-  draftRow: { fontFamily: citizenBodyFont, fontSize: 16, color: "#0a0a0a", lineHeight: 23 },
-  bold: { fontWeight: "700", color: "#1e3a8a" },
-  missingText: { fontSize: 12, color: "#b45309", marginTop: 4 },
-  privacyTag: { fontSize: 12, fontWeight: "700", color: "#be123c", marginTop: 4 },
-  disclaimer: { fontSize: 11, color: "#475569", fontStyle: "italic", marginTop: 4 },
-  actions: { flexDirection: "row", gap: 10, marginTop: 14 },
-  successCard: {
-    backgroundColor: "#ecfdf5",
-    borderColor: "#a7f3d0",
-    borderWidth: 1,
-    borderRadius: 12,
-    padding: 12,
-    marginBottom: 12,
-  },
-  successTitle: { fontSize: 14, fontWeight: "800", color: "#065f46" },
-  successText: { fontSize: 12, color: "#047857", marginTop: 4 },
+  progress: { gap: 8 },
+  bars: { flexDirection: "row", gap: 8 },
+  barPart: { flex: 1, height: 4, borderRadius: 2, backgroundColor: color.line },
+  barDone: { backgroundColor: color.brand },
+  textarea: { minHeight: 128, lineHeight: 26, textAlignVertical: "top" },
+  switchRow: { flexDirection: "row", alignItems: "center", gap: 16, minHeight: 48 },
+  grow: { flex: 1 },
+  actions: { flexDirection: "row", gap: 8 },
+  danger: { gap: 8 },
+  fact: { flexDirection: "row", alignItems: "center", gap: 8 },
+  factLine: { marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: color.line },
+  types: { maxHeight: 300, marginTop: 8, borderWidth: 1, borderColor: color.line, borderRadius: 8 },
+  type: { minHeight: 48, paddingHorizontal: 16, paddingVertical: 10, justifyContent: "center" },
 });

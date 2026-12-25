@@ -2,13 +2,16 @@ import React, { useEffect, useState } from "react";
 import { Image, Platform, StyleSheet, Text, View } from "react-native";
 import { citizenApi } from "../api/client";
 import { useCitizenAuth } from "../context/CitizenAuthContext";
-import { citizenBodyFont } from "../theme";
+import type { Strings } from "../i18n/translations";
+import { color, ui } from "../theme";
+import { Skeleton } from "./ui";
 
 interface AuthenticatedTicketImageProps {
   grievanceId: string;
   kind: "before" | "after";
   mediaVersion?: string | null;
   label: string;
+  t: Strings;
 }
 
 export function AuthenticatedTicketImage({
@@ -16,6 +19,7 @@ export function AuthenticatedTicketImage({
   kind,
   mediaVersion,
   label,
+  t,
 }: AuthenticatedTicketImageProps) {
   const { baseUrl, token, getSessionId, isSessionCurrent, getActiveToken } = useCitizenAuth();
   const [webObjectUrl, setWebObjectUrl] = useState<string | null>(null);
@@ -77,16 +81,16 @@ export function AuthenticatedTicketImage({
 
   return (
     <View style={styles.wrap}>
-      <Text style={styles.label}>{label}</Text>
+      <Text style={ui.strong}>{label}</Text>
       {Platform.OS === "web" ? (
         loading ? (
-          <Text style={styles.meta}>Loading photo...</Text>
+          <Skeleton height={200} />
         ) : error ? (
-          <Text style={styles.error}>{error}</Text>
+          <Text style={ui.small}>{t.photoMissing}</Text>
         ) : webObjectUrl ? (
-          <Image source={{ uri: webObjectUrl }} style={styles.image} resizeMode="cover" />
+          <Image source={{ uri: webObjectUrl }} accessibilityLabel={label} style={styles.image} resizeMode="cover" />
         ) : (
-          <Text style={styles.meta}>Photo unavailable.</Text>
+          <Text style={ui.small}>{t.photoMissing}</Text>
         )
       ) : activeToken ? (
         <Image
@@ -100,43 +104,14 @@ export function AuthenticatedTicketImage({
           onError={() => setError("Failed to load evidence photo")}
         />
       ) : (
-        <Text style={styles.meta}>Sign in required to view photo.</Text>
+        <Text style={ui.small}>{t.errSession}</Text>
       )}
-      {Platform.OS !== "web" && error ? <Text style={styles.error}>{error}</Text> : null}
+      {Platform.OS !== "web" && error ? <Text style={ui.small}>{t.photoMissing}</Text> : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  wrap: {
-    marginTop: 8,
-    padding: 8,
-    borderRadius: 8,
-    backgroundColor: "#f8fafc",
-    borderWidth: 1,
-    borderColor: "#cbd5e1",
-  },
-  label: {
-    fontFamily: citizenBodyFont,
-    fontSize: 13,
-    fontWeight: "700",
-    color: "#334155",
-    marginBottom: 6,
-  },
-  image: {
-    width: "100%",
-    height: 180,
-    borderRadius: 8,
-    backgroundColor: "#e2e8f0",
-  },
-  meta: {
-    fontFamily: citizenBodyFont,
-    fontSize: 13,
-    color: "#64748b",
-  },
-  error: {
-    fontFamily: citizenBodyFont,
-    fontSize: 13,
-    color: "#be123c",
-  },
+  wrap: { gap: 8 },
+  image: { width: "100%", height: 200, borderRadius: 8, backgroundColor: color.line },
 });

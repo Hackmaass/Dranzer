@@ -1,37 +1,54 @@
-import { Platform } from "react-native";
+import { Platform, StyleSheet } from "react-native";
 
-export const citizenHeadingFont = Platform.OS === "web" ? "Outfit, system-ui" : undefined;
-export const citizenBodyFont = Platform.OS === "web" ? "Plus Jakarta Sans, system-ui" : undefined;
+const web = Platform.OS === "web";
+export const headingFont = web ? "Outfit, Noto Sans Devanagari, system-ui" : undefined;
+export const bodyFont = web ? "Plus Jakarta Sans, Noto Sans Devanagari, system-ui" : undefined;
 
-export const COMMAND_THEME = {
-  canvasBg: "#f8fafc",
-  surface: "#ffffff",
-  surfaceMuted: "#f8fafc",
-  skyTint: "#eff6ff",
-  skySoft: "#dbeafe",
-  skyBorder: "#bfdbfe",
-  border: "#e2e8f0",
-  borderStrong: "#cbd5e1",
-
-  primary: "#1d4ed8",
-  primaryDark: "#1e40af",
-  primaryDeep: "#1e3a8a",
-  primaryText: "#1e40af",
-
-  ink: "#0f172a",
-  inkSecondary: "#334155",
-  inkMuted: "#475569",
-  inkSubtle: "#64748b",
-
-  successBg: "#ecfdf5",
-  successBorder: "#a7f3d0",
-  successText: "#047857",
-
-  warnBg: "#fffbeb",
-  warnBorder: "#fde68a",
-  warnText: "#b45309",
-
-  dangerBg: "#fff1f2",
-  dangerBorder: "#fecdd3",
-  dangerText: "#be123c",
+/** The same colours as the officer dashboard. Amber is for attention, red for danger only. */
+export const color = {
+  canvas: "#F6F8F6",
+  surface: "#FFFFFF",
+  brand: "#0B5D3B",
+  brandDark: "#0A4029",
+  brandTint: "#E7F1EB",
+  brandLine: "#9DC4AD",
+  ink: "#14211B",
+  muted: "#52625A",
+  line: "#DEE5E0",
+  control: "#7C8C83",
+  amber: "#8A4B08",
+  amberTint: "#FFF6E8",
+  red: "#A61B1B",
+  redTint: "#FDF1F0",
 } as const;
+
+/** Spacing follows 8, type follows 14 / 16 / 20 / 28, every control is at least 48 high. */
+export const ui = StyleSheet.create({
+  h1: { fontFamily: headingFont, fontSize: 28, lineHeight: 38, fontWeight: "600", color: color.ink },
+  h2: { fontFamily: bodyFont, fontSize: 20, lineHeight: 30, fontWeight: "600", color: color.ink },
+  body: { fontFamily: bodyFont, fontSize: 16, lineHeight: 26, color: color.ink },
+  strong: { fontFamily: bodyFont, fontSize: 16, lineHeight: 26, fontWeight: "600", color: color.ink },
+  small: { fontFamily: bodyFont, fontSize: 14, lineHeight: 22, color: color.muted },
+  label: { fontFamily: bodyFont, fontSize: 16, lineHeight: 26, fontWeight: "600", color: color.ink, marginBottom: 8 },
+  card: {
+    backgroundColor: color.surface,
+    borderColor: color.line,
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 16,
+  },
+  input: {
+    minHeight: 48,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderColor: color.control,
+    borderWidth: 1,
+    borderRadius: 8,
+    backgroundColor: color.surface,
+    fontFamily: bodyFont,
+    fontSize: 16,
+    color: color.ink,
+    outlineColor: color.brand,
+  },
+  page: { width: "100%", maxWidth: 640, alignSelf: "center", padding: 16, paddingBottom: 40, gap: 24 },
+});

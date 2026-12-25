@@ -2,6 +2,7 @@ import React, {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -11,10 +12,13 @@ import {
   getDefaultApiBaseUrl,
   registerCitizenAuthBridge,
 } from "../api/client";
+import { readSession, writeSession } from "./sessionStore";
 
 export type CitizenAuthMode = "registered" | "anonymous";
 
 interface CitizenAuthContextValue {
+  /** False until a saved session has been looked up. */
+  ready: boolean;
   baseUrl: string;
   setBaseUrl: (url: string) => void;
   token: string | null;
@@ -53,6 +57,30 @@ export function CitizenAuthProvider({ children }: { children: React.ReactNode })
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    void readSession().then((saved) => {
+      if (saved?.token && sessionRef.current.token === null) {
+        const nextId = sessionRef.current.id + 1;
+        sessionRef.current = { id: nextId, token: saved.token };
+        setSessionId(nextId);
+        setBaseUrl(saved.baseUrl);
+        setToken(saved.token);
+        setAuthMode(saved.authMode);
+        setCitizenName(saved.name);
+        setCitizenPhone(saved.phone);
+      }
+      setReady(true);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!ready) return;
+    void writeSession(
+      token && authMode ? { baseUrl, token, authMode, name: citizenName, phone: citizenPhone } : null
+    );
+  }, [ready, baseUrl, token, authMode, citizenName, citizenPhone]);
 
   const invalidateSessionSync = useCallback(() => {
     const nextId = sessionRef.current.id + 1;
@@ -226,6 +254,7 @@ export function CitizenAuthProvider({ children }: { children: React.ReactNode })
   return (
     <CitizenAuthContext.Provider
       value={{
+        ready,
         baseUrl,
         setBaseUrl,
         token,

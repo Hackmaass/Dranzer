@@ -1,13 +1,12 @@
-import { citizenBodyFont } from "../theme";
 import React from "react";
-import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
-import type { AppLanguage } from "../i18n/translations";
-import { COMMAND_THEME } from "../theme";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { TRANSLATIONS, type AppLanguage } from "../i18n/translations";
+import { bodyFont, color } from "../theme";
 
 const OPTIONS: Array<{ code: AppLanguage; label: string }> = [
-  { code: "en", label: "English" },
   { code: "mr", label: "मराठी" },
   { code: "hi", label: "हिन्दी" },
+  { code: "en", label: "English" },
 ];
 
 export function LanguageSelector({
@@ -18,17 +17,20 @@ export function LanguageSelector({
   onChange: (lang: AppLanguage) => void;
 }) {
   return (
-    <View style={styles.row}>
+    <View accessibilityRole="radiogroup" accessibilityLabel={TRANSLATIONS[value].language} style={styles.row}>
       {OPTIONS.map((opt) => {
         const active = value === opt.code;
         return (
-          <TouchableOpacity
+          <Pressable
             key={opt.code}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: active }}
+            aria-checked={active}
             onPress={() => onChange(opt.code)}
-            style={[styles.chip, active && styles.chipActive]}
+            style={[styles.option, active && styles.active]}
           >
             <Text style={[styles.text, active && styles.textActive]}>{opt.label}</Text>
-          </TouchableOpacity>
+          </Pressable>
         );
       })}
     </View>
@@ -36,19 +38,9 @@ export function LanguageSelector({
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: "row", gap: 8, marginBottom: 12 },
-  chip: {
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: COMMAND_THEME.skyBorder,
-    backgroundColor: COMMAND_THEME.surface,
-  },
-  chipActive: {
-    backgroundColor: COMMAND_THEME.primary,
-    borderColor: COMMAND_THEME.primary,
-  },
-  text: { fontFamily: citizenBodyFont, fontSize: 15, color: COMMAND_THEME.primaryText, fontWeight: "700" },
-  textActive: { color: "#ffffff" },
+  row: { flexDirection: "row", alignSelf: "stretch", borderRadius: 8, borderWidth: 1, borderColor: color.control, backgroundColor: color.surface, overflow: "hidden" },
+  option: { flex: 1, minHeight: 46, paddingHorizontal: 12, alignItems: "center", justifyContent: "center" },
+  active: { backgroundColor: color.brand },
+  text: { fontFamily: bodyFont, fontSize: 16, lineHeight: 26, color: color.ink, fontWeight: "500" },
+  textActive: { color: "#FFFFFF", fontWeight: "600" },
 });
