@@ -47,6 +47,7 @@ interface LayoutProps {
   activeTab: AdminTab;
   onSelectTab: (tab: AdminTab) => void;
   officerName: string;
+  isSupervisor: boolean;
   stats: { needsDecision: number; slaAtRisk: number; clusters: number };
   refreshing: boolean;
   runningDemo: boolean;
@@ -63,6 +64,7 @@ export function Layout({
   activeTab,
   onSelectTab,
   officerName,
+  isSupervisor,
   stats,
   refreshing,
   runningDemo,
@@ -193,7 +195,7 @@ export function Layout({
               className={`size-2 rounded-full ${liveStatus === "live" ? "bg-brand-500" : "bg-amber-500"}`}
               aria-hidden="true"
             />
-            {liveStatus === "live" ? "Live" : "Reconnecting"}
+            {liveStatus === "live" ? "Live" : liveStatus === "connecting" ? "Connecting" : "Reconnecting"}
           </span>
           <button type="button" className="btn btn-quiet" onClick={onRefresh} disabled={refreshing}>
             {refreshing ? "Refreshing" : "Refresh"}
@@ -202,15 +204,19 @@ export function Layout({
             <summary className="btn list-none [&::-webkit-details-marker]:hidden">{officerName}</summary>
             <div className="absolute right-0 z-[1050] mt-2 w-64 rounded-lg border border-slate-200 bg-white p-2 shadow-lg">
               {[
-                { label: "Download today's cases (CSV)", action: onExportCsv },
+                { label: "Download all cases (CSV)", action: onExportCsv },
                 { label: "Keyboard shortcuts", action: onShowShortcuts },
-                {
-                  label: runningDemo ? "Creating demo cases" : "Create 3 demo cases",
-                  action: onRunDemo,
-                  disabled: runningDemo,
-                },
+                ...(isSupervisor
+                  ? [
+                      {
+                        label: runningDemo ? "Creating demo cases" : "Create demo cases",
+                        action: onRunDemo,
+                        disabled: runningDemo,
+                      },
+                    ]
+                  : []),
                 { label: "Log out", action: onSignOut },
-              ].map(({ label, action, disabled }) => (
+              ].map(({ label, action, disabled }: { label: string; action: () => void; disabled?: boolean }) => (
                 <button
                   key={label}
                   type="button"

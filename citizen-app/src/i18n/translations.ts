@@ -1,3 +1,5 @@
+import { ApiError, type ErrorKind } from "../api/client";
+
 export type AppLanguage = "en" | "mr" | "hi";
 
 const en = {
@@ -139,6 +141,11 @@ const en = {
   errOffline: "No connection. Check your internet and try again.",
   errGeneric: "Something went wrong. Please try again.",
   errSession: "Please sign in again.",
+  errCode: "That code is wrong or has expired. Check it, or ask for a new one.",
+  errPhone: "Check the mobile number. It should have 10 digits.",
+  errTooMany: "Too many tries. Please wait a few minutes and try again.",
+  errPhoto: "This photo cannot be used. Choose a JPG, PNG or WebP photo smaller than 10 MB, or remove it.",
+  errChanged: "This complaint has just changed. Go back and open it again.",
 };
 
 export type Strings = typeof en;
@@ -282,6 +289,11 @@ const mr: Strings = {
   errOffline: "इंटरनेट नाही. कनेक्शन तपासा आणि पुन्हा प्रयत्न करा.",
   errGeneric: "काहीतरी चुकले. कृपया पुन्हा प्रयत्न करा.",
   errSession: "कृपया पुन्हा साइन इन करा.",
+  errCode: "कोड चुकीचा आहे किंवा त्याची मुदत संपली आहे. कोड तपासा किंवा नवीन कोड मागवा.",
+  errPhone: "मोबाईल नंबर तपासा. तो 10 अंकी असावा.",
+  errTooMany: "खूप वेळा प्रयत्न झाले. काही मिनिटे थांबून पुन्हा प्रयत्न करा.",
+  errPhoto: "हा फोटो वापरता येत नाही. 10 MB पेक्षा लहान JPG, PNG किंवा WebP फोटो निवडा किंवा फोटो काढून टाका.",
+  errChanged: "ही तक्रार नुकतीच बदलली आहे. मागे जाऊन ती पुन्हा उघडा.",
 };
 
 const hi: Strings = {
@@ -423,6 +435,11 @@ const hi: Strings = {
   errOffline: "इंटरनेट नहीं है. कनेक्शन जांचें और फिर कोशिश करें.",
   errGeneric: "कुछ गड़बड़ हुई. कृपया फिर कोशिश करें.",
   errSession: "कृपया फिर से साइन इन करें.",
+  errCode: "कोड गलत है या उसका समय खत्म हो गया है. कोड जांचें या नया कोड मंगाएं.",
+  errPhone: "मोबाइल नंबर जांचें. इसमें 10 अंक होने चाहिए.",
+  errTooMany: "बहुत बार कोशिश हुई. कुछ मिनट रुककर फिर कोशिश करें.",
+  errPhoto: "यह फ़ोटो इस्तेमाल नहीं हो सकती. 10 MB से छोटी JPG, PNG या WebP फ़ोटो चुनें या फ़ोटो हटाएं.",
+  errChanged: "यह शिकायत अभी-अभी बदली है. पीछे जाकर इसे फिर से खोलें.",
 };
 
 export const TRANSLATIONS: Record<AppLanguage, Strings> = { en, mr, hi };
@@ -545,12 +562,20 @@ export function stageText(stage: Stage, t: Strings, answered = false): { label: 
   }
 }
 
-/** Server messages are in English, so other languages get a plain general message. */
+/** Known problems have a sentence in every language. Other server messages exist only in English. */
 export function errorText(err: unknown, language: AppLanguage): string {
   const t = TRANSLATIONS[language];
-  const message = err instanceof Error ? err.message : "";
-  if (err instanceof TypeError || /failed to fetch|network request failed/i.test(message)) return t.errOffline;
-  return language === "en" && message && message.length < 200 ? message : t.errGeneric;
+  if (!(err instanceof ApiError)) return t.errGeneric;
+  const known: Partial<Record<ErrorKind, string>> = {
+    offline: t.errOffline,
+    session: t.errSession,
+    wrongCode: t.errCode,
+    badPhone: t.errPhone,
+    tooMany: t.errTooMany,
+    badPhoto: t.errPhoto,
+    changed: t.errChanged,
+  };
+  return known[err.kind] ?? (language === "en" && err.message && err.message.length < 200 ? err.message : t.errGeneric);
 }
 
 export function deviceLanguage(): AppLanguage {

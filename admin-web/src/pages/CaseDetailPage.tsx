@@ -1,14 +1,18 @@
-import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { AuthenticatedMediaImage } from "../components/AuthenticatedMediaImage";
 import { PageSkeleton, priorityLabel } from "../components/ui";
 import { api, type Category, type Department, type FullTicketDossier, type Grievance } from "../lib/api";
-import { buildTeamDirectory, explainPolicyInPlainEnglish, formatLanguagePlain, formatStatusBadge, formatTimeLeft, whyHeld } from "../lib/plainEnglish";
+import { buildTeamDirectory, explainPolicyInPlainEnglish, formatChannel, formatDelivery, formatLanguagePlain, formatStatusBadge, formatTimeLeft, whyHeld } from "../lib/plainEnglish";
 
 interface CaseDetailPageProps {
   grievanceId: string;
   token: string;
   categories: Category[];
   departments: Department[];
+  /** Null for the supervisor. A desk loses sight of a case that moves to another department. */
+  deskDepartmentId: string | null;
+  /** When the complaints list last saw this case change. */
+  listedAt?: string;
   notify: (text: string, undo?: () => void) => void;
   onBack: () => void;
   onTicketUpdated: (updated: Grievance) => void;
@@ -36,7 +40,7 @@ const DELIVERY: Record<string, string> = {
   SKIPPED_ANONYMOUS: "Not sent, anonymous complaint",
   SKIPPED_NO_EMAIL: "Not sent, no email address",
 };
-const delivery = (status: string) => DELIVERY[status] ?? status.replace(/_/g, " ").toLowerCase();
+const delivery = (status: string) => DELIVERY[status] ?? formatDelivery(status);
 const when = (iso: string) =>
   new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
@@ -75,6 +79,8 @@ export function CaseDetailPage({
   token,
   categories,
   departments,
+  deskDepartmentId,
+  listedAt,
   notify,
   onBack,
   onTicketUpdated,
@@ -111,6 +117,27 @@ export function CaseDetailPage({
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Somebody else changed the case, for example the citizen reopened it. Anything half-written stays.
+  const shown = useRef<Grievance | null>(null);
+  shown.current = dossier?.grievance ?? null;
+  useEffect(() => {
+    const before = shown.current;
+    if (!before || !listedAt || new Date(listedAt) <= new Date(before.updated_at)) return;
+    let active = true;
+    api
+      .getFullDossier(token, grievanceId)
+      .then((data) => {
+        if (!active) return;
+        setDossier(data);
+        setDeptId((d) => (d === before.department_id ? data.grievance.department_id : d));
+        setOfficer((o) => (o === before.assigned_officer ? data.grievance.assigned_officer : o));
+      })
+      .catch(() => {}); // The case on screen stays; saving it again reports the conflict.
+    return () => {
+      active = false;
+    };
+  }, [listedAt, token, grievanceId]);
 
   useEffect(
     () => () => {
@@ -150,6 +177,15 @@ export function CaseDetailPage({
   const critical = time.open && g.priority === "CRITICAL";
   const isProtected = g.identity_hiding || g.sensitive;
 
+  /** A desk may not open another department's case, so go back to the list and say where it went. */
+  const movedAway = (updated: Grievance) => {
+    if (!deskDepartmentId || updated.department_id === deskDepartmentId) return false;
+    const to = departments.find((d) => d.department_id === updated.department_id)?.department_name ?? "another department";
+    notify(`${updated.grievance_id} was sent to ${to}. It is no longer on your list.`);
+    onBack();
+    return true;
+  };
+
   /** Runs a change, keeps the queue in step, and reports failure where the officer is looking. */
   const run = async (change: () => Promise<Grievance>, done: string) => {
     setBusy(true);
@@ -157,6 +193,7 @@ export function CaseDetailPage({
     try {
       const updated = await change();
       onTicketUpdated({ ...updated, anonymized_alias: g.anonymized_alias });
+      if (movedAway(updated)) return true;
       notify(done);
       await load();
       return true;
@@ -213,6 +250,7 @@ export function CaseDetailPage({
         reason: isUndo ? "Assignment undone." : "Assigned from the case page.",
       });
       onTicketUpdated({ ...updated, anonymized_alias: g.anonymized_alias });
+      if (movedAway(updated)) return;
       notify(
         isUndo ? "Assignment undone." : `Assigned to ${person}.`,
         isUndo ? undefined : () => void assign(before.department, before.person, true)
@@ -244,7 +282,11 @@ export function CaseDetailPage({
         channels,
         custom_message: note.trim() || undefined,
       });
-      notify(res.dispatched.map((d) => `${d.channel}: ${delivery(d.status)}`).join(". "));
+      notify(
+        res.already_sent
+          ? "This update was already sent a moment ago."
+          : res.dispatched.map((d) => `${formatChannel(d.channel, d.message_body)}: ${delivery(d.status)}`).join(". ")
+      );
       setNote("");
       await load();
     } catch (err) {
@@ -316,7 +358,9 @@ export function CaseDetailPage({
                 <ul className="mt-1 list-disc space-y-1 pl-5">
                   {dossier.priority_explained.safety_rule && <li>A safety rule keeps this case at high priority or above.</li>}
                   {dossier.priority_explained.factors.map((f) => (
-                    <li key={f.name}>{f.reason}</li>
+                    <li key={f.name}>
+                      {f.name === "vulnerable_people" ? `Vulnerable people: ${f.reason.charAt(0).toLowerCase()}${f.reason.slice(1)}` : f.reason}
+                    </li>
                   ))}
                 </ul>
               </div>
@@ -503,7 +547,7 @@ export function CaseDetailPage({
                 <ul className="mt-2 space-y-2">
                   {dossier.notifications.map((n) => (
                     <li key={n.id}>
-                      {n.channel} · {delivery(n.status)}
+                      {formatChannel(n.channel, n.message_body)} · {delivery(n.status)}
                       <span className="block text-slate-600">{n.message_body}</span>
                     </li>
                   ))}

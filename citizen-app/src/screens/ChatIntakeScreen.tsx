@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { BackHandler, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
-import { citizenApi, type CategoryItem, type CitizenGrievance, type IntakeDraftResponse } from "../api/client";
+import { ApiError, citizenApi, type CategoryItem, type CitizenGrievance, type IntakeDraftResponse } from "../api/client";
 import { PhotoPicker, PlacePicker, type Photo, type Place } from "../components/EvidencePicker";
 import { TtsPlayButton } from "../components/TtsPlayButton";
 import { Button, Notice, Skeleton } from "../components/ui";
@@ -53,13 +53,28 @@ export function ChatIntakeScreen({ active, language, categories, onSubmitted, on
   const [notHeard, setNotHeard] = useState(false);
   const [choosing, setChoosing] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  /** A text name or a failed request, so it changes language with the page. */
+  const [error, setError] = useState<"needPlace" | "tooShort" | "needWords" | ApiError | Error | null>(null);
   const [sent, setSent] = useState<{ ticket: CitizenGrievance; changed: boolean } | null>(null);
 
   const uploaded = useRef<{ uri: string; hidden: boolean; id: string } | null>(null);
+  /** One question at most: true once the server has asked it for this complaint. */
+  const asked = useRef(false);
+  /** The words as the citizen last corrected them, when the complaint was spoken. */
+  const corrected = useRef<string | null>(null);
   const sendKey = useRef(newKey());
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const anonymous = noNumber || hide;
+
+  /** Going back keeps what was corrected or answered on the last page. */
+  const backToPlace = () => {
+    const kept = words.trim();
+    if (step === "check" && kept.length >= 5) {
+      if (clip) corrected.current = kept;
+      else setText(kept);
+    }
+    goTo("where");
+  };
 
   const goTo = (next: Step) => {
     setError(null);
@@ -72,12 +87,12 @@ export function ChatIntakeScreen({ active, language, categories, onSubmitted, on
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
       if (busy) return true;
       if (step === "where") goTo("tell");
-      else if (step === "ask" || step === "check") goTo("where");
+      else if (step === "ask" || step === "check") backToPlace();
       else return false;
       return true;
     });
     return () => sub.remove();
-  }, [active, step, busy]);
+  }, [active, step, busy, words, clip]);
 
   /** With an answer, the server reads the complaint and the answer together and does not ask again. */
   const prepare = async (answer?: string) => {
@@ -85,9 +100,10 @@ export function ChatIntakeScreen({ active, language, categories, onSubmitted, on
     const token = getActiveToken();
     if (!token) return;
     if (!place.taluka || place.locality.trim().length < 2) {
-      setError(t.needPlace);
+      setError("needPlace");
       return;
     }
+    const spoken = answer === undefined && corrected.current === null ? clip : null;
     setBusy(true);
     setError(null);
     try {
@@ -98,17 +114,19 @@ export function ChatIntakeScreen({ active, language, categories, onSubmitted, on
       }
       const res = await citizenApi.createIntakeDraft(baseUrl, token, {
         complaint_text:
-          answer !== undefined && draft && draft.transcript_text !== NOT_HEARD ? draft.transcript_text : text.trim(),
-        follow_up_answer: answer,
+          answer !== undefined && draft && draft.transcript_text !== NOT_HEARD
+            ? draft.transcript_text
+            : (corrected.current ?? text.trim()),
+        follow_up_answer: answer ?? (asked.current ? "" : undefined),
         language,
         taluka: place.taluka,
         locality: place.locality.trim(),
         geo_lat: place.lat,
         geo_lng: place.lng,
         attachment_id: photo ? uploaded.current?.id : null,
-        audio_base64: answer === undefined ? clip?.base64 : undefined,
-        audio_mime_type: answer === undefined ? clip?.mimeType : undefined,
-        audio_seconds: answer === undefined ? clip?.seconds : undefined,
+        audio_base64: spoken?.base64,
+        audio_mime_type: spoken?.mimeType,
+        audio_seconds: spoken?.seconds,
         anonymous,
       });
       if (!isSessionCurrent(session)) return;
@@ -119,9 +137,10 @@ export function ChatIntakeScreen({ active, language, categories, onSubmitted, on
       setChoosing(false);
       sendKey.current = newKey();
       setReply("");
+      if (res.follow_up_question) asked.current = true;
       goTo(res.follow_up_question ? "ask" : "check");
     } catch (err) {
-      if (isSessionCurrent(session)) setError(errorText(err, language));
+      if (isSessionCurrent(session)) setError(err as Error);
     } finally {
       if (isSessionCurrent(session)) setBusy(false);
     }
@@ -133,7 +152,7 @@ export function ChatIntakeScreen({ active, language, categories, onSubmitted, on
     if (!token || !draft) return;
     const finalWords = words.trim();
     if (finalWords.length < 5) {
-      setError(t.tooShort);
+      setError("tooShort");
       return;
     }
     const chosen = categories.find((c) => c.category_id === categoryId);
@@ -175,15 +194,21 @@ export function ChatIntakeScreen({ active, language, categories, onSubmitted, on
       setPhoto(null);
       setPlace(NO_PLACE);
       uploaded.current = null;
+      asked.current = false;
+      corrected.current = null;
       sendKey.current = newKey();
       goTo("sent");
       onSubmitted(ticket);
     } catch (err) {
-      if (isSessionCurrent(session)) setError(errorText(err, language));
+      if (isSessionCurrent(session)) setError(err as Error);
     } finally {
       if (isSessionCurrent(session)) setBusy(false);
     }
   };
+
+  const errorMessage = typeof error === "string" ? t[error] : error ? errorText(error, language) : null;
+  /** The server sometimes adds notes meant for officers to this list. */
+  const missing = draft?.missing_details.filter((item) => !/confidence|category/i.test(item)) ?? [];
 
   const typeName = (id: string) =>
     categoryName(id, language, categories.find((c) => c.category_id === id)?.subcategory);
@@ -227,14 +252,24 @@ export function ChatIntakeScreen({ active, language, categories, onSubmitted, on
             </Text>
             <Text style={[ui.body, { color: color.muted }]}>{t.tellHint}</Text>
           </View>
-          <VoiceRecorder clip={clip} onChange={setClip} t={t} />
+          <VoiceRecorder
+            clip={clip}
+            onChange={(next) => {
+              corrected.current = null;
+              setClip(next);
+            }}
+            t={t}
+          />
           <View>
             <Text style={ui.label}>{t.orType}</Text>
             <TextInput
               accessibilityLabel={t.orType}
               multiline
               value={text}
-              onChangeText={setText}
+              onChangeText={(value) => {
+                corrected.current = null;
+                setText(value);
+              }}
               placeholder={t.tellPlaceholder}
               placeholderTextColor={color.muted}
               maxLength={4000}
@@ -258,12 +293,12 @@ export function ChatIntakeScreen({ active, language, categories, onSubmitted, on
               />
             </View>
           )}
-          {error ? <Notice tone="attention">{error}</Notice> : null}
+          {errorMessage ? <Notice tone="attention">{errorMessage}</Notice> : null}
           <Button
             kind="primary"
             label={t.next}
             onPress={() => {
-              if (!clip && text.trim().length < 5) setError(t.needWords);
+              if (!clip && text.trim().length < 5) setError("needWords");
               else goTo("where");
             }}
           />
@@ -285,7 +320,7 @@ export function ChatIntakeScreen({ active, language, categories, onSubmitted, on
             </Text>
             <PlacePicker place={place} onChange={setPlace} language={language} t={t} />
             <PhotoPicker photo={photo} onChange={setPhoto} t={t} />
-            {error ? <Notice tone="attention">{error}</Notice> : null}
+            {errorMessage ? <Notice tone="attention">{errorMessage}</Notice> : null}
             <View style={styles.actions}>
               <Button label={t.back} onPress={() => goTo("tell")} />
               <Button kind="primary" style={styles.grow} label={t.prepare} onPress={() => void prepare()} />
@@ -310,7 +345,7 @@ export function ChatIntakeScreen({ active, language, categories, onSubmitted, on
             maxLength={1000}
             style={[ui.input, styles.textarea]}
           />
-          {error ? <Notice tone="attention">{error}</Notice> : null}
+          {errorMessage ? <Notice tone="attention">{errorMessage}</Notice> : null}
           <View style={styles.actions}>
             <Button label={t.skip} disabled={busy} onPress={() => goTo("check")} />
             <Button
@@ -400,8 +435,8 @@ export function ChatIntakeScreen({ active, language, categories, onSubmitted, on
               {photo ? <Text style={ui.small}>{t.photoAdded}</Text> : null}
             </View>
           </View>
-          {language === "en" && !notHeard && draft.missing_details.length > 0 ? (
-            <Notice tone="info">{`${t.addMore} ${draft.missing_details.join(", ")}`}</Notice>
+          {language === "en" && !notHeard && missing.length > 0 ? (
+            <Notice tone="info">{`${t.addMore} ${missing.join(", ")}`}</Notice>
           ) : null}
           {draft.answer_preview && words.trim() === draft.transcript_text.trim() ? (
             <View style={ui.card}>
@@ -415,9 +450,9 @@ export function ChatIntakeScreen({ active, language, categories, onSubmitted, on
             language={language}
             text={`${words}. ${t.problemType}: ${draftType}. ${t.place}: ${draft.broad_location_locality}, ${talukaName(draft.broad_location_taluka, language)}.`}
           />
-          {error ? <Notice tone="attention">{error}</Notice> : null}
+          {errorMessage ? <Notice tone="attention">{errorMessage}</Notice> : null}
           <View style={styles.actions}>
-            <Button label={t.back} disabled={busy} onPress={() => goTo("where")} />
+            <Button label={t.back} disabled={busy} onPress={backToPlace} />
             <Button
               kind="primary"
               style={styles.grow}

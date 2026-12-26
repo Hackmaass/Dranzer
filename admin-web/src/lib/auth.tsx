@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -39,10 +40,22 @@ function parseValidOfficerToken(token: string | null): { valid: boolean; name: s
   }
 }
 
+/** The desk's department from the login token. Null for the district supervisor, who sees every case. */
+function readDepartmentId(token: string | null): string | null {
+  try {
+    const part = (token ?? "").split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const payload = JSON.parse(atob(part + "=".repeat((4 - (part.length % 4)) % 4))) as { department_id?: unknown };
+    return typeof payload.department_id === "string" ? payload.department_id : null;
+  } catch {
+    return null;
+  }
+}
+
 interface AuthState {
   token: string | null;
   sessionId: number;
   officerName: string;
+  departmentId: string | null;
   loading: boolean;
   error: string | null;
   login: (passcode: string) => Promise<boolean>;
@@ -72,6 +85,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [sessionId, setSessionId] = useState<number>(sessionRef.current.id);
   const [token, setToken] = useState<string | null>(initial.token);
   const [officerName, setOfficerName] = useState<string>(initial.name);
+  const departmentId = useMemo(() => readDepartmentId(token), [token]);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -153,6 +167,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         token,
         sessionId,
         officerName,
+        departmentId,
         loading,
         error,
         login,

@@ -8,15 +8,21 @@ export function useDistrict(): District | null {
   const [district, setDistrict] = useState<District | null>(null);
   useEffect(() => {
     let active = true;
-    loading ??= api.getDistrict();
-    loading.then(
-      (d) => active && setDistrict(d),
-      () => {
-        loading = null; // Try again when the next page asks.
-      }
-    );
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const load = () => {
+      loading ??= api.getDistrict();
+      loading.then(
+        (d) => active && setDistrict(d),
+        () => {
+          loading = null;
+          if (active) timer = setTimeout(load, 5000);
+        }
+      );
+    };
+    load();
     return () => {
       active = false;
+      clearTimeout(timer);
     };
   }, []);
   return district;

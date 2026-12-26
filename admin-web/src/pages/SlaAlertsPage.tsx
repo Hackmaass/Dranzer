@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CaseRow, PageSkeleton } from "../components/ui";
 import { api, type Category, type Department, type Grievance, type NotificationOutboxItem, type SupervisorAlert, type WorkOrder } from "../lib/api";
-import { formatDelivery } from "../lib/plainEnglish";
+import { formatDelivery, isLate } from "../lib/plainEnglish";
 
 interface SlaAlertsPageProps {
   token: string;
   categories: Category[];
   departments: Department[];
   liveVersion?: number;
+  isSupervisor: boolean;
+  onOpenCaseId: (id: string) => void;
   notify: (text: string, undo?: () => void) => void;
   onRefreshParent?: () => void;
   onSelectTicket: (ticket: Grievance) => void;
@@ -18,7 +20,8 @@ interface DelayData {
   stats: Awaited<ReturnType<typeof api.getSlaAlerts>>["historical_category_stats"];
   workOrders: WorkOrder[];
   messages: NotificationOutboxItem[];
-  supervisor: SupervisorAlert[];
+  /** Null when the list did not load: an alert must never look as if it were not there. */
+  supervisor: SupervisorAlert[] | null;
 }
 
 export function SlaAlertsPage({
@@ -26,6 +29,8 @@ export function SlaAlertsPage({
   categories,
   departments,
   liveVersion = 0,
+  isSupervisor,
+  onOpenCaseId,
   notify,
   onRefreshParent,
   onSelectTicket,
@@ -43,14 +48,14 @@ export function SlaAlertsPage({
         api.getSlaAlerts(token),
         api.getWorkOrders(token),
         api.getNotifications(token),
-        api.getSupervisorAlerts(token).catch(() => []), // A department desk has no supervisor list.
+        isSupervisor ? api.getSupervisorAlerts(token).catch(() => null) : [], // A department desk has no such list.
       ]);
-      setData({ alerts: sla.alerts, stats: sla.historical_category_stats, workOrders, messages, supervisor });
+      setData({ alerts: sla.alerts.filter(isLate), stats: sla.historical_category_stats, workOrders, messages, supervisor });
       setFailed(false);
     } catch {
       setFailed(true);
     }
-  }, [token]);
+  }, [token, isSupervisor]);
 
   useEffect(() => {
     void load();
@@ -70,10 +75,9 @@ export function SlaAlertsPage({
     }
   };
 
-  const act = async (work: () => Promise<unknown>, done: string) => {
+  const act = async (work: () => Promise<string>) => {
     try {
-      await work();
-      notify(done);
+      notify(await work());
     } catch (err) {
       notify(err instanceof Error ? err.message : "That did not work. Please try again.");
     }
@@ -110,21 +114,36 @@ export function SlaAlertsPage({
         </button>
       </header>
 
-      {data.supervisor.length > 0 && (
+      {data.supervisor === null && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-4 rounded-lg bg-amber-50 px-6 py-4 text-sm text-amber-900">
+          <span>Alerts for the supervisor could not be loaded.</span>
+          <button type="button" className="btn" onClick={() => void load()}>
+            Try again
+          </button>
+        </div>
+      )}
+
+      {data.supervisor && data.supervisor.length > 0 && (
         <section>
           <h2 className="section-title">Waiting for the supervisor ({data.supervisor.length})</h2>
           <ul className="panel mt-4 max-h-96 divide-y divide-slate-200 overflow-y-auto">
             {data.supervisor.map((a) => (
               <li key={a.alert_id} className="flex items-center justify-between gap-4 px-6 py-3 text-sm">
                 <span>
-                  <span className="font-medium">{a.grievance_id}</span>{" "}
+                  <button
+                    type="button"
+                    className="font-semibold text-brand-600 underline underline-offset-4"
+                    onClick={() => onOpenCaseId(a.grievance_id)}
+                  >
+                    {a.grievance_id}
+                  </button>{" "}
                   {a.level === "BREACHED" ? "is past its deadline" : "is close to its deadline or was reopened"}
                 </span>
                 <button
                   type="button"
                   className="btn"
                   aria-label={`Mark the alert for ${a.grievance_id} as seen`}
-                  onClick={() => void act(() => api.acknowledgeAlert(token, a.alert_id), "Marked as seen.")}
+                  onClick={() => void act(() => api.acknowledgeAlert(token, a.alert_id).then(() => "Marked as seen."))}
                 >
                   Seen
                 </button>
@@ -184,7 +203,10 @@ export function SlaAlertsPage({
               state: formatDelivery(w.dispatch_status),
               retry:
                 w.dispatch_status === "FAILED"
-                  ? () => void act(() => api.retryWorkOrder(token, String(w.work_order_id)), "Sent again.")
+                  ? () => void act(async () => {
+                      const { dispatch_status } = await api.retryWorkOrder(token, String(w.work_order_id));
+                      return dispatch_status === "DELIVERED" ? "Work order delivered." : "It could not be delivered. Try again later.";
+                    })
                   : undefined,
             }))}
           />
@@ -199,7 +221,7 @@ export function SlaAlertsPage({
               detail: `${n.grievance_id} · ${n.recipient_masked}`,
               state: formatDelivery(n.status),
               retry: n.status.startsWith("LIVE_FALLBACK_4")
-                ? () => void act(() => api.retryMessage(token, String(n.id)), "Sent again.")
+                ? () => void act(async () => `Message: ${formatDelivery((await api.retryMessage(token, String(n.id))).status).toLowerCase()}.`)
                 : undefined,
             }))}
           />
@@ -220,7 +242,7 @@ function Records({
   return (
     <ul className="max-h-80 divide-y divide-slate-200 overflow-y-auto border-t border-slate-200">
       {rows.map((row) => (
-        <li key={row.key} className="flex items-start justify-between gap-6 px-6 py-3 text-sm">
+        <li key={row.key} className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2 px-6 py-3 text-sm sm:flex-nowrap">
           <span className="min-w-0">
             <span className="block">{row.title}</span>
             <span className="block text-xs text-slate-600">{row.detail}</span>

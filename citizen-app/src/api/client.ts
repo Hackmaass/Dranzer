@@ -94,6 +94,29 @@ export interface CitizenAuthBridge {
   resolveSessionId: (requestToken: string | null) => number;
 }
 
+/** What went wrong, so each language can say it in its own words. */
+export type ErrorKind = "offline" | "session" | "wrongCode" | "badPhone" | "tooMany" | "badPhoto" | "changed" | "server" | "other";
+
+export class ApiError extends Error {
+  constructor(
+    readonly kind: ErrorKind,
+    /** The server's own sentence, in English. Empty when it sent nothing a person can read. */
+    message = ""
+  ) {
+    super(message);
+  }
+}
+
+let onServerReachable: ((reachable: boolean) => void) | null = null;
+
+/** Tells the app when any request fails to reach the server, so it can show the offline banner. */
+export function watchConnection(listener: (reachable: boolean) => void): () => void {
+  onServerReachable = listener;
+  return () => {
+    if (onServerReachable === listener) onServerReachable = null;
+  };
+}
+
 let citizenAuthBridge: CitizenAuthBridge | null = null;
 
 export function registerCitizenAuthBridge(bridge: CitizenAuthBridge | null): () => void {
@@ -129,7 +152,11 @@ async function fetchWithCitizenSession(
   if (token) {
     headers.Authorization = `Bearer ${token}`;
   }
-  const res = await fetch(`${baseUrl.replace(/\/$/, "")}${path}`, { ...init, headers });
+  const res = await fetch(`${baseUrl.replace(/\/$/, "")}${path}`, { ...init, headers }).catch((err: unknown) => {
+    if (init.signal?.aborted) throw err;
+    onServerReachable?.(false);
+    throw new ApiError("offline");
+  });
   if (
     res.status === 401 &&
     requiresSessionTracking &&
@@ -141,17 +168,14 @@ async function fetchWithCitizenSession(
   return res;
 }
 
-async function parseErrorMessage(res: Response): Promise<string> {
-  const errText = await res.text();
-  try {
-    const parsed = JSON.parse(errText) as { detail?: unknown };
-    if (typeof parsed.detail === "string" && parsed.detail.trim()) {
-      return parsed.detail;
-    }
-  } catch {
-    // Fallback to raw text for non-JSON error responses.
-  }
-  return errText && errText.length < 200 && !errText.startsWith("<") ? errText : `HTTP ${res.status}`;
+/** `kinds` says what a status means for this one request, for example 401 while checking a code. */
+async function readError(res: Response, kinds: Partial<Record<number, ErrorKind>> = {}): Promise<ApiError> {
+  const body = (await res.json().catch(() => null)) as { detail?: unknown } | null;
+  const message = typeof body?.detail === "string" ? body.detail.trim() : "";
+  const usual: Partial<Record<number, ErrorKind>> = { 401: "session", 409: "changed", 429: "tooMany" };
+  const kind = kinds[res.status] ?? usual[res.status] ?? (res.status >= 500 ? "server" : "other");
+  // A 500 or 502 has no sentence meant for a citizen; a 503 explains itself.
+  return new ApiError(kind, res.status === 500 || res.status === 502 ? "" : message);
 }
 
 /** The server has no voice right now: the phone should read this text itself. */
@@ -165,11 +189,12 @@ async function apiRequest<T>(
   baseUrl: string,
   path: string,
   token: string | null,
-  init: RequestInit = {}
+  init: RequestInit = {},
+  errorKinds?: Partial<Record<number, ErrorKind>>
 ): Promise<T> {
   const res = await fetchWithCitizenSession(baseUrl, path, token, init);
   if (!res.ok) {
-    throw new Error(await parseErrorMessage(res));
+    throw await readError(res, errorKinds);
   }
   return (await res.json()) as T;
 }
@@ -191,17 +216,24 @@ export const citizenApi = {
       {
         method: "POST",
         body: JSON.stringify(payload),
-      }
+      },
+      { 400: "badPhone", 422: "badPhone" }
     ),
 
   verifyCitizenOtp: (
     baseUrl: string,
     payload: { phone: string; code: string; name?: string }
   ) =>
-    apiRequest<CitizenAuthTokenResponse>(baseUrl, "/api/auth/citizen/otp/verify", null, {
-      method: "POST",
-      body: JSON.stringify(payload),
-    }),
+    apiRequest<CitizenAuthTokenResponse>(
+      baseUrl,
+      "/api/auth/citizen/otp/verify",
+      null,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+      { 401: "wrongCode", 422: "wrongCode" }
+    ),
 
   signInAnonymous: (baseUrl: string) =>
     apiRequest<CitizenAuthTokenResponse>(baseUrl, "/api/auth/citizen/anonymous", null, {
@@ -240,10 +272,16 @@ export const citizenApi = {
       } as unknown as Blob);
     }
     form.append("hide_identity", String(hideIdentity));
-    return apiRequest(baseUrl, "/api/media/upload", token, {
-      method: "POST",
-      body: form,
-    });
+    return apiRequest(
+      baseUrl,
+      "/api/media/upload",
+      token,
+      {
+        method: "POST",
+        body: form,
+      },
+      { 400: "badPhoto", 413: "badPhoto", 415: "badPhoto", 422: "badPhoto" }
+    );
   },
 
   getGrievanceMediaUrl: (
@@ -270,7 +308,7 @@ export const citizenApi = {
       return null;
     }
     if (!res.ok) {
-      throw new Error(await parseErrorMessage(res));
+      throw await readError(res);
     }
     return await res.blob();
   },
@@ -359,7 +397,7 @@ export const citizenApi = {
       throw new SpeechUnavailableError(body?.detail?.text || payload.text);
     }
     if (!res.ok) {
-      throw new Error(await parseErrorMessage(res));
+      throw await readError(res);
     }
     const bytes = await res.arrayBuffer();
     const contentType = res.headers.get("content-type") || "audio/mpeg";

@@ -1,7 +1,7 @@
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { CaseRow, CaseRowsSkeleton } from "../components/ui";
 import type { Category, Department, Grievance } from "../lib/api";
-import { isAutoRouted, needsOfficerDecision } from "../lib/plainEnglish";
+import { isAutoRouted, isDone, isLate, needsOfficerDecision } from "../lib/plainEnglish";
 
 interface QueuePageProps {
   queue: Grievance[];
@@ -18,10 +18,10 @@ const VIEWS: Array<{ id: string; label: string; test: (g: Grievance) => boolean 
   { id: "waiting", label: "Waiting for you", test: needsOfficerDecision },
   { id: "critical", label: "Critical", test: (g) => g.priority === "CRITICAL" },
   { id: "sensitive", label: "Identity protected", test: (g) => g.sensitive || g.identity_hiding },
-  { id: "late", label: "Late or at risk", test: (g) => g.sla_alert_status !== "NONE" },
+  { id: "late", label: "Late or at risk", test: isLate },
   { id: "disputed", label: "Reopened by citizen", test: (g) => g.status === "Disputed" },
   { id: "auto", label: "Sent automatically", test: isAutoRouted },
-  { id: "done", label: "Fixed or closed", test: (g) => ["Resolved", "Closed", "Auto-Resolved"].includes(g.status) },
+  { id: "done", label: "Fixed or closed", test: isDone },
 ];
 
 // Filters survive opening a case and coming back.

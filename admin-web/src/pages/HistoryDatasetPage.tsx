@@ -224,8 +224,8 @@ export function HistoryDatasetPage({
                           {deptMap.get(h.department_id)?.department_name || h.department_id}
                         </div>
                       </td>
-                      <td className="p-3 max-w-xs text-slate-800">{h.complaint_text}</td>
-                      <td className="p-3 max-w-xs">
+                      <td className="p-3 min-w-56 max-w-xs text-slate-800">{h.complaint_text}</td>
+                      <td className="p-3 min-w-56 max-w-xs">
                         <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-800 font-medium text-xs">
                           {h.status}
                         </span>

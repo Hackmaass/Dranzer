@@ -8,6 +8,7 @@ import React, {
   useState,
 } from "react";
 import {
+  ApiError,
   citizenApi,
   getDefaultApiBaseUrl,
   registerCitizenAuthBridge,
@@ -29,7 +30,8 @@ interface CitizenAuthContextValue {
   otpPendingPhone: string | null;
   statusMessage: string | null;
   loading: boolean;
-  error: string | null;
+  error: unknown;
+  clearError: () => void;
   requestOtp: (phone: string) => Promise<boolean>;
   verifyOtp: (phone: string, code: string, name?: string) => Promise<boolean>;
   signInAnonymous: () => Promise<boolean>;
@@ -56,7 +58,7 @@ export function CitizenAuthProvider({ children }: { children: React.ReactNode })
   const [otpPendingPhone, setOtpPendingPhone] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
@@ -92,7 +94,7 @@ export function CitizenAuthProvider({ children }: { children: React.ReactNode })
     async (phone: string): Promise<boolean> => {
       const cleanPhone = phone.trim();
       if (!cleanPhone) {
-        setError("Enter your mobile number in E.164 or 10-digit Indian format.");
+        setError(new ApiError("badPhone"));
         return false;
       }
       setLoading(true);
@@ -110,7 +112,7 @@ export function CitizenAuthProvider({ children }: { children: React.ReactNode })
       } catch (err) {
         if (sessionRef.current.id !== attemptId) return false;
         invalidateSessionSync();
-        setError(err instanceof Error ? err.message : "Failed to send OTP");
+        setError(err);
         setLoading(false);
         return false;
       }
@@ -124,7 +126,7 @@ export function CitizenAuthProvider({ children }: { children: React.ReactNode })
       const cleanCode = code.trim();
       const cleanName = (name ?? "").trim();
       if (!cleanPhone || !cleanCode) {
-        setError("Phone number and verification code are required.");
+        setError(new ApiError("wrongCode"));
         return false;
       }
       setLoading(true);
@@ -154,7 +156,7 @@ export function CitizenAuthProvider({ children }: { children: React.ReactNode })
         invalidateSessionSync();
         setToken(null);
         setAuthMode(null);
-        setError(err instanceof Error ? err.message : "Failed to verify OTP");
+        setError(err);
         setLoading(false);
         return false;
       }
@@ -186,7 +188,7 @@ export function CitizenAuthProvider({ children }: { children: React.ReactNode })
       invalidateSessionSync();
       setToken(null);
       setAuthMode(null);
-      setError(err instanceof Error ? err.message : "Failed to start anonymous session");
+      setError(err);
       setLoading(false);
       return false;
     }
@@ -211,6 +213,8 @@ export function CitizenAuthProvider({ children }: { children: React.ReactNode })
     setError(null);
     setLoading(false);
   }, [invalidateSessionSync]);
+
+  const clearError = useCallback(() => setError(null), []);
 
   const getSessionId = useCallback(() => sessionRef.current.id, []);
 
@@ -239,9 +243,7 @@ export function CitizenAuthProvider({ children }: { children: React.ReactNode })
         setCitizenPhone("");
         setOtpPendingPhone(null);
         setStatusMessage(null);
-        setError(
-          "Your session expired or was rejected. Please verify your number or continue anonymously."
-        );
+        setError(new ApiError("session"));
         setLoading(false);
       },
       resolveSessionId: (requestToken: string | null) =>
@@ -266,6 +268,7 @@ export function CitizenAuthProvider({ children }: { children: React.ReactNode })
         statusMessage,
         loading,
         error,
+        clearError,
         requestOtp,
         verifyOtp,
         signInAnonymous,

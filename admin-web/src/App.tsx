@@ -2,7 +2,7 @@ import { useDistrict } from "./lib/district";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 
 import { Layout, TAB_TITLES, type AdminTab } from "./components/Layout";
-import { PageSkeleton, ShortcutHelp, Toast, type ToastState } from "./components/ui";
+import { LoadFailed, PageSkeleton, ShortcutHelp, Toast, type ToastState } from "./components/ui";
 import {
   api,
   subscribeAdminEvents,
@@ -12,7 +12,7 @@ import {
   type LiveStreamStatus,
 } from "./lib/api";
 import { AuthProvider, useAuth } from "./lib/auth";
-import { exportQueueBriefCsv, needsOfficerDecision } from "./lib/plainEnglish";
+import { exportQueueBriefCsv, isLate, needsOfficerDecision } from "./lib/plainEnglish";
 import { CommandOverviewPage } from "./pages/CommandOverviewPage";
 import { QueuePage } from "./pages/QueuePage";
 
@@ -111,6 +111,7 @@ function DashboardShell() {
     token,
     sessionId,
     officerName,
+    departmentId,
     loading: authLoading,
     error: authError,
     login,
@@ -132,6 +133,7 @@ function DashboardShell() {
     []
   );
   const [loaded, setLoaded] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [queueDeptFilter, setQueueDeptFilter] = useState("");
   const [queueSearchFilter, setQueueSearchFilter] = useState("");
   const [queue, setQueue] = useState<Grievance[]>([]);
@@ -175,11 +177,13 @@ function DashboardShell() {
       if (!isSessionCurrent(reqSession)) return;
       setQueue(qData);
       setLoaded(true);
+      setLoadFailed(false);
       if (!categoriesRef.current.length) setCategories(catData);
       if (!departmentsRef.current.length) setDepartments(deptData);
     } catch (err) {
       if (!isSessionCurrent(reqSession)) return;
-      notify(err instanceof Error ? err.message : "Failed to fetch queue");
+      setLoadFailed(true);
+      if (!silent) notify(err instanceof Error ? err.message : "Complaints could not be loaded.");
     } finally {
       if (!silent && isSessionCurrent(reqSession)) setRefreshing(false);
     }
@@ -194,6 +198,7 @@ function DashboardShell() {
     } else {
       setQueue([]);
       setLoaded(false);
+      setLoadFailed(false);
       setQueueDeptFilter("");
       setQueueSearchFilter("");
       setToast(null);
@@ -203,16 +208,31 @@ function DashboardShell() {
     }
   }, [token, loadCore]);
 
+  // Keep trying after a failed load, so the list comes back without a click.
+  useEffect(() => {
+    if (!token || !loadFailed) return;
+    const timer = setInterval(() => void loadCoreRef.current(true), 5000);
+    return () => clearInterval(timer);
+  }, [token, loadFailed]);
+
   useEffect(() => {
     if (!token || !isSessionCurrent(sessionId)) return;
     const streamSessionId = sessionId;
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+    let wasDown = false;
     const unsubscribe = subscribeAdminEvents(
       () => (isSessionCurrent(streamSessionId) ? getActiveToken() : null),
       {
         onStatusChange: (status) => {
           if (!isSessionCurrent(streamSessionId)) return;
           setLiveStatus(status);
+          if (status === "reconnecting") wasDown = true;
+          else if (status === "live" && wasDown) {
+            // Whatever happened while the line was down was not announced, so read it all again.
+            wasDown = false;
+            void loadCoreRef.current(true);
+            setLiveVersion((v) => v + 1);
+          }
         },
         onEvent: (event) => {
           if (!isSessionCurrent(streamSessionId)) return;
@@ -280,10 +300,14 @@ function DashboardShell() {
       if (!isSessionCurrent(sessionId)) return;
       setQueue((prev) => {
         if (!isSessionCurrent(sessionId)) return prev;
+        // A case that moved to another department leaves this desk's list.
+        if (departmentId && updated.department_id !== departmentId) {
+          return prev.filter((item) => item.grievance_id !== updated.grievance_id);
+        }
         return prev.map((item) => (item.grievance_id === updated.grievance_id ? updated : item));
       });
     },
-    [sessionId, isSessionCurrent]
+    [sessionId, isSessionCurrent, departmentId]
   );
 
   const handleRefreshFromChild = useCallback(
@@ -339,7 +363,7 @@ function DashboardShell() {
 
   const stats = {
     needsDecision: queue.filter(needsOfficerDecision).length,
-    slaAtRisk: queue.filter((g) => g.sla_alert_status !== "NONE").length,
+    slaAtRisk: queue.filter(isLate).length,
     clusters: new Set(queue.map((g) => g.duplicate_group_id).filter(Boolean)).size,
   };
 
@@ -348,6 +372,7 @@ function DashboardShell() {
       activeTab={activeTab}
       onSelectTab={handleSelectTab}
       officerName={officerName}
+      isSupervisor={!departmentId}
       stats={stats}
       refreshing={refreshing}
       runningDemo={runningDemo}
@@ -372,13 +397,18 @@ function DashboardShell() {
           departments={departments}
           key={activeTicketId}
           notify={notify}
+          deskDepartmentId={departmentId}
+          listedAt={queue.find((g) => g.grievance_id === activeTicketId)?.updated_at}
           onBack={() => goTo("queue")}
           onTicketUpdated={handleTicketUpdated}
           onSelectTicketId={(id) => openCase(id)}
         />
       ) : (
         <>
-          {activeTab === "overview" && (
+          {!loaded && loadFailed && ["overview", "queue", "teams", "outreach"].includes(activeTab) ? (
+            <LoadFailed what="Complaints" onRetry={() => void loadCore(false)} />
+          ) : null}
+          {activeTab === "overview" && (loaded || !loadFailed) && (
             <CommandOverviewPage
               token={token}
               queue={queue}
@@ -400,7 +430,7 @@ function DashboardShell() {
               onNavigateTab={handleSelectTab}
             />
           )}
-          {activeTab === "outreach" && (
+          {activeTab === "outreach" && (loaded || !loadFailed) && (
             <OutreachHubPage
               token={token}
               queue={queue}
@@ -409,7 +439,7 @@ function DashboardShell() {
               onOpenTicketId={(id) => openCase(id)}
             />
           )}
-          {activeTab === "queue" && (
+          {activeTab === "queue" && (loaded || !loadFailed) && (
             <QueuePage
               queue={queue}
               loading={!loaded}
@@ -420,7 +450,7 @@ function DashboardShell() {
               onSelectTicket={(g) => openCase(g.grievance_id)}
             />
           )}
-          {activeTab === "teams" && (
+          {activeTab === "teams" && (loaded || !loadFailed) && (
             <OfficersTeamsPage
               token={token}
               queue={queue}
@@ -446,6 +476,8 @@ function DashboardShell() {
               categories={categories}
               departments={departments}
               liveVersion={liveVersion}
+              isSupervisor={!departmentId}
+              onOpenCaseId={openCase}
               onRefreshParent={() => handleRefreshFromChild(true)}
               onSelectTicket={(g) => openCase(g.grievance_id)}
             />

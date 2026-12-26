@@ -2,10 +2,11 @@ import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useEffect, useState } from "react";
 import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
-import { citizenApi, type CategoryItem, type CitizenGrievance } from "./src/api/client";
+import { ApiError, citizenApi, watchConnection, type CategoryItem, type CitizenGrievance } from "./src/api/client";
 import { LanguageSelector } from "./src/components/LanguageSelector";
 import { Button, Notice } from "./src/components/ui";
 import { CitizenAuthProvider, useCitizenAuth } from "./src/context/CitizenAuthContext";
+import { readLanguage, writeLanguage } from "./src/context/sessionStore";
 import { deviceLanguage, districtName, errorText, setDistrict, TRANSLATIONS, type AppLanguage } from "./src/i18n/translations";
 import { ChatIntakeScreen } from "./src/screens/ChatIntakeScreen";
 import { MyTicketsScreen } from "./src/screens/MyTicketsScreen";
@@ -17,6 +18,7 @@ function CitizenShell() {
   const { ready, baseUrl, token, sessionId, signOut } = useCitizenAuth();
   const wide = useWindowDimensions().width >= 900;
   const [language, setLanguage] = useState<AppLanguage>(deviceLanguage);
+  const [languageReady, setLanguageReady] = useState(false);
   const [tab, setTab] = useState<Tab>("submit");
   const [selected, setSelected] = useState<CitizenGrievance | null>(null);
   const [categories, setCategories] = useState<CategoryItem[]>([]);
@@ -26,6 +28,20 @@ function CitizenShell() {
   useEffect(() => {
     if (Platform.OS === "web") document.documentElement.lang = language;
   }, [language]);
+
+  useEffect(() => {
+    void readLanguage().then((saved) => {
+      if (saved && saved in TRANSLATIONS) setLanguage(saved as AppLanguage);
+      setLanguageReady(true);
+    });
+  }, []);
+
+  const chooseLanguage = (next: AppLanguage) => {
+    setLanguage(next);
+    void writeLanguage(next);
+  };
+
+  useEffect(() => watchConnection((reachable) => setOffline(!reachable)), []);
 
   useEffect(() => {
     if (!token) {
@@ -55,10 +71,10 @@ function CitizenShell() {
     return () => clearInterval(timer);
   }, [offline, connect]);
 
-  if (!ready) return <View style={styles.green} />;
+  if (!ready || !languageReady) return <View style={styles.green} />;
 
   if (!token) {
-    return <SignIn language={language} onChangeLanguage={setLanguage} offline={offline} wide={wide} />;
+    return <SignIn language={language} onChangeLanguage={chooseLanguage} offline={offline} wide={wide} />;
   }
 
   const tabs = (["submit", "tickets"] as const).map((id) => {
@@ -98,7 +114,7 @@ function CitizenShell() {
       </View>
       <View style={styles.canvas}>
         <View style={styles.languageBar}>
-          <LanguageSelector value={language} onChange={setLanguage} />
+          <LanguageSelector value={language} onChange={chooseLanguage} />
           {offline ? <Notice tone="attention">{t.offlineBanner}</Notice> : null}
         </View>
         {/* Both pages stay mounted, so a half-written complaint survives a tab change. */}
@@ -167,6 +183,14 @@ function SignIn({
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
   const pending = auth.otpPendingPhone;
+  const { error, clearError } = auth;
+
+  // Once the server answers again, "No connection" is no longer true.
+  useEffect(() => {
+    if (!offline && error instanceof ApiError && error.kind === "offline") clearError();
+    // Only when the connection returns, not when the error first appears.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [offline]);
 
   const submit = () => {
     if (pending) void auth.verifyOtp(pending, code, name);
@@ -255,7 +279,7 @@ function SignIn({
               </View>
             </>
           )}
-          {auth.error ? <Notice tone="attention">{errorText(new Error(auth.error), language)}</Notice> : null}
+          {error ? <Notice tone="attention">{errorText(error, language)}</Notice> : null}
           <Button
             kind="primary"
             label={auth.loading ? t.wait : pending ? t.signIn : t.sendCode}

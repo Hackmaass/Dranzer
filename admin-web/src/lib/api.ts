@@ -464,16 +464,12 @@ async function fetchWithAuthRetry(
 }
 
 async function parseErrorMessage(res: Response): Promise<string> {
-  const text = await res.text();
-  try {
-    const parsed = JSON.parse(text) as { detail?: unknown };
-    if (typeof parsed.detail === "string" && parsed.detail.trim()) {
-      return parsed.detail;
-    }
-  } catch {
-    // Fallback to plain response text when error body is non-JSON
-  }
-  return text || `HTTP ${res.status}`;
+  const body = (await res.json().catch(() => null)) as { detail?: unknown } | null;
+  if (typeof body?.detail === "string" && body.detail.trim()) return body.detail;
+  // Never show raw JSON or a proxy's HTML page to an officer.
+  if (res.status === 422) return "Something in the form is not valid. Check it and try again.";
+  if (res.status >= 500) return "The server had a problem. Please try again.";
+  return `That did not work (error ${res.status}). Please try again.`;
 }
 
 async function request<T>(
@@ -650,7 +646,7 @@ export const api = {
       custom_message?: string;
     }
   ) =>
-    request<{ grievance_id: string; dispatched: NotificationOutboxItem[] }>(
+    request<{ grievance_id: string; dispatched: NotificationOutboxItem[]; already_sent?: boolean }>(
       `/api/grievances/${grievanceId}/notify`,
       token,
       { method: "POST", body: JSON.stringify(payload) }

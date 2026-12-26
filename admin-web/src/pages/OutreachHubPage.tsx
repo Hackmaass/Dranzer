@@ -1,7 +1,8 @@
 import { CheckCircle2, Lock, Mail, MessageSquare, PhoneCall, Search, Send, ShieldCheck, Volume2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { LoadFailed } from "../components/ui";
 import { api, type Category, type Department, type Grievance, type OutreachStatusResponse, type VoicePreviewResponse } from "../lib/api";
-import { formatDelivery, formatStatusBadge } from "../lib/plainEnglish";
+import { formatChannel, formatDelivery, formatStatusBadge, isLate } from "../lib/plainEnglish";
 
 interface OutreachHubPageProps {
   token: string;
@@ -21,6 +22,9 @@ export function OutreachHubPage({
   departments,
   onOpenTicketId,
 }: OutreachHubPageProps) {
+  const [statusFailed, setStatusFailed] = useState(false);
+  const [previewFailed, setPreviewFailed] = useState(false);
+  const [previewAttempt, setPreviewAttempt] = useState(0);
   const [statusData, setStatusData] = useState<OutreachStatusResponse | null>(null);
   const [filter, setFilter] = useState<QueueFilter>("all");
   const [search, setSearch] = useState("");
@@ -47,8 +51,9 @@ export function OutreachHubPage({
   const loadOutreachStatus = useCallback(async () => {
     try {
       setStatusData(await api.getOutreachStatus(token));
+      setStatusFailed(false);
     } catch {
-      // Ignore transient status fetch failure
+      setStatusFailed(true);
     }
   }, [token]);
 
@@ -60,7 +65,7 @@ export function OutreachHubPage({
     const q = search.trim().toLowerCase();
     return queue.filter((g) => {
       if (filter === "resolved" && !["Resolved", "Auto-Resolved"].includes(g.status)) return false;
-      if (filter === "at_risk" && g.sla_alert_status === "NONE") return false;
+      if (filter === "at_risk" && !isLate(g)) return false;
       if (filter === "sensitive" && !g.sensitive && !g.identity_hiding) return false;
       if (!q) return true;
       return (
@@ -86,16 +91,22 @@ export function OutreachHubPage({
       }
       try {
         const res = await api.getVoicePreview(token, selectedId, customNote);
-        if (active) setVoicePreview(res);
+        if (!active) return;
+        setVoicePreview(res);
+        setPreviewFailed(false);
       } catch {
-        if (active) setVoicePreview(null);
+        if (!active) return;
+        setVoicePreview(null);
+        setPreviewFailed(true);
       }
     };
-    void loadPreview();
+    // Wait for a pause in typing instead of asking the server for every letter.
+    const timer = setTimeout(() => void loadPreview(), 300);
     return () => {
       active = false;
+      clearTimeout(timer);
     };
-  }, [token, selectedId, customNote]);
+  }, [token, selectedId, customNote, previewAttempt]);
 
   useEffect(() => {
     return () => {
@@ -136,7 +147,11 @@ export function OutreachHubPage({
         channels,
         custom_message: customNote.trim() || undefined,
       });
-      const summary = res.dispatched.map((d) => `${d.channel.replace(/_/g, " ").toLowerCase()}: ${formatDelivery(d.status).toLowerCase()}`).join(" · ");
+      if (res.already_sent) {
+        setBanner(`${selectedId}: this update was already sent a moment ago.`);
+        return;
+      }
+      const summary = res.dispatched.map((d) => `${formatChannel(d.channel, d.message_body)}: ${formatDelivery(d.status).toLowerCase()}`).join(" · ");
       setBanner(`${selectedId}: ${summary}.`);
       await loadOutreachStatus();
     } catch (err) {
@@ -150,8 +165,7 @@ export function OutreachHubPage({
     const targets = queue
       .filter(
         (g) =>
-          g.sla_alert_status !== "NONE" &&
-          g.status !== "Closed" &&
+          isLate(g) &&
           !g.sensitive &&
           !g.identity_hiding
       )
@@ -162,8 +176,8 @@ export function OutreachHubPage({
     }
     setBulkBusy(true);
     setBanner(null);
+    let sent = 0;
     try {
-      let sent = 0;
       for (const t of targets) {
         await api.sendCitizenOutreach(token, t.grievance_id, {
           channels: ["whatsapp", "sms"],
@@ -175,7 +189,10 @@ export function OutreachHubPage({
       );
       await loadOutreachStatus();
     } catch (err) {
-      setBanner(err instanceof Error ? err.message : "Bulk reminder encountered an error");
+      setBanner(
+        `Stopped after ${sent} of ${targets.length} complaints. ${err instanceof Error ? err.message : "Please try again."}`
+      );
+      await loadOutreachStatus();
     } finally {
       setBulkBusy(false);
     }
@@ -311,7 +328,9 @@ export function OutreachHubPage({
 
         {/* Right: Autonomous Calling Agent & Dispatch Controls */}
         <section className="panel xl:col-span-2 p-5 space-y-5">
-          {!selectedTicket || !voicePreview ? (
+          {previewFailed && selectedTicket ? (
+            <LoadFailed what="The message" onRetry={() => setPreviewAttempt((n) => n + 1)} />
+          ) : !selectedTicket || !voicePreview ? (
             <div className="p-8 text-center text-sm text-slate-700">
               Choose a complaint to see the message.
             </div>
@@ -476,7 +495,9 @@ export function OutreachHubPage({
         <h2 className="text-base font-semibold text-slate-950">
           Recent calls and messages
         </h2>
-        {!statusData || statusData.recent_notifications.length === 0 ? (
+        {statusFailed && !statusData ? (
+          <LoadFailed what="Recent messages" onRetry={() => void loadOutreachStatus()} />
+        ) : !statusData || statusData.recent_notifications.length === 0 ? (
           <div className="p-6 text-center text-sm text-slate-700 border border-dashed border-brand-200 rounded-xl">
             Nothing has been sent yet.
           </div>
@@ -504,11 +525,11 @@ export function OutreachHubPage({
                         {n.grievance_id}
                       </button>
                     </td>
-                    <td className="p-3 whitespace-nowrap font-semibold text-slate-950">{n.channel}</td>
+                    <td className="p-3 whitespace-nowrap font-semibold text-slate-950">{formatChannel(n.channel, n.message_body)}</td>
                     <td className="p-3 whitespace-nowrap font-mono text-slate-700">
                       {n.recipient_masked}
                     </td>
-                    <td className="p-3 text-slate-800 max-w-lg leading-relaxed">{n.message_body}</td>
+                    <td className="p-3 text-slate-800 min-w-64 max-w-lg leading-relaxed">{n.message_body}</td>
                     <td className="p-3 whitespace-nowrap">
                       <span className="px-2 py-0.5 rounded border border-brand-200 bg-brand-50 font-semibold text-brand-900">
                         {formatDelivery(n.status)}

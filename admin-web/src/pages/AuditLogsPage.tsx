@@ -1,5 +1,6 @@
 import { CheckCircle2, ShieldAlert } from "lucide-react";
 import { useEffect, useState } from "react";
+import { LoadFailed } from "../components/ui";
 import { api, type AuditLogEntry } from "../lib/api";
 import { formatActorPlain } from "../lib/plainEnglish";
 
@@ -9,7 +10,9 @@ interface AuditLogsPageProps {
 
 export function AuditLogsPage({ token }: AuditLogsPageProps) {
   const [logs, setLogs] = useState<AuditLogEntry[]>([]);
-  const [chainValid, setChainValid] = useState(true);
+  const [chainValid, setChainValid] = useState<boolean | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [filterId, setFilterId] = useState("");
   const [loading, setLoading] = useState(true);
 
@@ -22,6 +25,13 @@ export function AuditLogsPage({ token }: AuditLogsPageProps) {
         if (!active) return;
         setLogs(res.logs);
         setChainValid(res.chain_valid);
+        setFailed(false);
+      } catch {
+        // Without an answer from the server, never claim that the log is intact.
+        if (active) {
+          setFailed(true);
+          setChainValid(null);
+        }
       } finally {
         if (active) setLoading(false);
       }
@@ -30,7 +40,7 @@ export function AuditLogsPage({ token }: AuditLogsPageProps) {
     return () => {
       active = false;
     };
-  }, [token, filterId]);
+  }, [token, filterId, attempt]);
 
   return (
     <div className="space-y-6 text-sm">
@@ -43,7 +53,9 @@ export function AuditLogsPage({ token }: AuditLogsPageProps) {
 
       <div className="panel p-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          {chainValid ? (
+          {chainValid === null ? (
+            <span className="px-2.5 py-1 text-slate-600">{failed ? "Not checked" : "Checking"}</span>
+          ) : chainValid ? (
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-brand-50 text-brand-800 font-semibold">
               <CheckCircle2 className="w-4 h-4" />
               No entry has been changed
@@ -54,7 +66,7 @@ export function AuditLogsPage({ token }: AuditLogsPageProps) {
               An entry was changed after it was recorded
             </span>
           )}
-          <span className="text-slate-700">{logs.length} entries</span>
+          {!failed && <span className="text-slate-700">{logs.length} entries</span>}
         </div>
 
         <input
@@ -68,6 +80,8 @@ export function AuditLogsPage({ token }: AuditLogsPageProps) {
 
       {loading ? (
         <div className="text-slate-700">Loading the decision log…</div>
+      ) : failed ? (
+        <LoadFailed what="The decision log" onRetry={() => setAttempt((n) => n + 1)} />
       ) : logs.length === 0 ? (
         <div className="panel p-8 text-center text-slate-700">
           No decisions match.
@@ -115,7 +129,7 @@ export function AuditLogsPage({ token }: AuditLogsPageProps) {
                         : ""}
                     </div>
                   </td>
-                  <td className="p-3 max-w-sm text-slate-800 leading-relaxed">
+                  <td className="p-3 min-w-56 max-w-sm text-slate-800 leading-relaxed">
                     <div className="font-semibold text-slate-900">{entry.decision_summary}</div>
                     <div className="text-xs font-mono text-slate-600 mt-0.5">{entry.action}</div>
                   </td>

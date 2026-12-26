@@ -348,7 +348,7 @@ export function AnalyticsInfographics({
                       className="fill-brand-700 font-semibold"
                       style={{ fontSize: "10px" }}
                     >
-                      {d.department_id} · {d.attention_level}
+                      {d.attention_level}
                     </text>
                   </g>
                 );

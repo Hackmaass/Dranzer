@@ -283,15 +283,23 @@ export function buildTeamDirectory(
   });
 }
 
+/** The department has finished. The citizen may still have to confirm. */
+export function isDone(g: Grievance): boolean {
+  return ["Resolved", "Closed", "Auto-Resolved"].includes(g.status);
+}
+
+/** Late or likely to be late. A finished case keeps its old alert, but nobody has to act on it. */
+export function isLate(g: Grievance): boolean {
+  return !isDone(g) && g.sla_alert_status !== "NONE";
+}
+
 export function needsOfficerDecision(g: Grievance): boolean {
   return (
+    isLate(g) ||
     g.status === "In Review" ||
     g.status === "Disputed" ||
     g.status === "Escalated" ||
-    g.status === "Submitted" ||
-    g.sla_alert_status === "AT_RISK" ||
-    g.sla_alert_status === "ESCALATED" ||
-    g.sla_alert_status === "BREACHED"
+    g.status === "Submitted"
   );
 }
 
@@ -300,7 +308,8 @@ export function exportQueueBriefCsv(
   catMap: Map<string, Category>,
   deptMap: Map<string, Department>
 ): void {
-  const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  // A citizen's words must never run as a spreadsheet formula, so those cells start with an apostrophe.
+  const esc = (v: unknown) => `"${String(v ?? "").replace(/^(?=[=+\-@\t\r])/, "'").replace(/"/g, '""')}"`;
   const headers = [
     "Ticket ID",
     "Reporter Alias",
@@ -340,7 +349,8 @@ export function exportQueueBriefCsv(
       .join(",");
   });
   const csv = [headers.join(","), ...rows].join("\n");
-  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const blob = new Blob(["\uFEFF" + csv], // The mark tells Excel to read Marathi and Hindi correctly.
+    { type: "text/csv;charset=utf-8;" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -366,10 +376,20 @@ const DELIVERY: Record<string, string> = {
   COMPLETED: "Work done",
 };
 
+/** The server stores SMS and calls under one code; the message text says which it was. */
+export function formatChannel(channel: string, body = ""): string {
+  if (body.startsWith("[SMS")) return "SMS";
+  if (body.startsWith("[Twilio Voice Call]")) return "Phone call";
+  if (channel.startsWith("WHATSAPP")) return "WhatsApp";
+  if (channel.startsWith("EMAIL")) return "Email";
+  return "App";
+}
+
 /** Work orders and messages: say plainly when nothing really left the building. */
 export function formatDelivery(status: string): string {
   if (DELIVERY[status]) return DELIVERY[status];
   if (status.startsWith("LIVE_FALLBACK_4")) return "Refused, not delivered";
+  if (status.startsWith("LIVE_FALLBACK")) return "No clear answer, it may have arrived";
   if (/SIMULAT|MOCK/.test(status)) return "Test mode, not sent";
   const words = status.replace(/_/g, " ").toLowerCase();
   return words.charAt(0).toUpperCase() + words.slice(1);

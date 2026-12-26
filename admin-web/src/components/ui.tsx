@@ -94,6 +94,19 @@ export function PageSkeleton() {
   );
 }
 
+/** For a page or list that did not load. Always offers another try. */
+export function LoadFailed({ what, onRetry }: { what: string; onRetry: () => void }) {
+  return (
+    <div role="alert" className="panel p-6 text-sm">
+      <p className="font-semibold">{what} could not be loaded.</p>
+      <p className="mt-1 text-slate-600">Check your connection and try again.</p>
+      <button type="button" className="btn mt-4" onClick={onRetry}>
+        Try again
+      </button>
+    </div>
+  );
+}
+
 export interface ToastState {
   id: number;
   text: string;

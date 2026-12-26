@@ -151,7 +151,7 @@ export function CommandOverviewPage({
             <div className="flex flex-wrap rounded-lg border border-brand-200 bg-brand-50/60 p-1 text-xs">
               {(
                 [
-                  { id: "combined", label: "Combined (Live + 800 Past)" },
+                  { id: "combined", label: `Combined (Live + ${analytics.summary.historical_total} Past)` },
                   { id: "live", label: `Live Active (${analytics.summary.live_total})` },
                   { id: "historical", label: `Past Dataset (${analytics.summary.historical_total})` },
                 ] as Array<{ id: AnalyticsScope; label: string }>

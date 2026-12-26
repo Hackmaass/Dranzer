@@ -32,8 +32,8 @@ export function TicketDetailScreen({ ticket, language, categories, onBack, onCha
   const [reopening, setReopening] = useState(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<string | null>(null);
+  const [error, setError] = useState<"needReason" | Error | null>(null);
+  const [done, setDone] = useState<"thanks" | "reopened" | null>(null);
 
   const stage = stageOf(ticket.status);
   const answered = ticket.resolution_actor === "AI_SYSTEM";
@@ -54,7 +54,7 @@ export function TicketDetailScreen({ ticket, language, categories, onBack, onCha
     const token = getActiveToken();
     if (!token) return;
     if (action === "dispute" && reason.trim().length < 3) {
-      setError(t.needReason);
+      setError("needReason");
       return;
     }
     setBusy(true);
@@ -67,10 +67,10 @@ export function TicketDetailScreen({ ticket, language, categories, onBack, onCha
       if (!isSessionCurrent(session)) return;
       setReason("");
       setReopening(false);
-      setDone(action === "confirm" ? t.thanks : t.reopened);
+      setDone(action === "confirm" ? "thanks" : "reopened");
       onChanged(updated);
     } catch (err) {
-      if (isSessionCurrent(session)) setError(errorText(err, language));
+      if (isSessionCurrent(session)) setError(err as Error);
     } finally {
       if (isSessionCurrent(session)) setBusy(false);
     }
@@ -98,7 +98,7 @@ export function TicketDetailScreen({ ticket, language, categories, onBack, onCha
             <View key={n} style={[styles.bar, n <= reached && { backgroundColor: color.brand }]} />
           ))}
         </View>
-        {done ? <Notice tone="info">{done}</Notice> : null}
+        {(done === "thanks" && stage === "closed") || (done === "reopened" && stage === "reopened") ? <Notice tone="info">{t[done]}</Notice> : null}
         {late ? <Notice tone="attention">{t.late}</Notice> : null}
 
         {stage === "fixed" && !reopening ? (
@@ -137,7 +137,7 @@ export function TicketDetailScreen({ ticket, language, categories, onBack, onCha
             </View>
           </View>
         ) : null}
-        {error ? <Notice tone="attention">{error}</Notice> : null}
+        {error ? <Notice tone="attention">{typeof error === "string" ? t[error] : errorText(error, language)}</Notice> : null}
         <TtsPlayButton
           language={language}
           text={`${name}. ${status.label}. ${status.sentence} ${open ? `${t.targetDate}: ${formatDate(ticket.due_at, language)}.` : ""}`}

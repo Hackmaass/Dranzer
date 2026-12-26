@@ -1,6 +1,7 @@
 import { useDistrict } from "../lib/district";
 import { useEffect, useState } from "react";
 import { CircleMarker, MapContainer, Popup, TileLayer } from "react-leaflet";
+import { LoadFailed } from "../components/ui";
 import { api, type HotspotTaluka } from "../lib/api";
 
 interface HotspotMapPageProps {
@@ -11,6 +12,8 @@ export function HotspotMapPage({ token }: HotspotMapPageProps) {
   const district = useDistrict();
   const [talukas, setTalukas] = useState<HotspotTaluka[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -19,6 +22,9 @@ export function HotspotMapPage({ token }: HotspotMapPageProps) {
       try {
         const data = await api.getHotspots(token);
         if (active) setTalukas(data);
+        if (active) setFailed(false);
+      } catch {
+        if (active) setFailed(true);
       } finally {
         if (active) setLoading(false);
       }
@@ -27,8 +33,9 @@ export function HotspotMapPage({ token }: HotspotMapPageProps) {
     return () => {
       active = false;
     };
-  }, [token]);
+  }, [token, attempt]);
 
+  if (failed && !loading) return <LoadFailed what="The map" onRetry={() => setAttempt((n) => n + 1)} />;
   if (loading || !district) {
     return <div className="text-xs text-slate-700">Loading the map…</div>;
   }

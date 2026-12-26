@@ -65,8 +65,10 @@ export function DuplicatesPage({
               : g
           ) ?? all
       );
-    } catch {
-      setFailed(true);
+      notify(`${grievanceId} is now separate.`);
+      onRefreshParent();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Could not save. Please try again.");
     } finally {
       setBusyId(null);
     }
@@ -145,11 +147,11 @@ export function DuplicatesPage({
                 {group.tickets.map((ticket) => {
                   const status = formatStatusBadge(ticket.status);
                   return (
-                    <div key={ticket.grievance_id} className="flex items-center gap-2 pr-4">
+                    <div key={ticket.grievance_id} className="sm:flex sm:items-center sm:gap-2 sm:pr-4">
                     <button
                       type="button"
                       data-case-row
-                      className="case-row"
+                      className="case-row max-sm:grid-cols-1"
                       onClick={() => onSelectTicketId(ticket.grievance_id)}
                     >
                       <span className="min-w-0">
@@ -158,11 +160,11 @@ export function DuplicatesPage({
                           {ticket.grievance_id} · {new Date(ticket.created_at).toLocaleDateString("en-IN")}
                         </span>
                       </span>
-                      <span className={`tag ${status.className}`}>{status.label}</span>
+                      <span className={`tag justify-self-start ${status.className}`}>{status.label}</span>
                     </button>
                     <button
                       type="button"
-                      className="btn shrink-0"
+                      className="btn shrink-0 max-sm:mb-4 max-sm:ml-6"
                       aria-label={`Take ${ticket.grievance_id} out of this group`}
                       disabled={busyId === group.group_id}
                       onClick={() => void takeOut(group, ticket.grievance_id)}

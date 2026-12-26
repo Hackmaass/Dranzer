@@ -21,6 +21,26 @@ export async function readSession(): Promise<SavedSession | null> {
   }
 }
 
+const LANGUAGE_KEY = "nivaran.language";
+
+/** The chosen language is remembered on this device, also after logging out. */
+export async function readLanguage(): Promise<string | null> {
+  try {
+    return Platform.OS === "web" ? window.localStorage.getItem(LANGUAGE_KEY) : await SecureStore.getItemAsync(LANGUAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export async function writeLanguage(language: string): Promise<void> {
+  try {
+    if (Platform.OS === "web") window.localStorage.setItem(LANGUAGE_KEY, language);
+    else await SecureStore.setItemAsync(LANGUAGE_KEY, language);
+  } catch {
+    // Not remembered; the person can choose again.
+  }
+}
+
 export async function writeSession(session: SavedSession | null): Promise<void> {
   try {
     if (Platform.OS === "web") {
