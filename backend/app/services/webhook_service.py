@@ -25,6 +25,8 @@ DELIVERED = "DELIVERED"
 FAILED = "FAILED"
 COMPLETED = "COMPLETED"
 
+ACTIVE = frozenset({SIMULATED, PENDING, DELIVERED})
+
 SIGNATURE_MAX_AGE_SECONDS = 300
 _RETRY_DELAYS = (0.0, 1.0, 4.0)
 _sender = ThreadPoolExecutor(max_workers=2, thread_name_prefix="work-order")
@@ -110,6 +112,11 @@ def retry_failed_work_order(repo: DatabaseRepository, settings: Settings, work_o
     return deliver_work_order(repo, work_order, settings, delays=(0.0,))
 
 
+def active_work_orders(repo: DatabaseRepository, grievance_id: str) -> list[dict[str, Any]]:
+    """Work a department was told to do and has not reported as finished, newest first."""
+    return [w for w in repo.list_work_orders(grievance_id) if w["dispatch_status"] in ACTIVE]
+
+
 def dispatch_department_work_order(
     repo: DatabaseRepository,
     *,
@@ -154,5 +161,6 @@ def dispatch_department_work_order(
     )
     if live and not hold_for_officer:
         # A copy: the in-memory store would otherwise hand the sender a row that changes under it.
-        _sender.submit(deliver_work_order, repo, dict(work_order), cfg)
+        order = dict(work_order)
+        repo.after_commit(lambda: _sender.submit(deliver_work_order, repo, order, cfg))
     return work_order

@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import csv
 import json
+import logging
 import math
 import uuid
 from datetime import datetime, timedelta, timezone
+from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
-from threading import RLock
+from threading import RLock, local
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import httpx
@@ -58,6 +61,8 @@ def _cosine_similarity(a: list[float], b: list[float]) -> float:
 
 
 # An officer reads these first, so they are never compared with other people's cases.
+logger = logging.getLogger(__name__)
+
 # Also covers INTEGRITY_RELEASED: a bribery complaint is never shown next to other people's cases.
 _PRIVATE_HOLDS = ("SAFETY_SCREEN_HOLD", "INTEGRITY_")
 # The cases one desk may see; the same rule as holds.visible_department.
@@ -94,6 +99,9 @@ class DatabaseRepository:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self._lock = RLock()
+        # Taken before a connection, never after: one group of changes at a time, and one audit chain.
+        self.write_lock = RLock()
+        self._local = local()
         self._pool: ConnectionPool | None = None
 
         # Local fallback state (used in unit tests or when DATABASE_URL is unset)
@@ -116,6 +124,74 @@ class DatabaseRepository:
             self._init_pool()
         else:
             self._load_csv_fallback()
+
+    @contextmanager
+    def _connection(self) -> Iterator[Any]:
+        """This thread's open transaction, or a connection of its own."""
+        open_one = getattr(self._local, "conn", None)
+        if open_one is not None:
+            yield open_one
+            return
+        assert self._pool is not None
+        with self._pool.connection() as conn:
+            yield conn
+
+    @contextmanager
+    def transaction(self) -> Iterator[None]:
+        """Save everything inside, or nothing. Never call an outside service in here: others are waiting."""
+        if getattr(self._local, "after", None) is not None:
+            yield  # Part of the group that is already open.
+            return
+        after: list[Callable[[], Any]] = []
+        with self.write_lock:
+            self._local.after = after
+            try:
+                if self._pool is not None:
+                    with self._pool.connection() as conn, conn.transaction():
+                        self._local.conn = conn
+                        yield
+                else:
+                    with self._lock:
+                        undo = self._memory_copy()
+                        try:
+                            yield
+                        except BaseException:
+                            for name, rows in undo.items():
+                                current = getattr(self, name)
+                                current.clear()
+                                current.extend(rows) if isinstance(rows, list) else current.update(rows)
+                            raise
+            finally:
+                self._local.conn = None
+                self._local.after = None
+        for action in after:
+            try:
+                action()
+            except Exception as exc:  # The case is saved. The outbox shows what was not sent.
+                logger.error("A step after saving failed (%s)", type(exc).__name__)
+
+    def after_commit(self, action: Callable[[], Any]) -> None:
+        """Run once the open transaction is saved, or now when there is none. For sending things out."""
+        waiting = getattr(self._local, "after", None)
+        if waiting is None:
+            action()
+        else:
+            waiting.append(action)
+
+    def _memory_copy(self) -> dict[str, Any]:
+        names = (
+            "_vault", "_duplicate_groups", "_grievances", "_work_orders", "_audit_logs", "_notifications",
+            "_submission_keys", "_supervisor_alerts", "_media_attachments",
+        )
+        copy = {}
+        for name in names:
+            rows = getattr(self, name)
+            copy[name] = (
+                [dict(r) for r in rows]
+                if isinstance(rows, list)
+                else {k: dict(v) if isinstance(v, dict) else v for k, v in rows.items()}
+            )
+        return copy
 
     def _init_pool(self) -> None:
         def _configure(conn: Any) -> None:
@@ -171,7 +247,7 @@ class DatabaseRepository:
 
     def health_check(self) -> dict[str, Any]:
         if self._pool is not None:
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 row = conn.execute("SELECT COUNT(*) AS count FROM categories").fetchone()
                 hist_row = conn.execute(
                     "SELECT COUNT(*) AS total, COUNT(embedding) AS embedded FROM historical_grievances"
@@ -194,13 +270,13 @@ class DatabaseRepository:
     # ------------------------------------------------------------------
     def get_categories(self) -> list[dict[str, Any]]:
         if self._pool is not None:
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 return conn.execute("SELECT * FROM categories ORDER BY category_id").fetchall()
         return sorted(self._categories.values(), key=lambda x: x["category_id"])
 
     def get_category(self, category_id: str) -> dict[str, Any] | None:
         if self._pool is not None:
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 return conn.execute(
                     "SELECT * FROM categories WHERE category_id = %s", (category_id,)
                 ).fetchone()
@@ -208,13 +284,13 @@ class DatabaseRepository:
 
     def get_departments(self) -> list[dict[str, Any]]:
         if self._pool is not None:
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 return conn.execute("SELECT * FROM departments ORDER BY department_id").fetchall()
         return sorted(self._departments.values(), key=lambda x: x["department_id"])
 
     def get_department(self, department_id: str) -> dict[str, Any] | None:
         if self._pool is not None:
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 return conn.execute(
                     "SELECT * FROM departments WHERE department_id = %s", (department_id,)
                 ).fetchone()
@@ -260,7 +336,7 @@ class DatabaseRepository:
                 "priority, sla_days, sensitive, identity_hiding, resolution_actor, ai_auto_closed "
                 f"FROM historical_grievances {where} ORDER BY grievance_id LIMIT %s OFFSET %s"
             )
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 return conn.execute(sql, params).fetchall()
 
         results = self._historical
@@ -288,7 +364,7 @@ class DatabaseRepository:
     ) -> list[dict[str, Any]]:
         """Past cases that may help an officer. Private ones are never shown as evidence."""
         if self._pool is not None and query_embedding:
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 return conn.execute(
                     """
                     SELECT grievance_id, complaint_text, category_id, category, subcategory, department_id,
@@ -335,7 +411,7 @@ class DatabaseRepository:
                 "priority, sla_days, sensitive, identity_hiding, resolution_actor, ai_auto_closed "
                 "FROM historical_grievances WHERE grievance_id = ANY(%s)"
             )
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 rows = conn.execute(sql, (clean_ids,)).fetchall()
             by_id = {r["grievance_id"]: r for r in rows}
             return [by_id[gid] for gid in clean_ids if gid in by_id]
@@ -372,7 +448,7 @@ class DatabaseRepository:
                 FROM historical_grievances
                 GROUP BY category_id
             """
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 rows = conn.execute(sql).fetchall()
             out: dict[str, dict[str, Any]] = {}
             for r in rows:
@@ -446,7 +522,7 @@ class DatabaseRepository:
                 return None
 
         if self._pool is not None:
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 hist_rows = conn.execute(
                     """
                     SELECT grievance_id, category_id, category, subcategory, department_id,
@@ -911,7 +987,7 @@ class DatabaseRepository:
     ) -> str:
         """Atomically resolve or create the persistent auth_user_id for a verified phone."""
         if self._pool is not None:
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 with conn.transaction():
                     existing = conn.execute(
                         """
@@ -1000,7 +1076,7 @@ class DatabaseRepository:
     ) -> str:
         vault_id = str(uuid.uuid4())
         if self._pool is not None:
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 conn.execute(
                     """
                     INSERT INTO citizen_vault (
@@ -1041,7 +1117,7 @@ class DatabaseRepository:
         if not vault_id:
             return None
         if self._pool is not None:
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 return conn.execute(
                     "SELECT * FROM citizen_vault WHERE vault_id = %s", (vault_id,)
                 ).fetchone()
@@ -1052,7 +1128,7 @@ class DatabaseRepository:
         if not vault_ids:
             return {}
         if self._pool is not None:
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 rows = conn.execute(
                     "SELECT vault_id, anonymized_alias FROM citizen_vault WHERE vault_id = ANY(%s::uuid[])",
                     (vault_ids,),
@@ -1063,7 +1139,7 @@ class DatabaseRepository:
     def list_grievances_by_auth_user(self, auth_user_id: str) -> list[dict[str, Any]]:
         """Return tickets owned by a specific authenticated citizen auth_user_id."""
         if self._pool is not None:
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 rows = conn.execute(
                     """
                     SELECT g.*, cv.anonymized_alias
@@ -1094,7 +1170,7 @@ class DatabaseRepository:
     # ------------------------------------------------------------------
     def next_grievance_id(self) -> str:
         if self._pool is not None:
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 row = conn.execute("SELECT COUNT(*) AS cnt FROM grievances").fetchone()
                 seq = (row["cnt"] if row else 0) + 1
             return f"GRV-2026-{seq:04d}-{uuid.uuid4().hex[:4].upper()}"
@@ -1113,7 +1189,7 @@ class DatabaseRepository:
     ) -> list[dict[str, Any]]:
         """Recent open cases in the taluka, the same problem type first. Private cases are left out."""
         if self._pool is not None:
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 return conn.execute(
                     """
                     SELECT grievance_id, raw_complaint_text, english_complaint_text, category_id, department_id,
@@ -1164,7 +1240,7 @@ class DatabaseRepository:
     ) -> str:
         group_id = str(uuid.uuid4())
         if self._pool is not None:
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 conn.execute(
                     """
                     INSERT INTO duplicate_groups (
@@ -1190,7 +1266,7 @@ class DatabaseRepository:
     def list_duplicate_groups(self, department_id: str | None = None) -> list[dict[str, Any]]:
         """Groups with their cases. A department sees only its own cases, and no empty groups."""
         if self._pool is not None:
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 groups = conn.execute(
                     "SELECT * FROM duplicate_groups ORDER BY created_at DESC"
                 ).fetchall()
@@ -1229,7 +1305,7 @@ class DatabaseRepository:
 
     def update_duplicate_group_status(self, group_id: str, status: str) -> dict[str, Any] | None:
         if self._pool is not None:
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 return conn.execute(
                     "UPDATE duplicate_groups SET status = %s WHERE group_id = %s RETURNING *",
                     (status, group_id),
@@ -1253,7 +1329,7 @@ class DatabaseRepository:
             return rows
 
         if self._pool is not None:
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 att_rows = conn.execute(
                     """
                     SELECT grievance_id, media_kind, attachment_id::text AS version_id
@@ -1296,7 +1372,7 @@ class DatabaseRepository:
             normalized_att_id = str(uuid.UUID(str(attachment_id).strip()))
 
         if self._pool is not None:
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 with conn.transaction():
                     if vault_payload is not None:
                         conn.execute(
@@ -1419,7 +1495,7 @@ class DatabaseRepository:
 
     def get_grievance(self, grievance_id: str) -> dict[str, Any] | None:
         if self._pool is not None:
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 row = conn.execute(
                     "SELECT * FROM grievances WHERE grievance_id = %s", (grievance_id,)
                 ).fetchone()
@@ -1468,7 +1544,7 @@ class DatabaseRepository:
             where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
             params.extend([limit, offset])
             sql = f"SELECT * FROM grievances {where} ORDER BY {_QUEUE_ORDER_SQL}, grievance_id LIMIT %s OFFSET %s"
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 rows = conn.execute(sql, params).fetchall()
             return self._attach_media_versions([_strip_embedding(r) for r in rows if r is not None])
 
@@ -1492,7 +1568,7 @@ class DatabaseRepository:
     def list_open_grievances(self, finished: set[str]) -> list[dict[str, Any]]:
         """Every unfinished case, however many there are, with only what the deadline check needs."""
         if self._pool is not None:
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 return conn.execute(
                     "SELECT grievance_id, category_id, department_id, broad_location_taluka, status, priority, "
                     "sensitive, policy_gate_reason, sla_days, due_at, created_at, sla_alert_status, sla_risk_score, dispute_count "
@@ -1522,7 +1598,7 @@ class DatabaseRepository:
             normalized_after_id = str(uuid.UUID(str(after_attachment_id).strip()))
 
         if self._pool is not None:
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 with conn.transaction():
                     if updates:
                         set_parts = [f"{k} = %s" for k in updates]
@@ -1606,7 +1682,7 @@ class DatabaseRepository:
     ) -> dict[str, Any]:
         wo_id = str(uuid.uuid4())
         if self._pool is not None:
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 return conn.execute(
                     """
                     INSERT INTO work_orders (
@@ -1646,7 +1722,7 @@ class DatabaseRepository:
         except ValueError:
             return None
         if self._pool is not None:
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 return conn.execute(
                     "SELECT * FROM work_orders WHERE work_order_id = %s", (wo_id,)
                 ).fetchone()
@@ -1657,7 +1733,7 @@ class DatabaseRepository:
     ) -> bool:
         """Move a work-order on. Returns False if it was not in the expected state."""
         if self._pool is not None:
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 return (
                     conn.execute(
                         """
@@ -1694,7 +1770,7 @@ class DatabaseRepository:
         self, grievance_id: str | None = None, department_id: str | None = None
     ) -> list[dict[str, Any]]:
         if self._pool is not None:
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 return conn.execute(
                     f"""
                     SELECT * FROM work_orders
@@ -1712,7 +1788,7 @@ class DatabaseRepository:
 
     def get_latest_audit_hash(self) -> str:
         if self._pool is not None:
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 row = conn.execute(
                     "SELECT entry_hash FROM audit_logs ORDER BY id DESC LIMIT 1"
                 ).fetchone()
@@ -1721,7 +1797,7 @@ class DatabaseRepository:
 
     def append_audit_log(self, entry: dict[str, Any]) -> dict[str, Any]:
         if self._pool is not None:
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 return conn.execute(
                     """
                     INSERT INTO audit_logs (
@@ -1752,7 +1828,7 @@ class DatabaseRepository:
         """One case oldest first, or the newest entries of all cases."""
         if self._pool is not None:
             direction = "ASC" if grievance_id else "DESC"
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 return conn.execute(
                     f"""
                     SELECT * FROM audit_logs
@@ -1782,7 +1858,7 @@ class DatabaseRepository:
         """Record a message. Returns None when this exact update was already recorded."""
         notif_id = str(uuid.uuid4())
         if self._pool is not None:
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 return conn.execute(
                     """
                     INSERT INTO notifications_outbox (
@@ -1812,7 +1888,7 @@ class DatabaseRepository:
 
     def get_notification(self, *, notification_id: str | None = None, dedupe_key: str | None = None) -> dict[str, Any] | None:
         if self._pool is not None:
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 return conn.execute(
                     "SELECT * FROM notifications_outbox WHERE id::text = %s OR dedupe_key = %s",
                     (notification_id, dedupe_key),
@@ -1824,7 +1900,7 @@ class DatabaseRepository:
 
     def update_notification_status(self, notification_id: str, new_status: str, *, only_from: str) -> bool:
         if self._pool is not None:
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 done = conn.execute(
                     "UPDATE notifications_outbox SET status = %s WHERE id::text = %s AND status = %s",
                     (new_status, str(notification_id), only_from),
@@ -1842,7 +1918,7 @@ class DatabaseRepository:
     # ------------------------------------------------------------------
     def find_submission(self, owner: str, key: str) -> str | None:
         if self._pool is not None:
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 row = conn.execute(
                     "SELECT grievance_id FROM submission_keys WHERE owner = %s AND idempotency_key = %s", (owner, key)
                 ).fetchone()
@@ -1852,7 +1928,7 @@ class DatabaseRepository:
     def create_supervisor_alert(self, grievance_id: str, level: str, reopened_count: int) -> bool:
         """Returns False when the supervisor was already told about this."""
         if self._pool is not None:
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 done = conn.execute(
                     """
                     INSERT INTO supervisor_alerts (grievance_id, level, reopened_count) VALUES (%s, %s, %s)
@@ -1878,7 +1954,7 @@ class DatabaseRepository:
 
     def list_supervisor_alerts(self, *, include_seen: bool = False) -> list[dict[str, Any]]:
         if self._pool is not None:
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 return conn.execute(
                     "SELECT * FROM supervisor_alerts WHERE %s OR acknowledged_at IS NULL ORDER BY created_at DESC",
                     (include_seen,),
@@ -1890,7 +1966,7 @@ class DatabaseRepository:
     def acknowledge_supervisor_alert(self, alert_id: str, who: str) -> dict[str, Any] | None:
         """Returns the alert, or None when it does not exist or was already seen."""
         if self._pool is not None:
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 return conn.execute(
                     """
                     UPDATE supervisor_alerts SET acknowledged_at = NOW(), acknowledged_by = %s
@@ -1907,7 +1983,7 @@ class DatabaseRepository:
 
     def list_stuck_work_orders(self, status: str, older_than: datetime) -> list[dict[str, Any]]:
         if self._pool is not None:
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 return conn.execute(
                     "SELECT * FROM work_orders WHERE dispatch_status = %s AND created_at < %s ORDER BY created_at",
                     (status, older_than),
@@ -1918,7 +1994,7 @@ class DatabaseRepository:
         self, grievance_id: str | None = None, department_id: str | None = None
     ) -> list[dict[str, Any]]:
         if self._pool is not None:
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 return conn.execute(
                     f"""
                     SELECT * FROM notifications_outbox
@@ -2058,7 +2134,7 @@ class DatabaseRepository:
 
     def count_unattached_media_attachments(self, uploader_auth_user_id: str) -> int:
         if self._pool is not None:
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 row = conn.execute(
                     """
                     SELECT COUNT(*) AS cnt
@@ -2091,7 +2167,7 @@ class DatabaseRepository:
         max_unattached_per_user: int | None = None,
     ) -> dict[str, Any]:
         if self._pool is not None:
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 with conn.transaction():
                     if (
                         provenance_source == "authenticated_upload"
@@ -2178,7 +2254,7 @@ class DatabaseRepository:
         except ValueError:
             return None
         if self._pool is not None:
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 return conn.execute(
                     "SELECT * FROM media_attachments WHERE attachment_id = %s",
                     (normalized_id,),
@@ -2193,7 +2269,7 @@ class DatabaseRepository:
         if media_kind not in {"before", "after"}:
             return None
         if self._pool is not None:
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 return conn.execute(
                     """
                     SELECT * FROM media_attachments
@@ -2222,7 +2298,7 @@ class DatabaseRepository:
             return "NOT_FOUND", None
 
         if self._pool is not None:
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 with conn.transaction():
                     row = conn.execute(
                         "SELECT * FROM media_attachments WHERE attachment_id = %s FOR UPDATE",
@@ -2263,7 +2339,7 @@ class DatabaseRepository:
         except ValueError:
             return
         if self._pool is not None:
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 conn.execute(
                     """
                     UPDATE media_attachments
@@ -2287,7 +2363,7 @@ class DatabaseRepository:
         except ValueError:
             return None
         if self._pool is not None:
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 with conn.transaction():
                     conn.execute(
                         """
@@ -2343,7 +2419,7 @@ class DatabaseRepository:
         """Atomically insert legacy_migration attachment and rewrite grievance canonical URL."""
         column = "image_url" if media_kind == "before" else "after_image_url"
         if self._pool is not None:
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 with conn.transaction():
                     g_row = conn.execute(
                         f"SELECT {column} AS cur_url FROM grievances WHERE grievance_id = %s FOR UPDATE",
@@ -2431,7 +2507,7 @@ class DatabaseRepository:
 
     def list_grievances_with_legacy_media(self) -> list[dict[str, Any]]:
         if self._pool is not None:
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 return conn.execute(
                     """
                     SELECT grievance_id, image_url, after_image_url
@@ -2473,7 +2549,7 @@ class DatabaseRepository:
 
         candidates: list[dict[str, Any]] = []
         if self._pool is not None:
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 with conn.transaction():
                     candidates = conn.execute(
                         """
@@ -2535,7 +2611,7 @@ class DatabaseRepository:
 
         if deleted_ids:
             if self._pool is not None:
-                with self._pool.connection() as conn:
+                with self._connection() as conn:
                     with conn.transaction():
                         conn.execute(
                             """

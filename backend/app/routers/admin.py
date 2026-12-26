@@ -38,6 +38,7 @@ from app.services.webhook_service import (
     DELIVERED,
     PENDING,
     SIMULATED,
+    active_work_orders,
     dispatch_department_work_order,
     retry_failed_work_order,
 )
@@ -584,28 +585,33 @@ def create_manual_work_order(
     if not dept:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid department_id")
 
-    wo = dispatch_department_work_order(
-        repo,
-        grievance_id=g["grievance_id"],
-        department=dept,
-        category_id=g["category_id"],
-        priority=g["priority"],
-        taluka=g["broad_location_taluka"],
-        locality=g["broad_location_locality"],
-        policy_gate_reason=g["policy_gate_reason"],
-        sla_alert_status=g["sla_alert_status"],
-        created_by="HUMAN_OFFICER",
-        notes=notes,
-    )
-    record_audit_event(
-        repo,
-        grievance_id=g["grievance_id"],
-        actor="HUMAN_OFFICER",
-        agent_or_user_name=officer.display_name,
-        action="MANUAL_WORK_ORDER_DISPATCHED",
-        policy_rule_applied="OFFICER_ACTION",
-        decision_summary=f"Dispatched work-order to {dept['mock_webhook_id']}: {notes}",
-    )
+    with repo.transaction():
+        if any(w["department_id"] == dept_id for w in active_work_orders(repo, g["grievance_id"])):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail="This department already has an active work order for this case."
+            )
+        wo = dispatch_department_work_order(
+            repo,
+            grievance_id=g["grievance_id"],
+            department=dept,
+            category_id=g["category_id"],
+            priority=g["priority"],
+            taluka=g["broad_location_taluka"],
+            locality=g["broad_location_locality"],
+            policy_gate_reason=g["policy_gate_reason"],
+            sla_alert_status=g["sla_alert_status"],
+            created_by="HUMAN_OFFICER",
+            notes=notes,
+        )
+        record_audit_event(
+            repo,
+            grievance_id=g["grievance_id"],
+            actor="HUMAN_OFFICER",
+            agent_or_user_name=officer.display_name,
+            action="MANUAL_WORK_ORDER_DISPATCHED",
+            policy_rule_applied="OFFICER_ACTION",
+            decision_summary=f"Dispatched work-order to {dept['mock_webhook_id']}: {notes}",
+        )
     get_event_bus().publish(
         "work_order_created",
         {

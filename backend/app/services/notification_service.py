@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 from html import escape
+import logging
 import httpx
 
 from app.config import Settings
 from app.db import DatabaseRepository
 from app.security import mask_contact, scrub_pii
+
+logger = logging.getLogger(__name__)
 
 PENDING = "PENDING"
 UNKNOWN = "UNKNOWN"
@@ -85,7 +88,7 @@ def dispatch_citizen_notification(
         # Recorded before sending, so a crash or a second call can never send it again.
         row, is_new = record("WHATSAPP_DEMO", mask_contact(phone), PENDING if live else "SIMULATED_SENT")
         if live and is_new:
-            row["status"] = _send_recorded_message(repo, settings, row, phone)
+            repo.after_commit(lambda: row.update(status=_send_recorded_message(repo, settings, row, phone)))
         created.append(row)
     if email:
         created.append(record("EMAIL_DEMO", mask_contact(email), "SIMULATED_SENT")[0])
@@ -109,7 +112,10 @@ def _send_recorded_message(repo: DatabaseRepository, settings: Settings, row: di
     outcome = _send_whatsapp_cloud(settings=settings, to_phone=phone, body=row["message_body"])
     if outcome != "LIVE_SENT" and not was_refused(outcome):
         outcome = UNKNOWN  # No clear answer. It may have arrived, so it is shown but never repeated.
-    repo.update_notification_status(str(row["id"]), outcome, only_from=PENDING)
+    try:
+        repo.update_notification_status(str(row["id"]), outcome, only_from=PENDING)
+    except Exception as exc:  # Already sent: a fault here must not make anyone send it again.
+        logger.error("Message %s: the result was not saved (%s)", row["id"], type(exc).__name__)
     return outcome
 
 
@@ -258,20 +264,17 @@ def dispatch_custom_outreach(
                     )
                 )
                 continue
-            delivery = (
-                _send_whatsapp_cloud(settings=settings, to_phone=phone, body=effective_body)
-                if wa_ready
-                else "SIMULATED_SENT"
+            # Recorded first: if saving fails nothing was sent, and pressing again is safe.
+            row = repo.create_notification(
+                grievance_id=grievance_id,
+                channel="WHATSAPP_DEMO",
+                recipient_masked=mask_contact(phone),
+                message_body=effective_body,
+                status=PENDING if wa_ready else "SIMULATED_SENT",
             )
-            created.append(
-                repo.create_notification(
-                    grievance_id=grievance_id,
-                    channel="WHATSAPP_DEMO",
-                    recipient_masked=mask_contact(phone),
-                    message_body=effective_body,
-                    status=delivery,
-                )
-            )
+            if row and wa_ready:
+                row["status"] = _send_recorded_message(repo, settings, row, phone)
+            created.append(row)
         elif ch == "sms":
             sms_body = f"[SMS via Twilio] {effective_body}"
             if not phone:

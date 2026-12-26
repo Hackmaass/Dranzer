@@ -72,13 +72,19 @@ from app.services.notification_service import (
 )
 
 from app.services.sarvam_service import transcribe
-from app.services.webhook_service import dispatch_department_work_order
+from app.services.webhook_service import active_work_orders, dispatch_department_work_order
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/grievances", tags=["grievances"])
 
 
+_CHANGED = "Someone else has just changed this case. Please open it again."
 _GENERIC_NAMES = {"Anonymous Citizen", "Verified Citizen", "Citizen"}
+
+
+def _as_read(case: dict[str, Any]) -> dict[str, Any]:
+    """Save only if nobody changed these since the officer's request read the case."""
+    return {key: case[key] for key in ("status", "department_id", "category_id")}
 
 
 def _own_name(user: AuthenticatedUser) -> str | None:
@@ -601,24 +607,28 @@ def assign_grievance(
 
     require_mover(officer, existing, target_dept_id)
 
-    updated = repo.update_grievance(
-        grievance_id,
-        {
-            "department_id": target_dept_id,
-            "assigned_officer": body.assigned_officer,
-            "status": "In Progress" if existing["status"] == "Submitted" else existing["status"],
-            **({"policy_gate_reason": released_reason(existing)} if waits_for_supervisor(existing) else {}),
-        },
-    )
-    record_audit_event(
-        repo,
-        grievance_id=grievance_id,
-        actor="HUMAN_OFFICER",
-        agent_or_user_name=officer.display_name,
-        action="OFFICER_REASSIGN",
-        policy_rule_applied="HUMAN_SUPERVISION",
-        decision_summary=f"Assigned to {dept['department_name']} / {body.assigned_officer}. {scrub_pii(body.reason)}",
-    )
+    with repo.transaction():
+        updated = repo.update_grievance(
+            grievance_id,
+            {
+                "department_id": target_dept_id,
+                "assigned_officer": body.assigned_officer,
+                "status": "In Progress" if existing["status"] == "Submitted" else existing["status"],
+                **({"policy_gate_reason": released_reason(existing)} if waits_for_supervisor(existing) else {}),
+            },
+            only_if=_as_read(existing),
+        )
+        if not updated:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=_CHANGED)
+        record_audit_event(
+            repo,
+            grievance_id=grievance_id,
+            actor="HUMAN_OFFICER",
+            agent_or_user_name=officer.display_name,
+            action="OFFICER_REASSIGN",
+            policy_rule_applied="HUMAN_SUPERVISION",
+            decision_summary=f"Assigned to {dept['department_name']} / {body.assigned_officer}. {scrub_pii(body.reason)}",
+        )
     if updated:
         get_event_bus().publish_grievance_event(
             "grievance_updated",
@@ -670,47 +680,51 @@ def correct_grievance_category(
         geo_lng=existing.get("geo_lng"),
         hide_identity=hide,
     )
-    updated = repo.update_grievance(
-        grievance_id,
-        {
-            "category_id": cat["category_id"],
-            "department_id": cat["responsible_department_id"],
-            "assigned_officer": cat["default_assignee"],
-            "priority": explained["level"],
-            "sla_days": int(cat["sla_days"]),
-            "due_at": created + timedelta(days=int(cat["sla_days"])),
-            "sensitive": sensitive,
-            "identity_hiding": hide,
-            "auto_resolution_allowed": bool(cat["auto_resolution_allowed"]) and not sensitive,
-            "geo_lat": geo.geo_lat,
-            "geo_lng": geo.geo_lng,
-            "location_precision": "TALUKA_CENTROID" if hide else existing["location_precision"],
-            # A private case never stays in a group that other officers review.
-            "duplicate_group_id": None if sensitive else existing.get("duplicate_group_id"),
-            "status": "In Review",
-            "policy_gate_reason": (
-                f"OFFICER_CORRECTED_CATEGORY: {existing['category_id']} changed to "
-                f"{cat['category_id']}; waiting for an officer to start the work."
-                + (f" {INTEGRITY_HOLD}: The supervisor has not released it yet." if waits_for_supervisor(existing) else "")
-            ),
-        },
-    )
-    record_audit_event(
-        repo,
-        grievance_id=grievance_id,
-        actor="HUMAN_OFFICER",
-        agent_or_user_name=officer.display_name,
-        action="CATEGORY_CORRECTED",
-        policy_rule_applied="OFFICER_OVERRIDE",
-        decision_summary=scrub_pii(body.reason),
-        # Kept so corrections can later be used as verified training examples.
-        metadata={
-            "from_category": existing["category_id"],
-            "to_category": cat["category_id"],
-            "ai_confidence": float(existing["confidence_score"]),
-            "priority": explained,
-        },
-    )
+    with repo.transaction():
+        updated = repo.update_grievance(
+            grievance_id,
+            {
+                "category_id": cat["category_id"],
+                "department_id": cat["responsible_department_id"],
+                "assigned_officer": cat["default_assignee"],
+                "priority": explained["level"],
+                "sla_days": int(cat["sla_days"]),
+                "due_at": created + timedelta(days=int(cat["sla_days"])),
+                "sensitive": sensitive,
+                "identity_hiding": hide,
+                "auto_resolution_allowed": bool(cat["auto_resolution_allowed"]) and not sensitive,
+                "geo_lat": geo.geo_lat,
+                "geo_lng": geo.geo_lng,
+                "location_precision": "TALUKA_CENTROID" if hide else existing["location_precision"],
+                # A private case never stays in a group that other officers review.
+                "duplicate_group_id": None if sensitive else existing.get("duplicate_group_id"),
+                "status": "In Review",
+                "policy_gate_reason": (
+                    f"OFFICER_CORRECTED_CATEGORY: {existing['category_id']} changed to "
+                    f"{cat['category_id']}; waiting for an officer to start the work."
+                    + (f" {INTEGRITY_HOLD}: The supervisor has not released it yet." if waits_for_supervisor(existing) else "")
+                ),
+            },
+            only_if=_as_read(existing),
+        )
+        if not updated:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=_CHANGED)
+        record_audit_event(
+            repo,
+            grievance_id=grievance_id,
+            actor="HUMAN_OFFICER",
+            agent_or_user_name=officer.display_name,
+            action="CATEGORY_CORRECTED",
+            policy_rule_applied="OFFICER_OVERRIDE",
+            decision_summary=scrub_pii(body.reason),
+            # Kept so corrections can later be used as verified training examples.
+            metadata={
+                "from_category": existing["category_id"],
+                "to_category": cat["category_id"],
+                "ai_confidence": float(existing["confidence_score"]),
+                "priority": explained,
+            },
+        )
     if updated:
         get_event_bus().publish_grievance_event(
             "grievance_updated", updated, f"{grievance_id} moved to {cat['subcategory']}."
@@ -751,6 +765,10 @@ def update_grievance_status(
         check_officer_change(body.status, body.resolution_text)
     except LifecycleError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if existing["status"] == "Closed":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="The citizen closed this case. Only the citizen can reopen it."
+        )
 
     claimed_after = (
         _resolve_owned_attachment(repo, body.after_attachment_id, officer, claim=True)
@@ -782,62 +800,64 @@ def update_grievance_status(
                 complaint_summary=existing["ai_summary"],
             )
 
-        updated = repo.update_grievance(
-            grievance_id,
-            updates,
-            after_attachment_id=claimed_after["attachment_id"] if claimed_after else None,
-            only_if={"status": existing["status"]},
-        )
-        if not updated:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Someone else has just changed this case. Please open it again.",
+        with repo.transaction():
+            updated = repo.update_grievance(
+                grievance_id,
+                updates,
+                after_attachment_id=claimed_after["attachment_id"] if claimed_after else None,
+                only_if=_as_read(existing),
+            )
+            if not updated:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=_CHANGED,
+                )
+            dept = repo.get_department(existing["department_id"])
+            vault = repo.get_citizen_vault(str(existing["vault_id"])) if existing.get("vault_id") else None
+
+            if vault:
+                dispatch_citizen_notification(
+                    repo,
+                    cfg,
+                    grievance_id=grievance_id,
+                    status=body.status,
+                    identity_hiding=bool(existing["identity_hiding"]),
+                    department_name=dept["department_name"] if dept else existing["department_id"],
+                    phone=vault.get("phone"),
+                    email=vault.get("email"),
+                )
+
+            told = {w["department_id"] for w in active_work_orders(repo, grievance_id)}
+            if dept and body.status == "In Progress" and dept["department_id"] not in told:
+                # The officer has checked a held case, so the department may now start.
+                dispatch_department_work_order(
+                    repo,
+                    grievance_id=grievance_id,
+                    department=dept,
+                    category_id=existing["category_id"],
+                    priority=existing["priority"],
+                    taluka=existing["broad_location_taluka"],
+                    locality=existing["broad_location_locality"],
+                    policy_gate_reason=updated["policy_gate_reason"],
+                    sla_alert_status=existing["sla_alert_status"],
+                    created_by="HUMAN_OFFICER",
+                    notes=note or None,
+                    settings=cfg,
+                )
+
+            record_audit_event(
+                repo,
+                grievance_id=grievance_id,
+                actor="HUMAN_OFFICER",
+                agent_or_user_name=officer.display_name,
+                action=f"STATUS_UPDATED_{body.status.upper()}",
+                policy_rule_applied="OFFICER_WORKFLOW",
+                decision_summary=note or f"Status updated to {body.status}.",
             )
     except Exception:
         if claimed_after:
             repo.release_media_attachment_claim(claimed_after["attachment_id"])
         raise
-    dept = repo.get_department(existing["department_id"])
-    vault = repo.get_citizen_vault(str(existing["vault_id"])) if existing.get("vault_id") else None
-
-    if vault:
-        dispatch_citizen_notification(
-            repo,
-            cfg,
-            grievance_id=grievance_id,
-            status=body.status,
-            identity_hiding=bool(existing["identity_hiding"]),
-            department_name=dept["department_name"] if dept else existing["department_id"],
-            phone=vault.get("phone"),
-            email=vault.get("email"),
-        )
-
-    if dept and updated and body.status == "In Progress" and existing["status"] != "In Progress":
-        # The officer has checked a held case, so the department may now start.
-        dispatch_department_work_order(
-            repo,
-            grievance_id=grievance_id,
-            department=dept,
-            category_id=existing["category_id"],
-            priority=existing["priority"],
-            taluka=existing["broad_location_taluka"],
-            locality=existing["broad_location_locality"],
-            policy_gate_reason=updated["policy_gate_reason"],
-            sla_alert_status=existing["sla_alert_status"],
-            created_by="HUMAN_OFFICER",
-            notes=note or None,
-            settings=cfg,
-        )
-
-    record_audit_event(
-        repo,
-        grievance_id=grievance_id,
-        actor="HUMAN_OFFICER",
-        agent_or_user_name=officer.display_name,
-        action=f"STATUS_UPDATED_{body.status.upper()}",
-        policy_rule_applied="OFFICER_WORKFLOW",
-        decision_summary=note or f"Status updated to {body.status}.",
-    )
     if updated:
         get_event_bus().publish_grievance_event(
             "grievance_updated",

@@ -49,12 +49,26 @@ def complete_work_order(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Work order not found")
     if order["dispatch_status"] == HELD:
         raise HTTPException(status_code=409, detail="This work order was never released.")
-    if not repo.update_work_order_status(str(order["work_order_id"]), COMPLETED):
-        return {"grievance_id": case["grievance_id"], "status": case["status"], "repeated": True}
+    # Saved together: after a failure the department can report again.
+    with repo.transaction():
+        answer, case = _record_report(repo, cfg, order, scrub_pii(report.summary))
+    if not answer["repeated"]:
+        get_event_bus().publish_grievance_event(
+            "grievance_updated", case, f"Department reported work done on {case['grievance_id']}."
+        )
+    return answer
 
-    summary = scrub_pii(report.summary)
+
+def _record_report(repo: DatabaseRepository, cfg: Settings, order: dict, summary: str) -> tuple[dict, dict]:
+    case = repo.get_grievance(order["grievance_id"])
+    if not repo.update_work_order_status(str(order["work_order_id"]), COMPLETED):
+        return {"grievance_id": case["grievance_id"], "status": case["status"], "repeated": True}, case
+
     # A sensitive case, or one the citizen reopened, waits for an officer to check the claim.
-    resolves = case["status"] == "In Progress" and not (case["sensitive"] or case["identity_hiding"])
+    # So does a late report on an old order, when new work was started since.
+    released = [w for w in repo.list_work_orders(case["grievance_id"]) if w["dispatch_status"] != HELD]
+    newest = str(released[0]["work_order_id"]) == str(order["work_order_id"])
+    resolves = newest and case["status"] == "In Progress" and not (case["sensitive"] or case["identity_hiding"])
     if resolves:
         case = repo.update_grievance(
             case["grievance_id"],
@@ -89,7 +103,4 @@ def complete_work_order(
                 phone=vault.get("phone"),
                 email=vault.get("email"),
             )
-    get_event_bus().publish_grievance_event(
-        "grievance_updated", case, f"Department reported work done on {case['grievance_id']}."
-    )
-    return {"grievance_id": case["grievance_id"], "status": case["status"], "repeated": False}
+    return {"grievance_id": case["grievance_id"], "status": case["status"], "repeated": False}, case

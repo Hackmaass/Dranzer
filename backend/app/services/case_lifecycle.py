@@ -8,6 +8,7 @@ from typing import Any
 from app.db import DatabaseRepository
 from app.services.audit_service import record_audit_event
 from app.services.event_bus import get_event_bus
+from app.services.webhook_service import COMPLETED, active_work_orders
 
 FIXED_STATUSES = frozenset({"Resolved", "Auto-Resolved"})
 
@@ -33,22 +34,23 @@ def confirm_fixed(
     if case["status"] not in FIXED_STATUSES:
         raise LifecycleError("Only a case marked resolved can be confirmed as fixed.")
     grievance_id = case["grievance_id"]
-    updated = repo.update_grievance(
-        grievance_id,
-        {"status": "Closed", "resolved_at": datetime.now(timezone.utc)},
-        only_if={"status": case["status"]},
-    )
-    if not updated:
-        raise LifecycleError("This case has just changed. Please open it again.")
-    record_audit_event(
-        repo,
-        grievance_id=grievance_id,
-        actor="CITIZEN",
-        agent_or_user_name=who,
-        action=action,
-        policy_rule_applied="CUSTOMER_CONFIRMATION_GATE",
-        decision_summary=summary,
-    )
+    with repo.transaction():
+        updated = repo.update_grievance(
+            grievance_id,
+            {"status": "Closed", "resolved_at": datetime.now(timezone.utc)},
+            only_if={"status": case["status"]},
+        )
+        if not updated:
+            raise LifecycleError("This case has just changed. Please open it again.")
+        record_audit_event(
+            repo,
+            grievance_id=grievance_id,
+            actor="CITIZEN",
+            agent_or_user_name=who,
+            action=action,
+            policy_rule_applied="CUSTOMER_CONFIRMATION_GATE",
+            decision_summary=summary,
+        )
     get_event_bus().publish_grievance_event(
         "grievance_updated", updated, f"Citizen confirmed closure for {grievance_id}{via}."
     )
@@ -63,29 +65,34 @@ def reopen_for_citizen(
     if case["status"] == "Disputed" and case.get("dispute_reason") == reason:
         return case  # The same request again, for example after a lost connection.
     count = int(case.get("dispute_count") or 0) + 1
-    updated = repo.update_grievance(
-        grievance_id,
-        {
-            "status": "Disputed",
-            "ai_auto_closed": False,
-            "resolution_actor": "NOT_RESOLVED",
-            "dispute_reason": reason,
-            "dispute_count": count,
-            "sla_alert_status": "ESCALATED",
-        },
-        only_if={"status": case["status"], "dispute_count": case.get("dispute_count") or 0},
-    )
-    if not updated:
-        raise LifecycleError("This case has just changed. Please open it again.")
-    record_audit_event(
-        repo,
-        grievance_id=grievance_id,
-        actor="CITIZEN",
-        agent_or_user_name=who,
-        action=action,
-        policy_rule_applied="DISPUTE_AUTO_REOPEN",
-        decision_summary=f"Ticket reopened automatically after citizen dispute #{count}: {reason}",
-    )
+    with repo.transaction():
+        updated = repo.update_grievance(
+            grievance_id,
+            {
+                "status": "Disputed",
+                "ai_auto_closed": False,
+                "resolution_actor": "NOT_RESOLVED",
+                "dispute_reason": reason,
+                "dispute_count": count,
+                "sla_alert_status": "ESCALATED",
+            },
+            only_if={"status": case["status"], "dispute_count": case.get("dispute_count") or 0},
+        )
+        if not updated:
+            raise LifecycleError("This case has just changed. Please open it again.")
+        record_audit_event(
+            repo,
+            grievance_id=grievance_id,
+            actor="CITIZEN",
+            agent_or_user_name=who,
+            action=action,
+            policy_rule_applied="DISPUTE_AUTO_REOPEN",
+            decision_summary=f"Ticket reopened automatically after citizen dispute #{count}: {reason}",
+        )
+        if case["status"] in FIXED_STATUSES:
+            # That work was reported as done. Starting again needs a new order, and an old report changes nothing.
+            for order in active_work_orders(repo, grievance_id):
+                repo.update_work_order_status(str(order["work_order_id"]), COMPLETED)
     get_event_bus().publish_grievance_event(
         "grievance_disputed",
         updated,

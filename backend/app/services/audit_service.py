@@ -4,15 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-import threading
 from typing import Any
 
 from app.db import DatabaseRepository
-
-
-# Read-last-hash and append must be one step, or two writers fork the chain.
-# ponytail: process lock is enough for the enforced single worker; use a PostgreSQL advisory lock with more.
-_chain_lock = threading.Lock()
 
 
 def compute_entry_hash(
@@ -58,7 +52,10 @@ def record_audit_event(
     metadata: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Append a hash-chained audit event under AI_SYSTEM, HUMAN_OFFICER, or CITIZEN."""
-    with _chain_lock:
+    # Read-last-hash and append must be one step, or two writers fork the chain. A transaction keeps this lock
+    # until it is saved.
+    # ponytail: process lock is enough for the enforced single worker; use a PostgreSQL advisory lock with more.
+    with repo.write_lock:
         prev_hash = repo.get_latest_audit_hash()
         meta = metadata or {}
         entry_hash = compute_entry_hash(
