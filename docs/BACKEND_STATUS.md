@@ -14,7 +14,7 @@ Every backend item from GPT's plan ([GPT_HANDOFF.md](GPT_HANDOFF.md) sections 3 
 | 4 | A missing or unknown place is asked for, never assumed | Done | `test_known_gaps.py::test_missing_place_is_not_invented`, `test_unknown_place_is_not_changed` |
 | 5 | Nothing is filed without an explicit confirmation | Done | `test_known_gaps.py::test_confirmation_is_never_assumed` |
 | 6 | Draft signed and tied to the citizen, text and category | Partial | `test_draft_token_cannot_be_reused_or_forged`. Without a valid draft the server reads the text again instead of refusing. Place, photo and anonymity are not in the signature |
-| 7 | Unclear complaint: one question, then a person | Missing | Step 2 |
+| 7 | Unclear complaint: one question, then a person | Done | `test_follow_up.py`: English, Marathi and Hindi; never asked twice; danger is never delayed |
 | 8 | Resubmitting never creates a second case | Partial | `test_parallel_retries_make_one_ticket`. Kept in memory, so a server restart forgets it |
 | 9 | Paid AI calls are limited | Done | `limit_ai_use` in `security.py` |
 | 10 | Automatic rejection never happens | Done | No code path rejects a complaint |

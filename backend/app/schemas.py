@@ -119,6 +119,8 @@ class IntakeDraftRequest(BaseModel):
     # A 60-second recording is about 1.5 MB of base64.
     audio_base64: str | None = Field(default=None, max_length=8_000_000)
     audio_mime_type: str | None = None
+    # Sent once, with the answer to follow_up_question. After that no question is asked again.
+    follow_up_answer: str | None = Field(default=None, max_length=1000)
     anonymous: bool = False
 
 
@@ -142,6 +144,7 @@ class IntakeDraftResponse(BaseModel):
     requires_human_review_preview: bool
     identity_hiding_preview: bool
     draft_token: str | None = None
+    follow_up_question: str | None = None
     advisory_disclaimer: str = (
         "AI extraction and image analysis are recommendations only, not verified facts."
     )

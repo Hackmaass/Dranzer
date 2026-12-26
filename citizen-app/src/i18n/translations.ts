@@ -63,6 +63,9 @@ const en = {
   prepare: "Check my complaint",
   preparing: "Reading your complaint…",
 
+  oneQuestion: "One question",
+  skip: "Skip",
+
   checkTitle: "Is this right?",
   checkHint: "Nothing is sent until you press Send.",
   yourWords: "Your complaint",
@@ -198,6 +201,9 @@ const mr: Strings = {
   prepare: "माझी तक्रार तपासा",
   preparing: "तुमची तक्रार वाचत आहे…",
 
+  oneQuestion: "एक प्रश्न",
+  skip: "वगळा",
+
   checkTitle: "हे बरोबर आहे का?",
   checkHint: "तुम्ही ‘पाठवा’ दाबेपर्यंत काहीही पाठवले जात नाही.",
   yourWords: "तुमची तक्रार",
@@ -330,6 +336,9 @@ const hi: Strings = {
   needPlace: "तालुका चुनें और इलाका लिखें.",
   prepare: "मेरी शिकायत जांचें",
   preparing: "आपकी शिकायत पढ़ी जा रही है…",
+
+  oneQuestion: "एक सवाल",
+  skip: "छोड़ें",
 
   checkTitle: "क्या यह सही है?",
   checkHint: "जब तक आप ‘भेजें’ नहीं दबाते, कुछ नहीं भेजा जाता.",

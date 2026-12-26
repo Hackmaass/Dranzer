@@ -11,6 +11,7 @@ from google.genai import types
 from app.config import Settings
 from app.security import scrub_pii
 from app.services.ai_client import gemini_client
+from app.services.follow_up import NOT_HEARD
 from app.services.geo_service import NANDED_TALUKA_CENTROIDS
 from app.services.media_service import decode_audio_payload
 from app.services.routing_service import UNSURE, fallback_category_id, suggest_route
@@ -46,7 +47,7 @@ class GeminiService:
             cat = cat_map.get(fallback_cid, {})
             return {
                 "detected_language": language if language != "auto" else "mr",
-                "transcript_text": "[Voice recording needs manual text verification]",
+                "transcript_text": NOT_HEARD,
                 "english_complaint_text": "Spoken audio complaint awaiting manual transcript and category verification.",
                 "suggested_category_id": cat.get("category_id", fallback_cid),
                 "urgency": "MEDIUM",

@@ -41,6 +41,8 @@ export interface IntakeDraftResponse {
   requires_human_review_preview: boolean;
   identity_hiding_preview: boolean;
   draft_token?: string | null;
+  /** One short question when the complaint is unclear. Asked once. */
+  follow_up_question?: string | null;
   advisory_disclaimer: string;
 }
 
@@ -281,6 +283,7 @@ export const citizenApi = {
       attachment_id?: string | null;
       audio_base64?: string | null;
       audio_mime_type?: string | null;
+      follow_up_answer?: string;
       anonymous: boolean;
     }
   ) =>

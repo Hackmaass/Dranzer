@@ -49,6 +49,7 @@ from app.services.case_lifecycle import (
     confirm_fixed,
     reopen_for_citizen,
 )
+from app.services.follow_up import follow_up_question
 from app.services.geo_service import find_taluka, resolve_location_with_privacy
 from app.services.idempotency import IdempotencyStore
 from app.services.media_service import ALLOWED_IMAGE_TYPES
@@ -156,8 +157,10 @@ def create_intake_draft(
             )
         img_mime = str(attachment["content_type"])
 
+    answer = (body.follow_up_answer or "").strip()
+    complaint_text = f"{body.complaint_text}\n{answer}".strip()
     analysis = gemini.analyze_intake(
-        complaint_text=body.complaint_text,
+        complaint_text=complaint_text,
         categories=categories,
         taluka=body.taluka,
         locality=body.locality,
@@ -168,7 +171,7 @@ def create_intake_draft(
         image_mime_type=img_mime,
     )
 
-    transcript = str(analysis.get("transcript_text") or scrub_pii(body.complaint_text))
+    transcript = str(analysis.get("transcript_text") or scrub_pii(complaint_text))
     english = str(analysis.get("english_complaint_text") or transcript)
     cat = repo.get_category(str(analysis.get("suggested_category_id"))) or repo.get_category(
         fallback_category_id(categories)
@@ -178,7 +181,7 @@ def create_intake_draft(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Category Master is not loaded."
         )
     if not (cat["sensitive"] or cat["identity_hiding"]):
-        safety = screen_safety(f"{transcript}\n{english}", categories)
+        safety = screen_safety(f"{complaint_text}\n{transcript}\n{english}", categories)
         if safety:
             cat = repo.get_category(safety.category_id) or cat
     hide_identity = bool(
@@ -208,8 +211,18 @@ def create_intake_draft(
         english_text = scrub_pii(english_text, known_phones=known_phones)
         summary_text = scrub_pii(summary_text, known_phones=known_phones)
 
+    detected_language = str(analysis.get("detected_language") or "en")
+    question = follow_up_question(
+        category=cat,
+        categories=categories,
+        confidence=conf_score,
+        threshold=cfg.auto_resolve_confidence_threshold,
+        transcript=transcript,
+        language=detected_language if body.language == "auto" else body.language,
+        already_asked=body.follow_up_answer is not None,
+    )
     return IntakeDraftResponse(
-        detected_language=str(analysis.get("detected_language", "en")),
+        detected_language=detected_language,
         transcript_text=transcript,
         english_complaint_text=english_text,
         suggested_category_id=cat["category_id"],
@@ -233,6 +246,7 @@ def create_intake_draft(
             or alleges_corruption(f"{transcript}\n{english}")
         ),
         identity_hiding_preview=hide_identity,
+        follow_up_question=question,
         draft_token=sign_draft(
             user_id=user.user_id,
             raw_text=transcript,

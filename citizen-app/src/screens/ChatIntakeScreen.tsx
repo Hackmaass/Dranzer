@@ -26,7 +26,7 @@ interface ChatIntakeScreenProps {
   onOpenTicket: (ticket: CitizenGrievance) => void;
 }
 
-type Step = "tell" | "where" | "check" | "sent";
+type Step = "tell" | "where" | "ask" | "check" | "sent";
 
 const NO_PLACE: Place = { taluka: "", locality: "", lat: null, lng: null };
 /** The server uses this text and category when it could not understand the complaint. */
@@ -48,6 +48,7 @@ export function ChatIntakeScreen({ active, language, categories, onSubmitted, on
   const [photo, setPhoto] = useState<Photo | null>(null);
   const [draft, setDraft] = useState<IntakeDraftResponse | null>(null);
   const [words, setWords] = useState("");
+  const [reply, setReply] = useState("");
   const [categoryId, setCategoryId] = useState("");
   const [notHeard, setNotHeard] = useState(false);
   const [choosing, setChoosing] = useState(false);
@@ -71,14 +72,15 @@ export function ChatIntakeScreen({ active, language, categories, onSubmitted, on
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
       if (busy) return true;
       if (step === "where") goTo("tell");
-      else if (step === "check") goTo("where");
+      else if (step === "ask" || step === "check") goTo("where");
       else return false;
       return true;
     });
     return () => sub.remove();
   }, [active, step, busy]);
 
-  const prepare = async () => {
+  /** With an answer, the server reads the complaint and the answer together and does not ask again. */
+  const prepare = async (answer?: string) => {
     const session = getSessionId();
     const token = getActiveToken();
     if (!token) return;
@@ -95,15 +97,17 @@ export function ChatIntakeScreen({ active, language, categories, onSubmitted, on
         uploaded.current = { uri: photo.uri, hidden: anonymous, id: res.attachment_id };
       }
       const res = await citizenApi.createIntakeDraft(baseUrl, token, {
-        complaint_text: text.trim(),
+        complaint_text:
+          answer !== undefined && draft && draft.transcript_text !== NOT_HEARD ? draft.transcript_text : text.trim(),
+        follow_up_answer: answer,
         language,
         taluka: place.taluka,
         locality: place.locality.trim(),
         geo_lat: place.lat,
         geo_lng: place.lng,
         attachment_id: photo ? uploaded.current?.id : null,
-        audio_base64: clip?.base64,
-        audio_mime_type: clip?.mimeType,
+        audio_base64: answer === undefined ? clip?.base64 : undefined,
+        audio_mime_type: answer === undefined ? clip?.mimeType : undefined,
         anonymous,
       });
       if (!isSessionCurrent(session)) return;
@@ -113,7 +117,8 @@ export function ChatIntakeScreen({ active, language, categories, onSubmitted, on
       setCategoryId(res.suggested_category_id);
       setChoosing(false);
       sendKey.current = newKey();
-      goTo("check");
+      setReply("");
+      goTo(res.follow_up_question ? "ask" : "check");
     } catch (err) {
       if (isSessionCurrent(session)) setError(errorText(err, language));
     } finally {
@@ -190,7 +195,7 @@ export function ChatIntakeScreen({ active, language, categories, onSubmitted, on
 
   const draftType = categoryId === UNSURE_CATEGORY ? t.unsureType : typeName(categoryId);
 
-  const number = step === "tell" ? 1 : step === "where" ? 2 : 3;
+  const number = step === "tell" ? 1 : step === "where" || step === "ask" ? 2 : 3;
   const chosen = categories.find((c) => c.category_id === categoryId);
   const danger = Boolean(chosen?.sensitive || draft?.urgency === "CRITICAL");
   const personReviews = Boolean(danger || draft?.requires_human_review_preview);
@@ -286,6 +291,36 @@ export function ChatIntakeScreen({ active, language, categories, onSubmitted, on
             </View>
           </>
         )
+      ) : null}
+
+      {step === "ask" && draft?.follow_up_question ? (
+        <>
+          <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={ui.h1}>
+            {t.oneQuestion}
+          </Text>
+          <Text style={ui.body}>{draft.follow_up_question}</Text>
+          <TtsPlayButton language={language} text={draft.follow_up_question} />
+          <TextInput
+            accessibilityLabel={draft.follow_up_question}
+            multiline
+            editable={!busy}
+            value={reply}
+            onChangeText={setReply}
+            maxLength={1000}
+            style={[ui.input, styles.textarea]}
+          />
+          {error ? <Notice tone="attention">{error}</Notice> : null}
+          <View style={styles.actions}>
+            <Button label={t.skip} disabled={busy} onPress={() => goTo("check")} />
+            <Button
+              kind="primary"
+              style={styles.grow}
+              label={busy ? t.preparing : t.next}
+              busy={busy}
+              onPress={() => (reply.trim() ? void prepare(reply.trim()) : goTo("check"))}
+            />
+          </View>
+        </>
       ) : null}
 
       {step === "check" && draft ? (
