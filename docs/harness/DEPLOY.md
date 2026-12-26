@@ -1,28 +1,31 @@
 # Deploying to the AWS server
 
-Pushing `main` deploys to the live server. Do these steps first.
+Pushing `main` deploys to the live server. GitHub runs all checks first; if one fails, the server is not touched.
+Vercel publishes the dashboard by itself, whether or not the server update works.
 
-## 1. Update `~/Hackfusion-4.0/.env` on the server
+## 1. Server settings: done by the deploy
 
-| Setting | Value |
+`.github/scripts/prepare_env.sh` adds what is missing to `~/Hackfusion-4.0/.env` and keeps every good value. It saves
+the old file in the home folder first and never prints a value.
+
+| Setting | What the script does |
 |---|---|
-| `GEMINI_MODEL` | `gemini-3.5-flash-lite`. Google has closed `gemini-2.5-flash` to new keys. |
-| `CITIZEN_IDENTITY_PEPPER` | New random secret, different from `JWT_SECRET`. Make one with `openssl rand -hex 32`. Never change it later: citizens would lose access to their complaints. |
+| `CITIZEN_IDENTITY_PEPPER` | Makes a random one if there is none. Never change it later: citizens would lose access to their complaints. |
 | `CITIZEN_OTP_PROVIDER` | `twilio`. `mock` is refused on a live server. |
-| `TWILIO_API_KEY_SID`, `TWILIO_API_KEY_SECRET`, `TWILIO_VERIFY_SERVICE_SID` | Needed for phone-code login. Without them only login without a number works. |
-| `ANONYMOUS_SESSION_MAX_REQUESTS` | `200` for a demo where everyone shares one Wi-Fi. The default is 10 every 5 minutes. |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite`, if it was empty or `gemini-2.5-flash`. |
+| `ANONYMOUS_SESSION_MAX_REQUESTS`, `CITIZEN_OTP_NETWORK_MAX_ATTEMPTS` | `200`, because everyone at the venue shares one Wi-Fi. |
 
-The deploy script checks the required secrets before it replaces the running server. If one is missing, the
-deploy fails and the old version keeps running.
+Add by hand only when you have the keys: `TWILIO_API_KEY_SID`, `TWILIO_API_KEY_SECRET` and `TWILIO_VERIFY_SERVICE_SID`
+for phone login, and `SARVAM_API_KEY` for natural Marathi speech. Without them people sign in without a number, and the
+phone's own voice speaks.
 
-## 2. Back up the database
+The deploy checks the settings before it replaces the running server. If one is wrong, the old version keeps running.
 
-```bash
-pg_dump "$DATABASE_URL" --no-owner --format=custom --file="nivaran-$(date +%F-%H%M).dump"
-```
+## 2. Database copy: done by the deploy
 
-Keep the file private: it contains citizens' contact details. Migrations 002 and 003 only add tables and
-indexes, so the previous version still works after they run.
+It saves `~/nivaran-<date>.dump` before the migrations. If that fails the log shows a warning and the deploy continues,
+because migrations 002 to 004 only add tables, columns and indexes. The previous version still works after they run.
+Keep the file private: it contains citizens' contact details.
 
 ## 3. Build a new Android app
 

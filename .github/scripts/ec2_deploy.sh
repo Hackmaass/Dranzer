@@ -20,10 +20,22 @@ if [ "$REBUILD_BACKEND" = "true" ]; then
   if RUNNING_IMAGE="$($DOCKER inspect -f '{{.Image}}' nivaran-backend 2>/dev/null)"; then
     $DOCKER tag "$RUNNING_IMAGE" nivaran-backend:previous
   fi
+  sed -i 's/\r$//' .github/scripts/prepare_env.sh
+  bash .github/scripts/prepare_env.sh .env
   $DC build backend
   # Stop here, with the old version still serving, if this server's .env is not ready for the new code.
   $DC run --rm -T --no-deps backend uv run --no-sync python -c \
     "from app.config import Settings; Settings().validate_security_config(); print('settings OK')"
+  # A private copy of the database first. The migrations only add things, so a failed copy is a warning.
+  BACKUP="$HOME/nivaran-$(date +%F-%H%M%S).dump"
+  if (umask 077; timeout 300 $DOCKER run --rm --network host --env-file .env postgres:17-alpine sh -c \
+    'url=$(printf %s "$DATABASE_URL" | tr -d "\042\047"); exec pg_dump "$url" --no-owner -Fc' > "$BACKUP" 2>/dev/null) \
+    && [ -s "$BACKUP" ]; then
+    echo "database copy saved ($(du -h "$BACKUP" | cut -f1))"
+  else
+    rm -f "$BACKUP"
+    echo "::warning::The database copy could not be made. The migrations only add tables and columns, so the deploy continues."
+  fi
   $DC run --rm -T --no-deps backend uv run --no-sync python scripts/run_migrations.py
   $DC up -d --no-deps backend
 else
