@@ -153,5 +153,6 @@ The one used so far was in a temporary folder and stops with its session. To mak
 - A Supabase test project, separate from the real one.
 - An Android phone test, and a native speaker to read the Marathi and Hindi.
 - The organisers' answer about outside data, and the demo video.
-- A backup of the work. The GitHub repository can be read by anyone, and `AGENT_4_HANDOFF.md` lists open security
-  faults, so make the repository private or fix those faults before pushing `harness/build`.
+- Permission to push `harness/build`, so that the work is not only on one laptop. The GitHub repository could not be
+  opened without a login on 26 December, so it appears to be private. Keep it private while `AGENT_4_HANDOFF.md`
+  lists open security faults; judges will need access later.
