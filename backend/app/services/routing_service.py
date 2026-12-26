@@ -22,7 +22,41 @@ from typing import Any
 from jose import JWTError, jwt
 
 _DEV = "\u0900-\u097f"
-FALLBACK_CATEGORY_ID = "C028"  # Coordination cell: a human decides the department.
+# The rules below use the official IDs as short names. At run time each one is matched to the
+# Category Master by service name, so a master with other IDs keeps the same protection.
+_SERVICE_NAMES = {
+    "C001": "Potholes / damaged roads",
+    "C002": "Footpath / sidewalk damage",
+    "C003": "Pipeline leakage",
+    "C004": "Irregular water supply",
+    "C005": "Water quality concern",
+    "C006": "Missed waste collection",
+    "C007": "Open dumping / litter",
+    "C008": "Blocked drainage",
+    "C009": "Streetlight not working",
+    "C010": "Exposed wire / electrical hazard",
+    "C011": "Public health centre facility issue",
+    "C012": "Unsafe public sanitation condition",
+    "C013": "Delayed certificate / record service",
+    "C014": "Land record correction request",
+    "C015": "Gram panchayat service issue",
+    "C016": "Public park / public space maintenance",
+    "C017": "Women safety / harassment concern",
+    "C018": "Child safety / protection concern",
+    "C019": "Welfare scheme application delay",
+    "C020": "Government school infrastructure issue",
+    "C021": "Bus stop / public transport facility issue",
+    "C022": "Agricultural extension service request",
+    "C023": "Irrigation support / canal maintenance",
+    "C024": "Veterinary service access issue",
+    "C025": "Ration shop service grievance",
+    "C026": "Threat / immediate public safety concern",
+    "C027": "Localised flooding / storm damage",
+    "C028": "Complaint routed to wrong department",
+    "C029": "Repeated unresolved civic issue",
+    "C030": "Confidential medical-service access concern",
+}
+_COORDINATION = "C028"  # Coordination cell: a human decides the department.
 # Keyword rules may suggest but never auto-dispatch: this stays below any sane policy threshold.
 UNSURE = 0.60
 NO_MATCH = 0.35
@@ -230,19 +264,40 @@ class RouteSuggestion:
     clear: bool = False  # one category clearly ahead; used only to challenge another opinion
 
 
+def _master_ids(categories: list[dict[str, Any]]) -> dict[str, str]:
+    """Rule name -> the category_id this Category Master uses for the same service."""
+    by_name = {_normalise(str(c["subcategory"])): c["category_id"] for c in categories}
+    ids = {c["category_id"] for c in categories}
+    found: dict[str, str] = {}
+    for rule_id, name in _SERVICE_NAMES.items():
+        if _normalise(name) in by_name:
+            found[rule_id] = by_name[_normalise(name)]
+        elif rule_id in ids and rule_id not in by_name.values():
+            found[rule_id] = rule_id  # Same ID, reworded name.
+    return found
+
+
+def fallback_category_id(categories: list[dict[str, Any]]) -> str:
+    """Where a complaint nobody could classify goes: a coordination desk, never a random department."""
+    return _master_ids(categories).get(_COORDINATION) or (
+        categories[0]["category_id"] if categories else _COORDINATION
+    )
+
+
 def _best(
-    found: set[str], rules: tuple[tuple[tuple[str, ...], str, int], ...], allowed: set[str]
+    found: set[str], rules: tuple[tuple[tuple[str, ...], str, int], ...], master: dict[str, str]
 ) -> list[tuple[int, str, tuple[str, ...]]]:
     best: dict[str, tuple[int, tuple[str, ...]]] = {}
-    for needs, category_id, score in rules:
-        if category_id in allowed and found.issuperset(needs) and score > best.get(category_id, (0, ()))[0]:
+    for needs, rule_id, score in rules:
+        category_id = master.get(rule_id)
+        if category_id and found.issuperset(needs) and score > best.get(category_id, (0, ()))[0]:
             best[category_id] = (score, needs)
     return sorted(((s, c, n) for c, (s, n) in best.items()), key=lambda row: -row[0])
 
 
 def screen_safety(text: str, categories: list[dict[str, Any]]) -> RouteSuggestion | None:
     """Return the protected category whose wording appears in the text, if any."""
-    ranked = _best(_concepts_in(text), _SAFETY, {c["category_id"] for c in categories})
+    ranked = _best(_concepts_in(text), _SAFETY, _master_ids(categories))
     if not ranked:
         return None
     _, category_id, signals = ranked[0]
@@ -254,11 +309,9 @@ def suggest_route(text: str, categories: list[dict[str, Any]]) -> RouteSuggestio
     safety = screen_safety(text, categories)
     if safety:
         return safety
-    allowed = {c["category_id"] for c in categories}
-    ranked = _best(_concepts_in(text), _ROUTES, allowed)
+    ranked = _best(_concepts_in(text), _ROUTES, _master_ids(categories))
     if not ranked:
-        fallback = FALLBACK_CATEGORY_ID if FALLBACK_CATEGORY_ID in allowed else categories[0]["category_id"]
-        return RouteSuggestion(fallback, NO_MATCH)
+        return RouteSuggestion(fallback_category_id(categories), NO_MATCH)
     score, category_id, signals = ranked[0]
     margin = score - (ranked[1][0] if len(ranked) > 1 else 0)
     return RouteSuggestion(category_id, UNSURE, signals, clear=score >= 6 and margin >= 2)
@@ -339,6 +392,12 @@ def authorize_route(
                 f"SAFETY_SCREEN_HOLD: Complaint text contains {safety.category_id} safety signals "
                 f"({', '.join(safety.signals)}) but was submitted as {chosen}; "
                 "protected routing applied for human review.",
+            )
+
+        if any(_concepts_in(combined).issuperset(needs) for needs, _, _ in _SAFETY):
+            # The wording is dangerous but this Category Master has no protected service for it.
+            return AuthorizedRoute(
+                chosen, UNSURE, "SAFETY_SCREEN_HOLD: Safety wording found; an officer must read it first."
             )
 
         if alleges_corruption(combined):

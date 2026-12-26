@@ -312,6 +312,8 @@ def test_attachment_ownership_tampering_and_anonymous_lifecycle(
             "raw_complaint_text": "Road issue",
             "english_complaint_text": "Road issue",
             "category_id": "C001",
+            "broad_location_taluka": "Nanded",
+            "broad_location_locality": "Vazirabad",
             "attachment_id": att_id,
             "confirmed_by_citizen": True,
         },
@@ -327,6 +329,8 @@ def test_attachment_ownership_tampering_and_anonymous_lifecycle(
                 "raw_complaint_text": "Road issue",
                 "english_complaint_text": "Road issue",
                 "category_id": "C001",
+                "broad_location_taluka": "Nanded",
+                "broad_location_locality": "Vazirabad",
                 "image_url": "/uploads/secret.jpg",
                 "confirmed_by_citizen": True,
             },
@@ -341,6 +345,8 @@ def test_attachment_ownership_tampering_and_anonymous_lifecycle(
                 "raw_complaint_text": "Road issue",
                 "english_complaint_text": "Road issue",
                 "category_id": "C001",
+                "broad_location_taluka": "Nanded",
+                "broad_location_locality": "Vazirabad",
                 "attachment_id": "not-a-uuid",
                 "confirmed_by_citizen": True,
             },
@@ -407,6 +413,8 @@ def test_attachment_ownership_tampering_and_anonymous_lifecycle(
             "raw_complaint_text": "Confidential child safety concern.",
             "english_complaint_text": "Confidential child safety concern.",
             "category_id": "C018",
+            "broad_location_taluka": "Nanded",
+            "broad_location_locality": "Vazirabad",
             "attachment_id": anon_up.json()["attachment_id"],
             "confirmed_by_citizen": True,
         },
@@ -470,6 +478,8 @@ def test_after_repair_evidence_and_supabase_storage_path(
             "raw_complaint_text": "Broken footpath near Vazirabad.",
             "english_complaint_text": "Broken footpath near Vazirabad.",
             "category_id": "C001",
+            "broad_location_taluka": "Nanded",
+            "broad_location_locality": "Vazirabad",
             "attachment_id": before_up.json()["attachment_id"],
             "confirmed_by_citizen": True,
         },
@@ -523,7 +533,11 @@ def test_after_repair_evidence_and_supabase_storage_path(
     updated_2 = client.patch(
         f"/api/grievances/{gid}/status",
         headers=officer_headers,
-        json={"status": "Closed", "after_attachment_id": after_att_id_2},
+        json={
+            "status": "Resolved",
+            "resolution_text": "Better photo added.",
+            "after_attachment_id": after_att_id_2,
+        },
     )
     assert updated_2.status_code == 200
     assert updated_2.json()["after_media_version"] == after_att_id_2
@@ -639,6 +653,8 @@ def test_legacy_evidence_backfill_dry_run_apply_idempotency_and_auth(
             "raw_complaint_text": "Malformed legacy ref check.",
             "english_complaint_text": "Malformed legacy ref check.",
             "category_id": "C001",
+            "broad_location_taluka": "Nanded",
+            "broad_location_locality": "Vazirabad",
             "confirmed_by_citizen": True,
         },
     ).json()
@@ -780,6 +796,8 @@ def test_storage_exhaustion_quotas_rate_limits_and_cleanup(
             "raw_complaint_text": "Streetlight out.",
             "english_complaint_text": "Streetlight out.",
             "category_id": "C009",
+            "broad_location_taluka": "Nanded",
+            "broad_location_locality": "Vazirabad",
             "attachment_id": att_ids[0],
             "confirmed_by_citizen": True,
         },
@@ -887,6 +905,8 @@ def test_atomic_rollback_on_create_and_status_update_failure(
                 "raw_complaint_text": "Road crack",
                 "english_complaint_text": "Road crack",
                 "category_id": "C001",
+                "broad_location_taluka": "Nanded",
+                "broad_location_locality": "Vazirabad",
                 "attachment_id": att_id,
                 "confirmed_by_citizen": True,
             },
@@ -903,6 +923,8 @@ def test_atomic_rollback_on_create_and_status_update_failure(
             "raw_complaint_text": "Road crack",
             "english_complaint_text": "Road crack",
             "category_id": "C001",
+            "broad_location_taluka": "Nanded",
+            "broad_location_locality": "Vazirabad",
             "attachment_id": att_id,
             "confirmed_by_citizen": True,
         },
@@ -926,7 +948,7 @@ def test_atomic_rollback_on_create_and_status_update_failure(
         client.patch(
             f"/api/grievances/{gid}/status",
             headers=officer_headers,
-            json={"status": "Resolved", "after_attachment_id": after_id},
+            json={"status": "Resolved", "resolution_text": "Crack filled.", "after_attachment_id": after_id},
         )
     assert repo.get_media_attachment(after_id)["status"] == "UPLOADED"  # type: ignore[index]
     assert repo.get_grievance(gid)["after_image_url"] is None  # type: ignore[index]

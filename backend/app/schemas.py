@@ -152,8 +152,9 @@ class GrievanceSubmitRequest(BaseModel):
     english_complaint_text: str = Field(min_length=5)
     original_language: str = "en"
     category_id: str
-    broad_location_taluka: str = "Nanded"
-    broad_location_locality: str = "Nanded City"
+    # Never filled in for the citizen: a wrong place sends the case to the wrong team.
+    broad_location_taluka: str | None = None
+    broad_location_locality: str | None = None
     geo_lat: float | None = None
     geo_lng: float | None = None
     attachment_id: str | None = None
@@ -170,7 +171,7 @@ class GrievanceSubmitRequest(BaseModel):
     citizen_email: str | None = None
     precise_address: str | None = None
     draft_token: str | None = Field(default=None, max_length=2000)
-    confirmed_by_citizen: bool = True
+    confirmed_by_citizen: bool = False
 
 
 class GrievanceOut(BaseModel):
@@ -229,7 +230,7 @@ class AssignUpdateRequest(BaseModel):
 
 
 class CategoryCorrectionRequest(BaseModel):
-    category_id: str = Field(pattern=r"^C\d{3}$")
+    category_id: str = Field(min_length=1, max_length=20)
     reason: str = Field(min_length=3, max_length=500)
 
 

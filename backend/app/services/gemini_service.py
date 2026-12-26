@@ -13,7 +13,7 @@ from app.security import scrub_pii
 from app.services.ai_client import gemini_client
 from app.services.geo_service import NANDED_TALUKA_CENTROIDS
 from app.services.media_service import decode_audio_payload
-from app.services.routing_service import FALLBACK_CATEGORY_ID, UNSURE, suggest_route
+from app.services.routing_service import UNSURE, fallback_category_id, suggest_route
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +42,7 @@ class GeminiService:
         safe_text = scrub_pii(complaint_text or "").strip()
         if not safe_text and has_audio:
             # Never default untranscribed audio to C001 (Potholes); route to coordination review with low confidence.
-            fallback_cid = "C028" if "C028" in cat_map else (categories[0]["category_id"] if categories else "C028")
+            fallback_cid = fallback_category_id(categories)
             cat = cat_map.get(fallback_cid, {})
             return {
                 "detected_language": language if language != "auto" else "mr",
@@ -55,7 +55,7 @@ class GeminiService:
                 "missing_details": [
                     "Voice audio could not be transcribed automatically; please edit transcript text and pick the matching category before submitting."
                 ],
-                "ai_summary": f"Voice grievance awaiting citizen transcript confirmation in {locality or taluka or 'Nanded'}.",
+                "ai_summary": f"Voice grievance awaiting citizen transcript confirmation in {locality or taluka or 'an unknown place'}.",
                 "ai_image_assessment": (
                     "AI Visual Assessment (Recommendation Only, not verified fact): Complaint attachment received for officer review."
                     if has_image
@@ -73,7 +73,7 @@ class GeminiService:
         )
         missing: list[str] = []
         if not taluka:
-            missing.append("Broad taluka (defaulted to Nanded if unspecified)")
+            missing.append("Taluka")
         if not locality:
             missing.append("Nearby locality or landmark")
         if len(safe_text.strip()) < 20:
@@ -96,7 +96,7 @@ class GeminiService:
             "sentiment": "Urgent" if cat.get("sensitive") else "Concerned",
             "confidence_score": matched_conf,
             "missing_details": missing,
-            "ai_summary": f"{cat.get('subcategory', 'Civic issue')} reported in {locality or taluka or 'Nanded'}.",
+            "ai_summary": f"{cat.get('subcategory', 'Civic issue')} reported in {locality or taluka or 'an unknown place'}.",
             "ai_image_assessment": img_note,
         }
 
@@ -154,7 +154,7 @@ Return strict JSON matching this schema:
   "detected_language": "en" | "mr" | "hi",
   "transcript_text": "exact clean transcript in original language (PII redacted)",
   "english_complaint_text": "accurate English translation/normalization for RAG search (PII redacted)",
-  "suggested_category_id": "C001..C030",
+  "suggested_category_id": "one category_id from the list above",
   "urgency": "LOW" | "MEDIUM" | "HIGH" | "CRITICAL",
   "sentiment": "Calm" | "Concerned" | "Frustrated" | "Urgent" | "Distressed",
   "confidence_score": 0.0 to 1.0,
@@ -203,7 +203,7 @@ Return strict JSON matching this schema:
             # Model output is untrusted: an unknown category goes to a human, never to a default department.
             confidence = min(1.0, max(0.0, float(data.get("confidence_score") or 0.0)))
             if data.get("suggested_category_id") not in {c["category_id"] for c in categories}:
-                data["suggested_category_id"] = FALLBACK_CATEGORY_ID
+                data["suggested_category_id"] = fallback_category_id(categories)
                 confidence = min(confidence, UNSURE)
             data["confidence_score"] = confidence
             if data.get("urgency") not in _LEVELS:

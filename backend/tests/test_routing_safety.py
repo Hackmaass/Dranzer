@@ -29,6 +29,8 @@ def _submit(client: TestClient, headers: dict[str, str], text: str, category: st
             "raw_complaint_text": text,
             "english_complaint_text": text,
             "category_id": category,
+            "broad_location_taluka": "Nanded",
+            "broad_location_locality": "Vazirabad",
             "confidence_score": 0.99,
             "confirmed_by_citizen": True,
             **extra,
@@ -167,7 +169,8 @@ def test_draft_and_submit_round_trip_keeps_token_valid(
     )
     text = "Call me on 9876543210. Garbage is dumped in the open plot."
     draft = client.post(
-        "/api/grievances/intake-draft", headers=citizen_headers, json={"complaint_text": text}
+        "/api/grievances/intake-draft", headers=citizen_headers,
+        json={"complaint_text": text, "taluka": "Nanded", "locality": "Vazirabad"},
     ).json()
     assert "9876543210" not in draft["transcript_text"]
     res = client.post(
@@ -178,8 +181,12 @@ def test_draft_and_submit_round_trip_keeps_token_valid(
             "english_complaint_text": draft["english_complaint_text"],
             "category_id": draft["suggested_category_id"],
             "draft_token": draft["draft_token"],
+            "broad_location_taluka": draft["broad_location_taluka"],
+            "broad_location_locality": draft["broad_location_locality"],
+            "confirmed_by_citizen": True,
         },
     )
+    assert res.status_code == 201, res.text
     assert res.json()["policy_gate_reason"].startswith("AUTO_WORKFLOW_APPROVED")
 
 

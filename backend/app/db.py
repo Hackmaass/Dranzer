@@ -1430,6 +1430,23 @@ class DatabaseRepository:
         rows.sort(key=_queue_order)
         return self._attach_media_versions([{k: v for k, v in r.items() if k != "embedding"} for r in rows[:limit]])
 
+    def list_open_grievances(self, finished: set[str]) -> list[dict[str, Any]]:
+        """Every unfinished case, however many there are, with only what the deadline check needs."""
+        if self._pool is not None:
+            with self._pool.connection() as conn:
+                return conn.execute(
+                    "SELECT grievance_id, category_id, department_id, broad_location_taluka, status, priority, "
+                    "sensitive, sla_days, due_at, created_at, sla_alert_status, sla_risk_score "
+                    "FROM grievances WHERE status <> ALL(%s) ORDER BY due_at",
+                    (sorted(finished),),
+                ).fetchall()
+        with self._lock:
+            return [
+                {k: v for k, v in g.items() if k != "embedding"}
+                for g in self._grievances.values()
+                if g["status"] not in finished
+            ]
+
     def update_grievance(
         self,
         grievance_id: str,

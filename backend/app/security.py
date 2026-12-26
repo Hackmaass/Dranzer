@@ -472,9 +472,13 @@ def scrub_dict_for_trace(payload: dict[str, Any]) -> dict[str, Any]:
     """Recursively scrub string values inside a trace payload dictionary."""
     safe: dict[str, Any] = {}
     pii_keys = {"full_name", "citizen_name", "phone", "citizen_phone", "email", "citizen_email", "precise_address", "precise_lat", "precise_lng"}
+    # A trace can be opened by anyone with the link, and removing phone numbers does not make a story anonymous.
+    own_words = {"raw_complaint_text", "english_complaint_text", "complaint_text", "transcript_text", "ai_summary", "broad_location_locality"}
     for key, val in payload.items():
         if key in pii_keys:
             safe[key] = "[REDACTED]"
+        elif key in own_words:
+            safe[key] = "[WITHHELD]"
         elif isinstance(val, str):
             safe[key] = scrub_pii(val)
         elif isinstance(val, dict):

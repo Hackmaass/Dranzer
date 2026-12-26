@@ -27,7 +27,6 @@ def make_rag_duplicate_node(
                 "grievance_id": state["grievance_id"],
                 "taluka": state["broad_location_taluka"],
                 "category_id": state["category_id"],
-                "english_complaint_text": state["english_complaint_text"],
             },
         ) as span_out:
             embedding = embedder.embed_complaint(
@@ -54,12 +53,21 @@ def make_rag_duplicate_node(
                 for m in hist_matches
             ]
 
-            live_matches = repo.match_live_grievances(
-                embedding,
-                taluka=state["broad_location_taluka"],
-                window_days=settings.duplicate_time_window_days,
-                query_text=state["english_complaint_text"],
-                top_k=5,
+            # A private case is never compared with, or linked to, other people's cases.
+            cat = state["category_row"]
+            private = bool(
+                cat["sensitive"] or cat["identity_hiding"] or state.get("safety_hold_reason")
+            )
+            live_matches = (
+                []
+                if private
+                else repo.match_live_grievances(
+                    embedding,
+                    taluka=state["broad_location_taluka"],
+                    window_days=settings.duplicate_time_window_days,
+                    query_text=state["english_complaint_text"],
+                    top_k=20,
+                )
             )
 
             threshold = settings.duplicate_similarity_threshold
@@ -76,6 +84,10 @@ def make_rag_duplicate_node(
                         and float(m.get("similarity", 0.0)) >= 0.45
                     )
                 )
+            ]
+
+            strong_dups = [
+                m for m in strong_dups if not (repo.get_grievance(m["grievance_id"]) or m).get("sensitive")
             ]
 
             duplicate_group_id: str | None = None

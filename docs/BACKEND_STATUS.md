@@ -1,0 +1,52 @@
+# Backend status
+
+Every backend item from GPT's plan ([GPT_HANDOFF.md](GPT_HANDOFF.md) sections 3 to 5, and packets G1 to G5 on
+`feat/nivaran-organizer-first`), checked against the code on `harness/build`.
+
+**Done** has a test or a measurement. **Partial** says what is missing. **Missing** is not built.
+
+| # | Item | Status | Proof, or what is missing |
+|---|---|---|---|
+| **Intake and policy** | | | |
+| 1 | Safety words win over a harmless category, in every language | Done | `test_routing_safety.py::test_sensitive_text_overrides_routine_category_even_with_signed_draft` |
+| 2 | Policy, department and deadline read from the Category Master | Done | `test_known_gaps.py::test_safety_survives_new_category_ids` |
+| 3 | A missing department is an error, never a guess | Done | `test_known_gaps.py::test_missing_department_is_not_replaced` |
+| 4 | A missing or unknown place is asked for, never assumed | Done | `test_known_gaps.py::test_missing_place_is_not_invented`, `test_unknown_place_is_not_changed` |
+| 5 | Nothing is filed without an explicit confirmation | Done | `test_known_gaps.py::test_confirmation_is_never_assumed` |
+| 6 | Draft signed and tied to the citizen, text and category | Partial | `test_draft_token_cannot_be_reused_or_forged`. Without a valid draft the server reads the text again instead of refusing. Place, photo and anonymity are not in the signature |
+| 7 | Unclear complaint: one question, then a person | Missing | Step 2 |
+| 8 | Resubmitting never creates a second case | Partial | `test_parallel_retries_make_one_ticket`. Kept in memory, so a server restart forgets it |
+| 9 | Paid AI calls are limited | Done | `limit_ai_use` in `security.py` |
+| 10 | Automatic rejection never happens | Done | No code path rejects a complaint |
+| **Answers and speech** | | | |
+| 11 | Auto-resolve only an accepted directory answer | Missing | Step 3. Repairs already stay open |
+| 12 | Marathi, Hindi and English speech in and out | Partial | Step 4. Gemini listens; the ElevenLabs model in use does not list Marathi |
+| 13 | Compare speech services on 24 recorded clips | Missing | Needs real recordings |
+| **Access** | | | |
+| 14 | Officers see only their department, everywhere | Missing | Step 6 |
+| 15 | Citizen login, ownership and private photos (PR 3 and 4) | Done | `test_citizen_auth.py`, `test_media_security.py` |
+| 16 | Named staff accounts, MFA, office and posting checks | Missing | Pilot work, not for the demo |
+| **Memory and groups** | | | |
+| 17 | Private cases never compared or grouped | Done | `test_known_gaps.py::test_private_cases_are_not_clustered` |
+| 18 | Same leak reported in two languages is recognised (Bhokar pair) | Missing | Step 7 |
+| 19 | Nearby but separate problems stay separate | Missing | Step 7 |
+| 20 | One active work order for one confirmed incident; officer can split a group | Missing | Officer can dismiss a group today |
+| 21 | Past cases are evidence only | Done | `policy_gate.py` never reads them |
+| **Work, deadlines and disputes** | | | |
+| 22 | Only the citizen closes a case | Done | `test_known_gaps.py::test_only_the_citizen_closes` |
+| 23 | Resolved needs a note | Done | `test_known_gaps.py::test_resolved_needs_a_note` |
+| 24 | Dispute reopens the same case | Done | `test_lifecycle.py`; one shared rule in `case_lifecycle.py` |
+| 25 | Dispute reviewed by a different officer | Missing | Step 6 or later |
+| 26 | Work orders signed, retried, failures visible | Partial | `test_delivery.py`. A restart loses a pending retry. Step 8 |
+| 27 | Citizen messages: failures visible, never sent twice | Missing | Step 8 |
+| 28 | Deadline check reads every open case | Done | `test_known_gaps.py::test_deadline_check_reads_every_open_case` |
+| 29 | Alert reaches a supervisor and is acknowledged | Missing | Step 8 |
+| 30 | Priority explained: severity, urgency, people, vulnerable people | Missing | Step 5 |
+| 31 | Officer correction stored with a reason | Done | `test_delivery.py::test_officer_corrects_routine_to_sensitive` |
+| **Traces and operations** | | | |
+| 32 | No citizen's words in a trace | Done | `test_known_gaps.py::test_private_words_stay_out_of_the_trace` |
+| 33 | Trace shows Intake, RAG, Policy, Decision, Action | Partial | Step 9. Not checked with real Langfuse keys |
+| 34 | Real PostgreSQL and pgvector run | Missing | Step 12 |
+| 35 | District names and coordinates in one settings file | Missing | Step 11 |
+| 36 | Redis cache, self-training, MCP server, state-wide rollout | Not planned | Owner's decision |
+| 37 | Several departments on one incident | Not started | Ask the owner first |

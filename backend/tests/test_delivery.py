@@ -150,6 +150,8 @@ def test_parallel_retries_make_one_ticket(client, citizen_headers, repo) -> None
     body = {
         "raw_complaint_text": POTHOLE, "english_complaint_text": POTHOLE,
         "category_id": "C001", "confirmed_by_citizen": True,
+        "broad_location_taluka": "Nanded",
+        "broad_location_locality": "Vazirabad",
     }
     headers = {**citizen_headers, "Idempotency-Key": "phone-retry-0001"}
     with ThreadPoolExecutor(10) as pool:

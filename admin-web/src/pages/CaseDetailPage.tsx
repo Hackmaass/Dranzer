@@ -675,7 +675,7 @@ export function CaseDetailPage({
                 onChange={(e) => setOtherStatus(e.target.value)}
               >
                 <option value="">Set another status</option>
-                {["In Review", "In Progress", "Escalated", "Resolved", "Closed"]
+                {["In Review", "In Progress", "Escalated", "Resolved"]
                   .filter((s) => s !== g.status)
                   .map((s) => (
                     <option key={s} value={s}>

@@ -33,12 +33,12 @@ def make_intake_node(repo: DatabaseRepository, tracer: TraceSession):
 
             dept_row = repo.get_department(category_row["responsible_department_id"])
             if not dept_row:
-                dept_row = repo.get_departments()[0]
+                raise ValueError(f"No department in the directory for {category_row['category_id']}")
 
             summary = state.get("ai_summary") or (
                 f"{category_row['subcategory']} reported in "
-                f"{state.get('broad_location_locality', 'Nanded')}, "
-                f"{state.get('broad_location_taluka', 'Nanded')}."
+                f"{state['broad_location_locality']}, "
+                f"{state['broad_location_taluka']}."
             )
 
             out = {
@@ -53,7 +53,7 @@ def make_intake_node(repo: DatabaseRepository, tracer: TraceSession):
                 {
                     "category_id": category_row["category_id"],
                     "department_id": dept_row["department_id"],
-                    "ai_summary": out["ai_summary"],
+                    "service": category_row["subcategory"],
                 }
             )
             return out

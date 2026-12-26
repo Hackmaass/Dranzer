@@ -119,11 +119,7 @@ def sweep_open_grievances(
 ) -> dict[str, Any]:
     """Scan open grievances and monotonically escalate approaching or breached SLAs."""
     current_time = _coerce_utc(now)
-    open_rows = [
-        g
-        for g in repo.list_grievances(limit=500)
-        if g.get("status") not in _TERMINAL_STATUSES
-    ]
+    open_rows = repo.list_open_grievances(_TERMINAL_STATUSES)
     cached_stats = repo.get_historical_sla_stats()
     bus = get_event_bus()
 

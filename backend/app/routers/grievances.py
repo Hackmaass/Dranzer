@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 import hmac
+import logging
 from typing import Any, Literal
 import uuid
 
@@ -40,11 +41,17 @@ from app.services.audit_service import record_audit_event
 from app.services.embedding_service import EmbeddingService
 from app.services.event_bus import get_event_bus
 from app.services.gemini_service import GeminiService
-from app.services.geo_service import resolve_location_with_privacy
+from app.services.case_lifecycle import (
+    FIXED_STATUSES,
+    LifecycleError,
+    check_officer_change,
+    confirm_fixed,
+    reopen_for_citizen,
+)
+from app.services.geo_service import find_taluka, resolve_location_with_privacy
 from app.services.idempotency import IdempotencyStore
 from app.services.media_service import ALLOWED_IMAGE_TYPES
 from app.services.routing_service import (
-    FALLBACK_CATEGORY_ID,
     alleges_corruption,
     authorize_route,
     screen_safety,
@@ -58,6 +65,7 @@ from app.services.notification_service import (
 
 from app.services.webhook_service import dispatch_department_work_order
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/grievances", tags=["grievances"])
 
 
@@ -162,7 +170,7 @@ def create_intake_draft(
     transcript = str(analysis.get("transcript_text") or scrub_pii(body.complaint_text))
     english = str(analysis.get("english_complaint_text") or transcript)
     cat = repo.get_category(str(analysis.get("suggested_category_id"))) or repo.get_category(
-        FALLBACK_CATEGORY_ID
+        fallback_category_id(categories)
     )
     if cat is None:
         raise HTTPException(
@@ -187,6 +195,10 @@ def create_intake_draft(
         hide_identity=hide_identity,
     )
 
+    missing = list(analysis.get("missing_details") or [])
+    if not geo.taluka and "Taluka" not in missing:
+        missing.append("Taluka")
+
     english_text = english
     summary_text = str(analysis.get("ai_summary") or cat["subcategory"])
     if hide_identity:
@@ -209,7 +221,7 @@ def create_intake_draft(
         urgency=str(analysis.get("urgency") or cat["default_priority"]),  # type: ignore[arg-type]
         sentiment=str(analysis.get("sentiment") or "Concerned"),
         confidence_score=conf_score,
-        missing_details=list(analysis.get("missing_details") or []),
+        missing_details=missing,
         ai_summary=summary_text,
         ai_image_assessment=analysis.get("ai_image_assessment"),
         requires_human_review_preview=bool(
@@ -307,6 +319,13 @@ def _create_grievance(
         english_text = str(fresh.get("english_complaint_text") or english_text)
         if fresh["suggested_category_id"] == cat["category_id"]:
             verified = float(fresh["confidence_score"])
+    taluka = find_taluka(body.broad_location_taluka, body.geo_lat, body.geo_lng)
+    locality = (body.broad_location_locality or "").strip()
+    if not taluka or len(locality) < 2:
+        raise HTTPException(
+            status_code=422,
+            detail="Tell us where the problem is: a taluka in this district and a village, area or landmark.",
+        )
     route = authorize_route(
         raw_text=body.raw_complaint_text,
         english_text=f"{body.english_complaint_text}\n{english_text}",
@@ -315,6 +334,12 @@ def _create_grievance(
         verified_confidence=verified,
     )
     cat = repo.get_category(route.category_id) or cat
+    if not repo.get_department(cat["responsible_department_id"]):
+        logger.error("Category %s has no valid department in the directory", cat["category_id"])
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="No department is set up for this problem yet. Your complaint was not sent. Please try again later.",
+        )
 
     claimed_attachment = (
         _resolve_owned_attachment(repo, body.attachment_id, user, claim=True)
@@ -395,8 +420,8 @@ def _create_grievance(
                 "raw_complaint_text": scrubbed_raw,
                 "english_complaint_text": scrubbed_en,
                 "category_id": cat["category_id"],
-                "broad_location_taluka": body.broad_location_taluka,
-                "broad_location_locality": body.broad_location_locality,
+                "broad_location_taluka": taluka,
+                "broad_location_locality": locality,
                 "geo_lat": body.geo_lat,
                 "geo_lng": body.geo_lng,
                 "image_url": grievance_media_url,
@@ -554,6 +579,11 @@ def correct_grievance_category(
     if cat["category_id"] == existing["category_id"]:
         return existing
 
+    if not repo.get_department(cat["responsible_department_id"]):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="That category has no department in the directory."
+        )
+
     # Privacy only ever tightens: a wrongly labelled sensitive case stays protected.
     hide = bool(existing["identity_hiding"] or cat["identity_hiding"])
     sensitive = bool(existing["sensitive"] or cat["sensitive"])
@@ -585,6 +615,8 @@ def correct_grievance_category(
             "geo_lat": geo.geo_lat,
             "geo_lng": geo.geo_lng,
             "location_precision": "TALUKA_CENTROID" if hide else existing["location_precision"],
+            # A private case never stays in a group that other officers review.
+            "duplicate_group_id": None if sensitive else existing.get("duplicate_group_id"),
             "status": "In Review",
             "policy_gate_reason": (
                 f"OFFICER_CORRECTED_CATEGORY: {existing['category_id']} changed to "
@@ -630,7 +662,7 @@ def update_grievance_status(
     updates: dict = {"status": body.status}
     if body.resolution_text is not None:
         updates["resolution_text"] = body.resolution_text
-    if body.status in {"Resolved", "Closed"}:
+    if body.status == "Resolved":
         updates["resolution_actor"] = "HUMAN_OFFICER"
         updates["ai_auto_closed"] = False
         updates["resolved_at"] = datetime.now(timezone.utc)
@@ -642,6 +674,10 @@ def update_grievance_status(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Direct after_image_url values are not accepted; upload via POST /api/media/upload and pass after_attachment_id.",
         )
+    try:
+        check_officer_change(body.status, body.resolution_text)
+    except LifecycleError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     claimed_after = (
         _resolve_owned_attachment(repo, body.after_attachment_id, officer, claim=True)
@@ -748,49 +784,28 @@ def confirm_or_dispute_resolution(
     vault = repo.get_citizen_vault(str(existing["vault_id"])) if existing.get("vault_id") else None
     require_grievance_owner(citizen, vault)
 
+    who = vault.get("anonymized_alias", "citizen") if vault else "citizen"
     if body.action == "confirm":
-        if existing["status"] not in {"Resolved", "Auto-Resolved"}:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Only a case marked resolved can be confirmed as fixed.",
+        try:
+            return confirm_fixed(
+                repo,
+                existing,
+                who=who,
+                action="CITIZEN_CONFIRMED_RESOLUTION",
+                summary="Citizen confirmed issue is resolved.",
             )
-        updated = repo.update_grievance(
-            grievance_id,
-            {"status": "Closed", "resolved_at": datetime.now(timezone.utc)},
-        )
-        record_audit_event(
-            repo,
-            grievance_id=grievance_id,
-            actor="CITIZEN",
-            agent_or_user_name=vault.get("anonymized_alias", "citizen") if vault else "citizen",
-            action="CITIZEN_CONFIRMED_RESOLUTION",
-            policy_rule_applied="CUSTOMER_CONFIRMATION_GATE",
-            decision_summary="Citizen confirmed issue is resolved.",
-        )
-        if updated:
-            get_event_bus().publish_grievance_event(
-                "grievance_updated",
-                updated,
-                f"Citizen confirmed closure for {grievance_id}.",
-            )
-        return updated  # type: ignore[return-value]
+        except LifecycleError as exc:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
 
-    # Dispute action automatically reopens the ticket for mandatory human review
-    dispute_reason = scrub_pii(body.reason or "Issue remains unresolved per citizen feedback.")
-    new_count = int(existing.get("dispute_count", 0)) + 1
-    updated = repo.update_grievance(
-        grievance_id,
-        {
-            "status": "Disputed",
-            "ai_auto_closed": False,
-            "resolution_actor": "NOT_RESOLVED",
-            "dispute_reason": dispute_reason,
-            "dispute_count": new_count,
-            "sla_alert_status": "ESCALATED",
-        },
+    updated = reopen_for_citizen(
+        repo,
+        existing,
+        who=who,
+        action="CITIZEN_DISPUTED_REOPENED",
+        reason=scrub_pii(body.reason or "Issue remains unresolved per citizen feedback."),
     )
-    dept = repo.get_department(existing["department_id"])
     if vault:
+        dept = repo.get_department(existing["department_id"])
         dispatch_citizen_notification(
             repo,
             cfg,
@@ -801,22 +816,7 @@ def confirm_or_dispute_resolution(
             phone=vault.get("phone"),
             email=vault.get("email"),
         )
-    record_audit_event(
-        repo,
-        grievance_id=grievance_id,
-        actor="CITIZEN",
-        agent_or_user_name=vault.get("anonymized_alias", "citizen") if vault else "citizen",
-        action="CITIZEN_DISPUTED_REOPENED",
-        policy_rule_applied="DISPUTE_AUTO_REOPEN",
-        decision_summary=f"Ticket reopened automatically after citizen dispute #{new_count}: {dispute_reason}",
-    )
-    if updated:
-        get_event_bus().publish_grievance_event(
-            "grievance_disputed",
-            updated,
-            f"Citizen disputed {grievance_id} (#{new_count}) — reopened & escalated.",
-        )
-    return updated  # type: ignore[return-value]
+    return updated
 
 
 @router.post("/{grievance_id}/notify")
@@ -889,26 +889,15 @@ def handle_twilio_voice_gather(
 
     digit = Digits.strip()
     if digit == "1":
-        if existing["status"] in {"Resolved", "Auto-Resolved"}:
-            updated = repo.update_grievance(
-                grievance_id,
-                {"status": "Closed", "resolved_at": datetime.now(timezone.utc)},
-            )
-            record_audit_event(
+        if existing["status"] in FIXED_STATUSES:
+            confirm_fixed(
                 repo,
-                grievance_id=grievance_id,
-                actor="CITIZEN",
-                agent_or_user_name="voice-ivr-caller",
+                existing,
+                who="voice-ivr-caller",
                 action="CITIZEN_VOICE_CONFIRMED",
-                policy_rule_applied="CUSTOMER_CONFIRMATION_GATE",
-                decision_summary="Citizen confirmed resolution via autonomous Twilio voice call (pressed 1).",
+                summary="Citizen confirmed resolution via autonomous Twilio voice call (pressed 1).",
+                via=" via Voice IVR",
             )
-            if updated:
-                get_event_bus().publish_grievance_event(
-                    "grievance_updated",
-                    updated,
-                    f"Citizen confirmed closure for {grievance_id} via Voice IVR.",
-                )
             msg = "Thank you. Your grievance has been confirmed closed. Goodbye."
         else:
             msg = "Thank you for confirming. Your ticket remains active with the department team. Goodbye."
@@ -918,33 +907,14 @@ def handle_twilio_voice_gather(
         )
 
     if digit == "2":
-        new_count = int(existing.get("dispute_count", 0)) + 1
-        updated = repo.update_grievance(
-            grievance_id,
-            {
-                "status": "Disputed",
-                "ai_auto_closed": False,
-                "resolution_actor": "NOT_RESOLVED",
-                "dispute_reason": "Citizen reported unresolved or urgent via automated voice call (pressed 2).",
-                "dispute_count": new_count,
-                "sla_alert_status": "ESCALATED",
-            },
-        )
-        record_audit_event(
+        reopen_for_citizen(
             repo,
-            grievance_id=grievance_id,
-            actor="CITIZEN",
-            agent_or_user_name="voice-ivr-caller",
+            existing,
+            who="voice-ivr-caller",
             action="CITIZEN_VOICE_DISPUTED",
-            policy_rule_applied="DISPUTE_AUTO_REOPEN",
-            decision_summary="Citizen pressed 2 on automated voice call; ticket reopened and escalated.",
+            reason="Citizen reported unresolved or urgent via automated voice call (pressed 2).",
+            via=" via Voice IVR",
         )
-        if updated:
-            get_event_bus().publish_grievance_event(
-                "grievance_disputed",
-                updated,
-                f"Citizen disputed {grievance_id} via Voice IVR (pressed 2) — reopened & escalated.",
-            )
         return Response(
             content=(
                 "<Response><Say language=\"en-IN\">We have reopened and escalated your grievance "
