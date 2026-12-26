@@ -31,3 +31,9 @@ ensure GEMINI_MODEL gemini-3.5-flash-lite gemini-2.5-flash
 # Everyone at the venue shares one Wi-Fi.
 ensure ANONYMOUS_SESSION_MAX_REQUESTS 200
 ensure CITIZEN_OTP_NETWORK_MAX_ATTEMPTS 200
+
+# A key saved as a GitHub secret. A new one there replaces the one here.
+if [ -n "${SARVAM_API_KEY:-}" ] && [ "$(last_value SARVAM_API_KEY)" != "$SARVAM_API_KEY" ]; then
+  printf 'SARVAM_API_KEY=%s\n' "$SARVAM_API_KEY" >> "$ENV_FILE"
+  echo "  SARVAM_API_KEY: added from GitHub"
+fi

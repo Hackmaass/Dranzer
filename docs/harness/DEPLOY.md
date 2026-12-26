@@ -16,8 +16,10 @@ the old file in the home folder first and never prints a value.
 | `ANONYMOUS_SESSION_MAX_REQUESTS`, `CITIZEN_OTP_NETWORK_MAX_ATTEMPTS` | `200`, because everyone at the venue shares one Wi-Fi. |
 
 Add by hand only when you have the keys: `TWILIO_API_KEY_SID`, `TWILIO_API_KEY_SECRET` and `TWILIO_VERIFY_SERVICE_SID`
-for phone login, and `SARVAM_API_KEY` for natural Marathi speech. Without them people sign in without a number, and the
-phone's own voice speaks.
+for phone login. Without them people sign in without a number.
+
+For natural Marathi speech, save `SARVAM_API_KEY` as a GitHub Actions secret; the deploy copies it to the server. To
+replace it, change the secret and run the CI & Deploy workflow again. Without it the phone's own voice speaks.
 
 The deploy checks the settings before it replaces the running server. If one is wrong, the old version keeps running.
 

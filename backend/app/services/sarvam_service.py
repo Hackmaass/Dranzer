@@ -23,6 +23,9 @@ from app.services.geo_service import TALUKA_CENTROIDS
 logger = logging.getLogger(__name__)
 
 _LANGUAGES = {"mr": "mr-IN", "hi": "hi-IN", "en": "en-IN"}
+# Without a voice, Sarvam uses a Hindi-English advertising voice for every language.
+# https://docs.sarvam.ai/api/api-guides-tutorials/text-to-speech/voices
+_VOICES = {"mr": "ishita_mr_conversational", "hi": "aparna_hi_customer", "en": "aparna_en_companion"}
 _EXTENSIONS = {
     "audio/mp4": "m4a",
     "audio/webm": "webm",
@@ -101,6 +104,7 @@ def speak(settings: Settings, text: str, language: str) -> bytes | None:
             "model": "bulbul:v4-flash",
             "text": text,
             "language_code": _LANGUAGES[language],
+            "speaker": _VOICES[language],
             "output_audio_codec": "mp3",
         },
     )

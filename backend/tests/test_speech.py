@@ -119,6 +119,8 @@ def test_text_is_spoken_in_three_languages(client, citizen_headers, sarvam, lang
     assert res.status_code == 200 and res.content == MP3
     assert res.headers["X-TTS-Provider"] == "sarvam" and res.headers["content-type"] == "audio/mpeg"
     assert calls[0][1]["json"]["language_code"] == code
+    # Without a voice, Sarvam uses a Hindi-English advertising voice for every language.
+    assert f"_{language}_" in calls[0][1]["json"]["speaker"]
 
 
 @pytest.mark.parametrize("reply", [(402, {}), (429, {}), (200, {"audios": []}), (200, {"audios": ["bm90IGF1ZGlv"]}), None])

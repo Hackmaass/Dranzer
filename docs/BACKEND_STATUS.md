@@ -20,7 +20,7 @@ Every backend item from GPT's plan ([GPT_HANDOFF.md](GPT_HANDOFF.md) sections 3 
 | 10 | Automatic rejection never happens | Done | No code path rejects a complaint |
 | **Answers and speech** | | | |
 | 11 | Auto-resolve only a directory question, closed when the citizen accepts | Done | `test_information_answers.py`: answers come from the Category Master and directory, in three languages; repairs and private matters never qualify |
-| 12 | Marathi, Hindi and English speech in and out | Partial | `test_speech.py` with a fake Sarvam: no credit, too many requests, timeout, silence, bad audio and clips over 30 seconds all fall back. Not tried with a real Sarvam key or real voices |
+| 12 | Marathi, Hindi and English speech in and out | Partial | `test_speech.py` with a fake Sarvam: no credit, too many requests, timeout, silence, bad audio and clips over 30 seconds all fall back. On 26 December 2026 the real Sarvam understood computer-made clips in all three languages, also as a phone recording (m4a) with loud noise, and read the status aloud. Not tried with real people's voices |
 | 13 | Compare speech services on 24 recorded clips | Missing | Needs real recordings |
 | **Access** | | | |
 | 14 | Officers see only their department, everywhere | Done | `test_department_access.py`, `test_break_access.py`: lists, details, search, photos, live events, assistant, changes. Each desk has its own passcode; the department comes from the signed login. A private case moves between desks only through the supervisor, by any route. A bribery complaint is seen only by the supervisor until released. Not covered: a bribery complaint in an already private category (police, for example) goes to that desk |

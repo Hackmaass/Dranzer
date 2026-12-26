@@ -141,7 +141,10 @@ jobs:
 
       - name: Pull main, apply SQL migrations, selectively rebuild, and prune disk
         uses: appleboy/ssh-action@v1.2.0
+        env:
+          SARVAM_API_KEY: ${{ secrets.SARVAM_API_KEY }}
         with:
+          envs: SARVAM_API_KEY
           host: ${{ secrets.EC2_HOST }}
           username: ${{ secrets.EC2_USER }}
           key: ${{ secrets.EC2_SSH_KEY }}
