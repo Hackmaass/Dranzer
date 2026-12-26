@@ -458,7 +458,7 @@ Results on 26 December 2026, with the fixed rules only, without Gemini:
 
 | Check | Result |
 |---|---|
-| Backend tests | 392 passed in memory, 391 on PostgreSQL |
+| Backend tests | 403 passed in memory, 402 on PostgreSQL |
 | Right category, 32 made-up complaints in three languages | 96.9% |
 | Right category, two more sets of 60 and 40 complaints | 59 and 39 |
 | Sensitive cases missed or closed automatically; personal details leaked | 0 |
