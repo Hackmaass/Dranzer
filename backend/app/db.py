@@ -6,6 +6,7 @@ import csv
 import json
 import logging
 import math
+import selectors
 import uuid
 from datetime import datetime, timedelta, timezone
 from contextlib import contextmanager
@@ -18,6 +19,7 @@ from typing import Any
 
 import httpx
 from pgvector.psycopg import register_vector
+from psycopg import OperationalError
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
@@ -92,6 +94,48 @@ def _queue_order(row: dict[str, Any]) -> tuple[Any, ...]:
         row["due_at"],
         row["created_at"],
     )
+
+
+class _SteadyPool(ConnectionPool):
+    """Never hands out a connection that a database restart cut.
+
+    The pool's own ``check`` waits longer after each dead connection; this one goes straight to the next.
+    """
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        self._last_used: dict[int, float] = {}
+        super().__init__(*args, **kwargs)
+
+    def _is_open(self, conn: Any) -> bool:
+        try:
+            with selectors.DefaultSelector() as waiting:
+                waiting.register(conn.fileno(), selectors.EVENT_READ)
+                if waiting.select(0):  # An idle connection has nothing to say, except that it was closed.
+                    return False
+            now = monotonic()  # Also ask the database itself, unless this connection was used in the last second.
+            if now - self._last_used.get(id(conn), 0.0) > 1.0:
+                self.check_connection(conn)
+            if len(self._last_used) > 100:
+                self._last_used.clear()
+            self._last_used[id(conn)] = now
+            return True
+        except OperationalError:
+            return False
+
+    @contextmanager
+    def connection(self, timeout: float | None = None) -> Iterator[Any]:
+        conn = self.getconn(timeout)
+        for _ in range(self.max_size):
+            if self._is_open(conn):
+                break
+            conn.close()
+            self.putconn(conn)
+            conn = self.getconn(timeout)
+        try:
+            with conn:
+                yield conn
+        finally:
+            self.putconn(conn)
 
 
 class DatabaseRepository:
@@ -198,25 +242,21 @@ class DatabaseRepository:
         def _configure(conn: Any) -> None:
             register_vector(conn)
 
-        used: dict[int, float] = {}
-
-        def _check(conn: Any) -> None:
-            """Replace a connection that a database restart cut. One used in the last second is trusted."""
-            now = monotonic()
-            if now - used.get(id(conn), 0.0) > 1.0:
-                ConnectionPool.check_connection(conn)
-            used[id(conn)] = now
-            if len(used) > 100:
-                used.clear()
-
-        self._pool = ConnectionPool(
+        self._pool = _SteadyPool(
             conninfo=self.settings.database_url,
             min_size=1,
             max_size=8,
             timeout=5.0,  # The longest a request waits for a free or new connection.
-            kwargs={"row_factory": dict_row, "connect_timeout": 5},
+            kwargs={
+                "row_factory": dict_row,
+                "connect_timeout": 5,
+                # Notice a frozen or unplugged database after about 15 seconds instead of many minutes.
+                "keepalives_idle": 5,
+                "keepalives_interval": 3,
+                "keepalives_count": 3,
+                "tcp_user_timeout": 15_000,
+            },
             configure=_configure,
-            check=_check,
         )
 
     def _load_csv_fallback(self) -> None:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import socket
 import threading
 import time
@@ -38,7 +39,8 @@ def test_requests_work_again_after_the_database_restarts(client, repo, postgres_
         pytest.skip("Needs PostgreSQL")
     import psycopg
 
-    assert client.get("/api/categories").status_code == 200
+    with ThreadPoolExecutor(8) as many:  # Busy first, so that every connection in the pool is open.
+        list(many.map(lambda _n: repo.health_check(), range(200)))
     with psycopg.connect(postgres_url, autocommit=True) as admin:
         admin.execute(
             "SELECT pg_terminate_backend(pid) FROM pg_stat_activity"
@@ -46,7 +48,9 @@ def test_requests_work_again_after_the_database_restarts(client, repo, postgres_
         )
     time.sleep(1.2)
     faults = TestClient(client.app, raise_server_exceptions=False)
+    start = time.perf_counter()
     assert [faults.get("/api/categories").status_code for _ in range(10)] == [200] * 10
+    assert time.perf_counter() - start < 2
 
 
 @pytest.fixture()
