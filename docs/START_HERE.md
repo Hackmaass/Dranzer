@@ -40,7 +40,7 @@ cases disappear on a restart. Ask Atharv for keys privately; they are never in G
 ## Before each commit
 
 ```bash
-cd backend && uv run pytest -q -n 4
+cd backend && uv run pytest -q
 cd admin-web && npm run build
 cd citizen-app && npx tsc --noEmit
 ```
