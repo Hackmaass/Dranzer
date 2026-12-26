@@ -111,6 +111,7 @@ Read [docs/harness/DEPLOY.md](docs/harness/DEPLOY.md) first.
 
 | File | For |
 |---|---|
+| [START_HERE.md](docs/START_HERE.md) | New teammates: run it, the data, the rules, what is next |
 | [BACKEND_MAP.md](docs/BACKEND_MAP.md) | Finding your way in the backend |
 | [BACKEND_STATUS.md](docs/BACKEND_STATUS.md) | What works, with proof |
 | [CONTRACT.md](docs/harness/CONTRACT.md) | Rules shared by the app, the dashboard and the backend |
