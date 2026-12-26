@@ -40,23 +40,29 @@ check, dashboard build and app type check also passed.
 
 ## Other sessions
 
-Three sessions were planned: `lane/ml`, `lane/break` and `lane/apps`, each in its own folder. When this was written:
+| Agent | Handoff | Works in | State |
+|---|---|---|---|
+| 2 | `docs/agent2.md` on `lane/ml`, folder `../Nivaran-ml` | nothing yet | No task and no code. Agent 3 has the ML work, so this one is not needed |
+| 3 | [AGENT_3_HANDOFF.md](AGENT_3_HANDOFF.md) | `backend/ml/` | Test set locked, router measured, model not started. Not committed |
+| 4 | [AGENT_4_HANDOFF.md](AGENT_4_HANDOFF.md) | new files in `backend/tests/` | 36 faults reproduced; permanent tests and report not written |
+| 5 | [AGENT_5_HANDOFF.md](AGENT_5_HANDOFF.md) | `admin-web/`, `citizen-app/` | 24 changed files, not committed; final test run open |
 
-- Only `lane/ml` existed, in `../Nivaran-ml`, with no commits of its own yet.
-- **The main Nivaran folder had uncommitted work that is not Agent 1's:** 24 changed files in `admin-web/` and
-  `citizen-app/`, and a new folder `backend/ml/`. Do not reset, stash, commit or delete it. Ask the owner whose it is.
-- `backend/ml/data/raw/` holds outside datasets. Check each licence, size and any personal details before it is committed.
+Agents 3, 4 and 5 all work in the main folder, on `harness/build`. The uncommitted files there are theirs. Commit by
+file name, never `git add .`, and never reset or stash.
 
 ## What to do next
 
-1. Wait until the owner says the lanes are done.
-2. Review each lane, then merge it into `harness/build` locally, one at a time. Run all checks after each merge.
-   Leave out anything that weakens a test or a safety rule, or changes the friend's calling code, and tell the owner.
-3. Fix the problems the lanes report. Write a failing test first.
-4. Do step 13 (below).
-5. Run the three demo stories: `cd backend && .venv/Scripts/python scripts/verify_demo_scenarios.py --local`.
+1. Fix Agent 4's nine High faults in `backend/app`, each with a failing test first. Agents 3, 4 and 5 do not edit
+   `backend/app`, so this can run beside them.
+   Then fix number 21 (the sixth person on one Wi-Fi cannot sign in), which matters at the venue, and the other Medium ones.
+2. When the owner says the others are done, review their work and run all checks. Leave out anything that weakens a
+   test or a safety rule, or changes the friend's calling code, and tell the owner.
+3. Fix the backend problems in `REVIEW_FINDINGS.md` and `APP_FINDINGS.md`, once they are written.
+4. Correct `BACKEND_STATUS.md`: some rows marked Done are contradicted by Agent 4's faults (at least 14, 17, 26 and 27).
+5. Do step 13 (below), only after the fixes: the findings name lines in the present files.
+6. Run the three demo stories: `cd backend && .venv/Scripts/python scripts/verify_demo_scenarios.py --local`.
    They use the real Gemini key.
-6. Give the owner a short table: done, failed, untested, and what is needed from them.
+7. Give the owner a short table: done, failed, untested, and what is needed from them.
 
 ### Step 13: move code only
 
@@ -147,4 +153,5 @@ The one used so far was in a temporary folder and stops with its session. To mak
 - A Supabase test project, separate from the real one.
 - An Android phone test, and a native speaker to read the Marathi and Hindi.
 - The organisers' answer about outside data, and the demo video.
-- Permission to push `harness/build`, so that the work is not only on one laptop.
+- A backup of the work. The GitHub repository can be read by anyone, and `AGENT_4_HANDOFF.md` lists open security
+  faults, so make the repository private or fix those faults before pushing `harness/build`.
