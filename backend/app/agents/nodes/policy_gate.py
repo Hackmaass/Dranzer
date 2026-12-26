@@ -17,43 +17,42 @@ def evaluate_policy_gate(
     confidence_threshold: float,
     duplicate_cluster_size: int,
     citizen_anonymous: bool,
+    private_review: bool = False,
+    immediate_danger: bool = False,
+    routing_hold: str | None = None,
+    approved_answer: str | None = None,
 ) -> dict[str, Any]:
     """Deterministic policy enforcement — never delegates safety gates to an LLM."""
     sensitive = bool(category_row["sensitive"])
     cat_identity_hiding = bool(category_row["identity_hiding"])
     auto_allowed = bool(category_row["auto_resolution_allowed"])
-    effective_identity_hiding = cat_identity_hiding or citizen_anonymous
-
-    base_priority = str(category_row["default_priority"])
-    if sensitive and base_priority not in {"HIGH", "CRITICAL"}:
+    hidden = bool(sensitive or cat_identity_hiding or citizen_anonymous or private_review or immediate_danger)
+    priority = str(category_row["default_priority"])
+    if immediate_danger:
+        priority = "CRITICAL"
+    elif sensitive and priority not in {"HIGH", "CRITICAL"}:
         priority = "HIGH"
-    elif duplicate_cluster_size >= 3 and base_priority == "MEDIUM":
-        priority = "HIGH"
-    else:
-        priority = base_priority
 
-    if sensitive or cat_identity_hiding or not auto_allowed:
+    if hidden or not auto_allowed or priority == "CRITICAL" or routing_hold:
         return {
             "sensitive": sensitive,
-            "identity_hiding": effective_identity_hiding,
-            "auto_resolution_allowed": auto_allowed,
+            "identity_hiding": hidden,
+            "auto_resolution_allowed": False,
             "human_review_required": True,
             "ai_auto_closed": False,
             "status": "In Review",
             "priority": priority,
             "resolution_actor": "NOT_RESOLVED",
             "resolution_text": None,
-            "policy_gate_reason": (
-                f"MANDATORY_HUMAN_REVIEW ({category_row['category_id']}): "
-                "Sensitive or identity-hiding category; auto-resolution strictly disabled."
-            ),
+            "policy_gate_reason": f"MANDATORY_HUMAN_REVIEW ({category_row['category_id']}): "
+                                  f"{routing_hold or 'protected or restricted by policy'}",
         }
 
-    if confidence_score < confidence_threshold:
+    if not confidence_threshold <= confidence_score <= 1.0:
         return {
             "sensitive": False,
-            "identity_hiding": effective_identity_hiding,
-            "auto_resolution_allowed": auto_allowed,
+            "identity_hiding": hidden,
+            "auto_resolution_allowed": False,
             "human_review_required": True,
             "ai_auto_closed": False,
             "status": "In Review",
@@ -69,8 +68,8 @@ def evaluate_policy_gate(
     if duplicate_cluster_size > 1:
         return {
             "sensitive": False,
-            "identity_hiding": effective_identity_hiding,
-            "auto_resolution_allowed": auto_allowed,
+            "identity_hiding": hidden,
+            "auto_resolution_allowed": False,
             "human_review_required": True,
             "ai_auto_closed": False,
             "status": "In Review",
@@ -83,23 +82,18 @@ def evaluate_policy_gate(
             ),
         }
 
+    answered = bool(approved_answer)
     return {
-        "sensitive": False,
-        "identity_hiding": effective_identity_hiding,
-        "auto_resolution_allowed": True,
+        "sensitive": False, "identity_hiding": False,
+        "auto_resolution_allowed": answered,
         "human_review_required": False,
-        "ai_auto_closed": True,
-        "status": "Auto-Resolved",
+        "ai_auto_closed": answered,
+        "status": "Auto-Resolved" if answered else "Submitted",
         "priority": priority,
-        "resolution_actor": "AI_SYSTEM",
-        "resolution_text": (
-            f"Routine {category_row['subcategory']} work-order dispatched automatically "
-            f"to {category_row['responsible_department']}; pending citizen confirmation or dispute."
-        ),
-        "policy_gate_reason": (
-            f"AUTO_WORKFLOW_APPROVED ({category_row['category_id']}): Non-sensitive category, "
-            f"confidence {confidence_score:.2f} >= {confidence_threshold:.2f}, no duplicate conflict."
-        ),
+        "resolution_actor": "AI_SYSTEM" if answered else "NOT_RESOLVED",
+        "resolution_text": approved_answer,
+        "policy_gate_reason": ("DIRECTORY_ANSWER_ACKNOWLEDGED" if answered else
+                               "WORK_ASSIGNED_OPEN: Department action still required."),
     }
 
 
@@ -127,6 +121,10 @@ def make_policy_gate_node(settings: Settings, tracer: TraceSession):
                 confidence_threshold=settings.auto_resolve_confidence_threshold,
                 duplicate_cluster_size=int(state.get("duplicate_cluster_size", 1)),
                 citizen_anonymous=bool(state.get("anonymous", False)),
+                private_review=bool(state.get("private_review")),
+                immediate_danger=bool(state.get("immediate_danger")),
+                routing_hold=state.get("routing_hold"),
+                approved_answer=state.get("approved_answer"),
             )
 
             geo = resolve_location_with_privacy(

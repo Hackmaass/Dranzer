@@ -47,7 +47,7 @@ def test_low_confidence_routine_category_held_for_human_review(repo: DatabaseRep
     assert "LOW_CONFIDENCE_HOLD" in decision["policy_gate_reason"]
 
 
-def test_high_confidence_routine_category_allows_auto_workflow(repo: DatabaseRepository) -> None:
+def test_high_confidence_routine_repair_stays_open(repo: DatabaseRepository) -> None:
     cat = repo.get_category("C001")
     assert cat is not None
     decision = evaluate_policy_gate(
@@ -58,9 +58,9 @@ def test_high_confidence_routine_category_allows_auto_workflow(repo: DatabaseRep
         citizen_anonymous=False,
     )
     assert decision["human_review_required"] is False
-    assert decision["ai_auto_closed"] is True
-    assert decision["status"] == "Auto-Resolved"
-    assert decision["resolution_actor"] == "AI_SYSTEM"
+    assert decision["ai_auto_closed"] is False
+    assert decision["status"] == "Submitted"
+    assert decision["resolution_actor"] == "NOT_RESOLVED"
 
 
 def test_dynamic_category_flag_change_overrides_behavior(repo: DatabaseRepository) -> None:

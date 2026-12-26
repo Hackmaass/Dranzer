@@ -10,6 +10,8 @@ import uuid
 from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from fastapi.responses import JSONResponse
+from app.services.routing import RoutingUnavailable
 
 from app.config import Settings, get_settings
 from app.db import DatabaseRepository, get_repo
@@ -80,6 +82,10 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         description="HackFusion 4.0 backend powering Citizen Mobile App & Officer Command Centre.",
         lifespan=lifespan,
     )
+
+    @app.exception_handler(RoutingUnavailable)
+    async def unavailable_route(_request: Request, _exc: RoutingUnavailable):
+        return JSONResponse(status_code=503, content={"detail": "Routing directory unavailable. Save the draft and retry."})
 
     app.add_middleware(
         CORSMiddleware,

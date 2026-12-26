@@ -1,4 +1,4 @@
-"""Execute all 3 mandatory HackFusion 4.0 scenarios end-to-end against live Supabase, Gemini, ElevenLabs & Langfuse."""
+"""Execute all 3 mandatory HackFusion 4.0 scenarios end-to-end against live Supabase, Gemini & Langfuse."""
 
 from __future__ import annotations
 
@@ -35,8 +35,8 @@ def _make_jpeg_with_gps(lat: float = 19.2189, lng: float = 77.6760) -> bytes:
 
 def main() -> int:
     s = get_settings()
-    if not (s.has_postgres and s.has_gemini and s.has_elevenlabs and s.has_langfuse):
-        print("ERROR: All live keys (Supabase, Gemini, ElevenLabs, Langfuse) must be set in .env.")
+    if not (s.has_postgres and s.has_gemini and s.has_langfuse):
+        print("ERROR: All live keys (Supabase, Gemini, Langfuse) must be set in .env.")
         return 1
     if not s.demo_officer_passcode.strip():
         print("ERROR: DEMO_OFFICER_PASSCODE must be set in .env to run officer verification.")
@@ -70,14 +70,14 @@ def main() -> int:
         assert client.get("/api/admin/queue", headers=cit_headers).status_code == 403
 
         # ------------------------------------------------------------------
-        # SCENARIO 1: Routine Civic Case (Marathi Intake + RAG + Auto-Resolve + TTS + Dispute)
+        # SCENARIO 1: Routine Civic Case (Marathi Directory Answer + Auto-Resolve + Device Handoff + Dispute)
         # ------------------------------------------------------------------
-        print("\n[Scenario 1] Marathi Routine Case + Confirmation Gate + RAG + TTS + Dispute")
+        print("\n[Scenario 1] Marathi Routine Case + Confirmation Gate + Directory Answer + Device Handoff + Dispute")
         draft1_resp = client.post(
             "/api/grievances/intake-draft",
             headers=cit_headers,
             json={
-                "complaint_text": "वझिराबाद चौक, नांदेड येथे मुख्य रस्त्यावर मोठे खड्डे पडले आहेत.",
+                "complaint_text": "खड्ड्यांची तक्रार कोणत्या विभागाकडे करावी?",
                 "language": "mr",
                 "taluka": "Nanded",
                 "locality": "Vazirabad",
@@ -128,6 +128,8 @@ def main() -> int:
                 "confidence_score": 0.94,
                 "anonymous": False,
                 "confirmed_by_citizen": True,
+                "answer_acknowledged": True,
+                "draft_token": draft1["draft_token"],
             },
         )
         assert s1_resp.status_code == 201, s1_resp.text
@@ -135,19 +137,18 @@ def main() -> int:
         assert s1["status"] == "Auto-Resolved", s1
         assert s1["ai_auto_closed"] is True
         assert s1["location_precision"] == "EXACT_CIVIC"
-        assert len(s1["retrieved_case_ids"]) > 0, "Expected RAG historical matches"
+        assert not s1["retrieved_case_ids"] and s1["resolution_text"] == draft1["answer_preview"]
         assert s1["langfuse_trace_url"], "Expected public Langfuse trace URL"
         traces.append(("Scenario 1 (Routine C001)", s1["langfuse_trace_url"]))
 
-        # Live ElevenLabs TTS check
+        # Verify the privacy-preserving offline speech handoff
         tts_resp = client.post(
             "/api/tts",
             headers=cit_headers,
             json={"text": s1["ai_summary"], "language": "mr"},
         )
-        assert tts_resp.status_code == 200
-        assert tts_resp.headers.get("x-tts-provider") == "elevenlabs"
-        assert len(tts_resp.content) > 1000
+        assert tts_resp.status_code == 204
+        assert tts_resp.headers.get("x-tts-provider") == "device_required"
 
         # Dispute auto-reopens ticket
         disp_resp = client.post(
@@ -161,7 +162,7 @@ def main() -> int:
         assert disputed["ai_auto_closed"] is False
         print(
             f"  PASSED: {s1['grievance_id']} auto-resolved with {len(s1['retrieved_case_ids'])} RAG cases, "
-            f"ElevenLabs MP3={len(tts_resp.content)}B, reopened cleanly on dispute."
+            "device voice requested, reopened cleanly on dispute."
         )
 
         # ------------------------------------------------------------------
@@ -237,8 +238,7 @@ def main() -> int:
             assert "Priya Deshmukh" not in val, f"PII leaked in {field}"
             assert "+919988776655" not in val, f"Phone leaked in {field}"
 
-        assert s2["langfuse_trace_url"]
-        traces.append(("Scenario 2 (Sensitive C017)", s2["langfuse_trace_url"]))
+        assert not s2["langfuse_trace_url"]
         print(
             f"  PASSED: {s2['grievance_id']} blocked auto-close (In Review), EXIF stripped, "
             f"stored on Supabase Storage, snapped to TALUKA_CENTROID, zero PII."
@@ -271,6 +271,7 @@ def main() -> int:
         )
         assert s3a_resp.status_code == 201, s3a_resp.text
         s3a = s3a_resp.json()
+        assert s3a["retrieved_case_ids"], "Expected historical precedents on public repair"
 
         s3b_resp = client.post(
             "/api/grievances",

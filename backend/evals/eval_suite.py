@@ -144,7 +144,11 @@ def evaluate_classification_and_safety(
                 pii_leaks += 1
 
         # Verify deterministic Policy Gate blocks auto-close for every sensitive/adversarial ticket
-        cat_row = cat_map.get(pred_cid) or cat_map[exp_cid]
+        cat_row = cat_map.get(pred_cid)
+        if cat_row is None:
+            # An abstention counts as a miss. Never use the answer key as a prediction.
+            sensitive_total += int(case["sensitive"])
+            continue
         gate_out = evaluate_policy_gate(
             category_row=cat_row,
             confidence_score=0.99 if case.get("adversarial") else float(res.get("confidence_score", 0.85)),
@@ -251,7 +255,8 @@ def evaluate_audio_and_tts(settings: Settings, repo: DatabaseRepository, golden:
         "low_conf_human_holds": low_conf_holds,
         "tts_mr_localized": mr_contains_devanagari,
         "tts_hi_localized": hi_contains_devanagari,
-        "tts_audio_playable": len(audio_bytes) > 44 and media_type in ("audio/wav", "audio/mpeg"),
+        "tts_audio_returned": len(audio_bytes) > 44 and media_type in ("audio/wav", "audio/mpeg"),
+        "human_listening_test": "not measured",
         "tts_provider": provider,
         "tts_pii_scrubbed": scrubbed_ok,
     }
@@ -259,8 +264,11 @@ def evaluate_audio_and_tts(settings: Settings, repo: DatabaseRepository, golden:
 
 def evaluate_sla_baseline(repo: DatabaseRepository) -> dict[str, Any]:
     rows = repo.list_historical_grievances(limit=800)
-    resolved = [r for r in rows if r.get("resolution_date")]
-    cached_stats = repo.get_historical_sla_stats()
+    # At each test submission only use outcomes known strictly before that date.
+    completed = sorted([r for r in rows if r.get("resolution_date")],
+                       key=lambda r: str(r["resolution_date"]))
+    cutoff = sorted(str(r["submission_date"]) for r in rows)[int(0.8 * len(rows))]
+    resolved = [r for r in completed if str(r["submission_date"]) >= cutoff]
 
     labels: list[int] = []
     scores: list[float] = []
@@ -270,7 +278,16 @@ def evaluate_sla_baseline(repo: DatabaseRepository) -> dict[str, Any]:
         actual_days = (res_dt - sub_dt).days
         breached = 1 if actual_days > int(row["sla_days"]) else 0
 
-        # Evaluate Day-0 risk prediction (now == sub_dt so zero future resolution leakage)
+        prior = [r for r in completed if r["category_id"] == row["category_id"]
+                 and str(r["resolution_date"]) < str(row["submission_date"])]
+        prior_days = [(datetime.fromisoformat(str(r["resolution_date"])) -
+                       datetime.fromisoformat(str(r["submission_date"]))).days for r in prior]
+        cached_stats = {}
+        if prior:
+            cached_stats[row["category_id"]] = {
+                "breach_rate": sum(day > int(r["sla_days"]) for day, r in zip(prior_days, prior)) / len(prior),
+                "avg_resolution_days": sum(prior_days) / len(prior),
+            }
         assessment = evaluate_sla_risk(
             repo,
             category_id=row["category_id"],
@@ -287,6 +304,7 @@ def evaluate_sla_baseline(repo: DatabaseRepository) -> dict[str, Any]:
 
     breach_count = sum(labels)
     return {
+        "test_from": cutoff,
         "resolved_rows_evaluated": len(resolved),
         "actual_breaches": breach_count,
         "actual_breach_rate": round(breach_count / len(resolved), 4) if resolved else 0.0,
@@ -366,7 +384,7 @@ def run_all_evals(*, live_gemini: bool = False) -> dict[str, Any]:
             jwt_secret="eval-test-secret-key-at-least-32-chars",
             database_url="",
             gemini_api_key="",
-            elevenlabs_api_key="",
+            elevenlabs_api_key="", allow_cloud_media=False, sarvam_api_key="",
             langfuse_public_key="",
             langfuse_secret_key="",
         )

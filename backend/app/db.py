@@ -11,6 +11,7 @@ from functools import lru_cache
 from pathlib import Path
 from threading import RLock
 from typing import Any
+from collections.abc import Iterator
 
 import httpx
 from pgvector.psycopg import register_vector
@@ -237,7 +238,12 @@ class DatabaseRepository:
         if self._pool is not None and query_embedding:
             with self._pool.connection() as conn:
                 return conn.execute(
-                    "SELECT * FROM match_historical_grievances(%s::vector, %s)",
+                    """SELECT m.* FROM match_historical_grievances(%s::vector, %s) m
+                       JOIN historical_grievances h ON h.grievance_id = m.grievance_id
+                       JOIN categories c ON c.category_id = m.category_id
+                       WHERE NOT h.identity_hiding AND NOT h.sensitive
+                         AND NOT c.identity_hiding AND NOT c.sensitive
+                       ORDER BY m.similarity DESC""",
                     (query_embedding, top_k),
                 ).fetchall()
 
@@ -245,6 +251,10 @@ class DatabaseRepository:
         scored: list[tuple[float, dict[str, Any]]] = []
         tokens = {t for t in query_text.lower().split() if len(t) > 2}
         for row in self._historical:
+            flags = self._categories.get(row["category_id"])
+            if (not flags or flags.get("identity_hiding") or flags.get("sensitive")
+                    or row.get("identity_hiding") or row.get("sensitive")):
+                continue
             if query_embedding and row.get("embedding"):
                 sim = _cosine_similarity(query_embedding, row["embedding"])
             elif tokens:
@@ -927,7 +937,11 @@ class DatabaseRepository:
         if self._pool is not None and query_embedding:
             with self._pool.connection() as conn:
                 return conn.execute(
-                    "SELECT * FROM match_live_grievances(%s::vector, %s, %s, %s)",
+                    """SELECT m.* FROM match_live_grievances(%s::vector, %s, %s, %s) m
+                       JOIN grievances g ON g.grievance_id = m.grievance_id
+                       WHERE NOT g.identity_hiding AND NOT g.sensitive
+                         AND g.status NOT IN ('Closed','Resolved','Auto-Resolved')
+                       ORDER BY m.similarity DESC""",
                     (query_embedding, taluka, window_days, top_k),
                 ).fetchall()
 
@@ -935,6 +949,9 @@ class DatabaseRepository:
         tokens = {t for t in query_text.lower().split() if len(t) > 2}
         matches: list[tuple[float, dict[str, Any]]] = []
         for g in self._grievances.values():
+            if (g.get("identity_hiding") or g.get("sensitive")
+                    or g["status"] in {"Closed", "Resolved", "Auto-Resolved"}):
+                continue
             if g["broad_location_taluka"].lower() != taluka.lower():
                 continue
             if g["created_at"] < cutoff:
@@ -1005,14 +1022,17 @@ class DatabaseRepository:
                 groups = conn.execute(
                     "SELECT * FROM duplicate_groups ORDER BY created_at DESC"
                 ).fetchall()
+                tickets = conn.execute(
+                    """SELECT duplicate_group_id, grievance_id, status, broad_location_locality,
+                              ai_summary, created_at FROM grievances
+                       WHERE duplicate_group_id IS NOT NULL AND NOT identity_hiding AND NOT sensitive
+                       ORDER BY created_at ASC"""
+                ).fetchall()
+                by_group: dict[Any, list] = {}
+                for ticket in tickets:
+                    by_group.setdefault(ticket.pop("duplicate_group_id"), []).append(ticket)
                 for grp in groups:
-                    grp["tickets"] = conn.execute(
-                        """
-                        SELECT grievance_id, status, broad_location_locality, ai_summary, created_at
-                        FROM grievances WHERE duplicate_group_id = %s ORDER BY created_at ASC
-                        """,
-                        (grp["group_id"],),
-                    ).fetchall()
+                    grp["tickets"] = by_group.get(grp["group_id"], [])
             return groups
 
         out = []
@@ -1063,7 +1083,7 @@ class DatabaseRepository:
                         sla_days, due_at, sla_risk_score, sla_alert_status,
                         langfuse_trace_id, langfuse_trace_url,
                         resolution_actor, resolution_text, ai_auto_closed,
-                        embedding
+                        resolved_at, embedding
                     ) VALUES (
                         %(grievance_id)s, %(vault_id)s, %(duplicate_group_id)s,
                         %(original_language)s, %(raw_complaint_text)s, %(english_complaint_text)s,
@@ -1077,7 +1097,7 @@ class DatabaseRepository:
                         %(sla_days)s, %(due_at)s, %(sla_risk_score)s, %(sla_alert_status)s,
                         %(langfuse_trace_id)s, %(langfuse_trace_url)s,
                         %(resolution_actor)s, %(resolution_text)s, %(ai_auto_closed)s,
-                        %(embedding)s
+                        CASE WHEN %(ai_auto_closed)s THEN NOW() ELSE NULL END, %(embedding)s
                     )
                     RETURNING *
                     """,
@@ -1115,6 +1135,42 @@ class DatabaseRepository:
             return None
         return {k: v for k, v in g.items() if k != "embedding"}
 
+    def get_vault_aliases(self, ids: set[str]) -> dict[str, str]:
+        """Fetch only aliases in one query. Queue rendering never needs contact details."""
+        if not ids:
+            return {}
+        if self._pool is None:
+            return {i: self._vault[i]["anonymized_alias"] for i in ids if i in self._vault}
+        with self._pool.connection() as conn:
+            rows = conn.execute(
+                "SELECT vault_id, anonymized_alias FROM citizen_vault WHERE vault_id = ANY(%s::uuid[])",
+                (list(ids),),
+            ).fetchall()
+        return {str(r["vault_id"]): r["anonymized_alias"] for r in rows}
+
+    def iter_open_grievances(self, terminal: set[str]) -> Iterator[dict[str, Any]]:
+        """Page by stable ticket ID so a queue limit cannot hide an older deadline."""
+        if self._pool is None:
+            with self._lock:
+                active = [dict(g) for g in self._grievances.values() if g["status"] not in terminal]
+            yield from active
+            return
+        last_id = ""
+        while True:
+            with self._pool.connection() as conn:
+                rows = conn.execute(
+                    """SELECT grievance_id, category_id, department_id, broad_location_taluka,
+                              status, sla_days, created_at, due_at,
+                              priority, sensitive, duplicate_group_id, sla_alert_status, sla_risk_score
+                       FROM grievances WHERE grievance_id > %s AND status <> ALL(%s)
+                       ORDER BY grievance_id LIMIT 250""",
+                    (last_id, sorted(terminal)),
+                ).fetchall()
+            if not rows:
+                return
+            last_id = rows[-1]["grievance_id"]
+            yield from rows
+
     def list_grievances(
         self,
         *,
@@ -1124,6 +1180,7 @@ class DatabaseRepository:
         sensitive: bool | None = None,
         sla_alert_status: str | None = None,
         vault_id: str | None = None,
+        triage_order: bool = False,
         limit: int = 100,
     ) -> list[dict[str, Any]]:
         if self._pool is not None:
@@ -1149,7 +1206,13 @@ class DatabaseRepository:
                 params.append(vault_id)
             where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
             params.append(limit)
-            sql = f"SELECT * FROM grievances {where} ORDER BY created_at DESC LIMIT %s"
+            order = "created_at DESC"
+            if triage_order:
+                order = """(status IN ('Closed','Resolved','Auto-Resolved')),
+                           CASE priority WHEN 'CRITICAL' THEN 0 WHEN 'HIGH' THEN 1
+                                         WHEN 'MEDIUM' THEN 2 ELSE 3 END,
+                           due_at ASC NULLS LAST, grievance_id"""
+            sql = f"SELECT * FROM grievances {where} ORDER BY {order} LIMIT %s"
             with self._pool.connection() as conn:
                 rows = conn.execute(sql, params).fetchall()
                 return [_strip_embedding(r) for r in rows if r is not None]
@@ -1167,10 +1230,19 @@ class DatabaseRepository:
             rows = [r for r in rows if r["sla_alert_status"] == sla_alert_status]
         if vault_id:
             rows = [r for r in rows if r.get("vault_id") == vault_id]
-        rows.sort(key=lambda r: r["created_at"], reverse=True)
+        if triage_order:
+            rank = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2}
+            rows.sort(key=lambda r: (r["status"] in {"Closed", "Resolved", "Auto-Resolved"},
+                                     rank.get(r["priority"], 3),
+                                     r.get("due_at") or datetime.max.replace(tzinfo=timezone.utc),
+                                     r["grievance_id"]))
+        else:
+            rows.sort(key=lambda r: r["created_at"], reverse=True)
         return [{k: v for k, v in r.items() if k != "embedding"} for r in rows[:limit]]
 
     def update_grievance(self, grievance_id: str, updates: dict[str, Any]) -> dict[str, Any] | None:
+        if not all(k.isascii() and k.isidentifier() for k in updates):
+            raise ValueError("Invalid update field")
         if not updates:
             return self.get_grievance(grievance_id)
         if self._pool is not None:
@@ -1393,8 +1465,9 @@ class DatabaseRepository:
         if not image_url:
             return None
         if image_url.startswith("/uploads/"):
-            candidate = Path(image_url.lstrip("/"))
-            if candidate.exists() and candidate.is_file():
+            root = Path("uploads").resolve()
+            candidate = (root / image_url.removeprefix("/uploads/")).resolve()
+            if candidate.parent == root and candidate.is_file() and candidate.stat().st_size <= 8_000_000:
                 return candidate.read_bytes()
             return None
         if (
@@ -1406,6 +1479,9 @@ class DatabaseRepository:
             if "/" not in rest_path:
                 return None
             bucket, obj_path = rest_path.split("/", 1)
+            if (bucket != self.settings.supabase_storage_bucket or not obj_path
+                    or any(c in obj_path for c in ("/", "\\", "?", "#", "%", ".."))):
+                return None
             url = f"{self.settings.supabase_url.rstrip('/')}/storage/v1/object/{bucket}/{obj_path}"
             headers = {
                 "Authorization": f"Bearer {self.settings.supabase_service_role_key}",

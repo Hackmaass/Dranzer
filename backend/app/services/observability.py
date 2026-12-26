@@ -51,7 +51,8 @@ class TraceSession:
                     metadata={"project": "HackFusion-4.0", "brand": "Nivaran"},
                 )
                 self._root_span = self._root_cm.__enter__()
-                self._client.set_current_trace_as_public()
+                if self.settings.public_demo_traces:
+                    self._client.set_current_trace_as_public()
                 tid = self._client.get_current_trace_id()
                 if tid:
                     self.trace_id = tid

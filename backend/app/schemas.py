@@ -79,19 +79,25 @@ class HistoricalGrievanceOut(BaseModel):
 
 
 class IntakeDraftRequest(BaseModel):
-    complaint_text: str = ""
+    media_consent: bool = False
+    complaint_text: str = Field(default="", max_length=8000)
     language: Literal["en", "mr", "hi", "auto"] = "auto"
     taluka: str | None = None
     locality: str | None = None
     geo_lat: float | None = None
     geo_lng: float | None = None
     image_url: str | None = None
-    audio_base64: str | None = None
+    audio_base64: str | None = Field(default=None, max_length=8_000_000)
     audio_mime_type: str | None = None
     anonymous: bool = False
 
 
 class IntakeDraftResponse(BaseModel):
+    draft_token: str
+    answer_preview: str | None = None
+    emergency_help: bool = False
+    needs_clarification: bool = False
+    suggested_department_id: str | None = None
     detected_language: str
     transcript_text: str
     english_complaint_text: str
@@ -116,17 +122,17 @@ class IntakeDraftResponse(BaseModel):
 
 
 class GrievanceSubmitRequest(BaseModel):
-    raw_complaint_text: str = Field(min_length=5)
-    english_complaint_text: str = Field(min_length=5)
+    raw_complaint_text: str = Field(min_length=5, max_length=8000)
+    english_complaint_text: str = Field(min_length=5, max_length=8000)
     original_language: str = "en"
     category_id: str
-    broad_location_taluka: str = "Nanded"
-    broad_location_locality: str = "Nanded City"
+    broad_location_taluka: str = "Unconfirmed"
+    broad_location_locality: str = "Unconfirmed"
     geo_lat: float | None = None
     geo_lng: float | None = None
     image_url: str | None = None
     ai_image_assessment: str | None = None
-    audio_base64: str | None = None
+    audio_base64: str | None = Field(default=None, max_length=8_000_000)
     audio_mime_type: str | None = None
     sentiment: str = "Neutral"
     confidence_score: float = Field(default=0.85, ge=0.0, le=1.0)
@@ -135,7 +141,9 @@ class GrievanceSubmitRequest(BaseModel):
     citizen_phone: str | None = None
     citizen_email: str | None = None
     precise_address: str | None = None
-    confirmed_by_citizen: bool = True
+    confirmed_by_citizen: bool = False
+    draft_token: str | None = Field(default=None, max_length=4096)
+    answer_acknowledged: bool = False
 
 
 class GrievanceOut(BaseModel):
@@ -219,7 +227,17 @@ class DuplicateGroupUpdateRequest(BaseModel):
     status: Literal["CONFIRMED", "DISMISSED"]
 
 
+class TranscriptionRequest(BaseModel):
+    audio_base64: str = Field(min_length=1, max_length=8_000_000)
+    audio_mime_type: str
+    language: Literal["en", "mr", "hi", "auto"] = "auto"
+    media_consent: bool = False
+    anonymous: bool = False
+
+
 class TTSRequest(BaseModel):
+    media_consent: bool = False
+    private: bool = False
     text: str = Field(min_length=1, max_length=2000)
     language: Literal["en", "mr", "hi"] = "en"
 

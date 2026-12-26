@@ -63,6 +63,11 @@ class Settings(BaseSettings):
     elevenlabs_model_id: str = "eleven_multilingual_v2"
 
     # Langfuse Observability
+    public_demo_traces: bool = False
+    allow_cloud_media: bool = False
+    sarvam_api_key: str = ""
+    redis_rest_url: str = ""
+    redis_rest_token: str = ""
     langfuse_public_key: str = ""
     langfuse_secret_key: str = ""
     langfuse_host: str = "https://cloud.langfuse.com"

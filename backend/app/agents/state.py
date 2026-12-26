@@ -31,6 +31,10 @@ class GrievanceAgentState(TypedDict, total=False):
     sentiment: str
     confidence_score: float
 
+    private_review: bool
+    immediate_danger: bool
+    routing_hold: str | None
+    approved_answer: str | None
     # Intake Node Output
     ai_summary: str
     category_row: dict[str, Any]

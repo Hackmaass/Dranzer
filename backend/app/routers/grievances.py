@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from pathlib import Path
+import math
 import uuid
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, Depends, Form, HTTPException, Response, status
 
 from app.agents.graph import run_grievance_pipeline
 from app.config import Settings, get_settings
@@ -29,6 +29,8 @@ from app.security import (
     scrub_pii,
 )
 from app.services.audit_service import record_audit_event
+from app.services.draft_review import read_preview, review_route, seal_preview
+from app.services.routing import assess
 from app.services.embedding_service import EmbeddingService
 from app.services.event_bus import get_event_bus
 from app.services.gemini_service import GeminiService
@@ -48,15 +50,6 @@ def _to_auth_uuid(user_id: str) -> str:
         return str(uuid.uuid5(uuid.NAMESPACE_DNS, f"nivaran:{user_id}"))
 
 
-def _load_local_image_bytes(image_url: str | None) -> bytes | None:
-    if not image_url or not image_url.startswith("/uploads/"):
-        return None
-    candidate = Path(image_url.lstrip("/"))
-    if candidate.exists() and candidate.is_file():
-        return candidate.read_bytes()
-    return None
-
-
 @router.post("/intake-draft", response_model=IntakeDraftResponse)
 def create_intake_draft(
     body: IntakeDraftRequest,
@@ -71,60 +64,70 @@ def create_intake_draft(
             detail="Provide complaint text, spoken audio, or a complaint photo.",
         )
 
+    if _user.role != "citizen":
+        raise HTTPException(403, "Citizen access required")
     categories = repo.get_categories()
     gemini = GeminiService(cfg)
-    img_bytes = repo.download_attachment_bytes(body.image_url) or _load_local_image_bytes(
-        body.image_url
+    shared = dict(complaint_text=body.complaint_text, categories=categories,
+                  taluka=body.taluka, locality=body.locality, language=body.language)
+    attachment = bool(body.image_url or body.audio_base64)
+    if (body.anonymous or assess(body.complaint_text, categories).private or
+            (attachment and not (cfg.allow_cloud_media and body.media_consent))):
+        analysis = gemini._heuristic_intake(**shared, has_audio=bool(body.audio_base64),
+                                            has_image=bool(body.image_url))
+    else:
+        img = repo.download_attachment_bytes(body.image_url)
+        analysis = gemini.analyze_intake(**shared, audio_base64=body.audio_base64,
+                                         audio_mime_type=body.audio_mime_type, image_bytes=img,
+                                         image_mime_type="image/webp" if img and img[8:12] == b"WEBP" else None)
+    raw = scrub_pii(str(analysis.get("transcript_text") or body.complaint_text)).strip()
+    english = scrub_pii(str(analysis.get("english_complaint_text") or raw)).strip()
+    try:
+        score = float(analysis.get("confidence_score", 0))
+        if not math.isfinite(score) or not 0 <= score <= 1:
+            score = 0
+    except (TypeError, ValueError):
+        score = 0
+    review = review_route(
+        repo, categories, original=body.complaint_text, raw=raw, english=english,
+        hint=str(analysis.get("suggested_category_id") or ""), taluka=body.taluka,
+        anonymous=body.anonymous, attachment=attachment, model_score=score,
     )
-
-    analysis = gemini.analyze_intake(
-        complaint_text=body.complaint_text,
-        categories=categories,
-        taluka=body.taluka,
-        locality=body.locality,
-        language=body.language,
-        audio_base64=body.audio_base64,
-        audio_mime_type=body.audio_mime_type,
-        image_bytes=img_bytes,
-    )
-
-    cat = repo.get_category(str(analysis.get("suggested_category_id", "C028"))) or categories[0]
-    hide_identity = bool(cat["identity_hiding"] or body.anonymous)
-    conf_score = float(analysis.get("confidence_score", 0.85))
+    cat = review.category or {}
     geo = resolve_location_with_privacy(
-        taluka=body.taluka,
-        locality=body.locality,
-        geo_lat=body.geo_lat,
-        geo_lng=body.geo_lng,
-        hide_identity=hide_identity,
+        taluka=body.taluka, locality=body.locality, geo_lat=body.geo_lat,
+        geo_lng=body.geo_lng, hide_identity=review.hidden,
     )
-
+    missing = analysis.get("missing_details")
+    details = [s for s in missing if isinstance(s, str)] if isinstance(missing, list) else []
+    if review.hold == "VERIFY_LOCATION":
+        details.append("Confirm the incident taluka in Nanded district.")
+    elif review.hold and not details:
+        details.append("Please check the service and wording with an officer.")
     return IntakeDraftResponse(
-        detected_language=str(analysis.get("detected_language", "en")),
-        transcript_text=str(analysis.get("transcript_text") or body.complaint_text),
-        english_complaint_text=str(
-            analysis.get("english_complaint_text") or body.complaint_text
-        ),
-        suggested_category_id=cat["category_id"],
-        suggested_category=cat["category"],
-        suggested_subcategory=cat["subcategory"],
-        broad_location_taluka=geo.taluka,
-        broad_location_locality=geo.locality,
-        geo_lat=geo.geo_lat,
-        geo_lng=geo.geo_lng,
-        urgency=str(analysis.get("urgency") or cat["default_priority"]),  # type: ignore[arg-type]
+        draft_token=seal_preview(review, _user.user_id, cfg.jwt_secret, raw, english),
+        answer_preview=review.answer, emergency_help=review.urgent,
+        needs_clarification=bool(review.hold),
+        suggested_department_id=(review.department or {}).get("department_id"),
+        detected_language=str(analysis.get("detected_language") or body.language),
+        transcript_text=raw, english_complaint_text=english,
+        suggested_category_id=cat.get("category_id", ""),
+        suggested_category=cat.get("category", ""),
+        suggested_subcategory=cat.get("subcategory", ""),
+        broad_location_taluka=geo.taluka, broad_location_locality=geo.locality,
+        geo_lat=geo.geo_lat, geo_lng=geo.geo_lng,
+        urgency="CRITICAL" if review.urgent else cat.get("default_priority", "MEDIUM"),
         sentiment=str(analysis.get("sentiment") or "Concerned"),
-        confidence_score=conf_score,
-        missing_details=list(analysis.get("missing_details") or []),
-        ai_summary=str(analysis.get("ai_summary") or cat["subcategory"]),
-        ai_image_assessment=analysis.get("ai_image_assessment"),
+        confidence_score=review.score, missing_details=details,
+        ai_summary=str(analysis.get("ai_summary") or cat.get("subcategory") or "Verify service"),
+        ai_image_assessment=analysis.get("ai_image_assessment") if isinstance(
+            analysis.get("ai_image_assessment"), str) else None,
         requires_human_review_preview=bool(
-            cat["sensitive"]
-            or cat["identity_hiding"]
-            or not cat["auto_resolution_allowed"]
-            or conf_score < cfg.auto_resolve_confidence_threshold
+            review.hidden or not cat.get("auto_resolution_allowed")
+            or review.score < cfg.auto_resolve_confidence_threshold
+            or cat.get("default_priority") == "CRITICAL"
         ),
-        identity_hiding_preview=hide_identity,
+        identity_hiding_preview=review.hidden,
     )
 
 
@@ -136,6 +139,10 @@ def submit_confirmed_grievance(
     repo: DatabaseRepository = Depends(get_repo),
 ) -> dict:
     """Confirm citizen draft, isolate PII in citizen_vault, and run LangGraph pipeline."""
+    if user.role != "citizen":
+        raise HTTPException(403, "Citizen access required")
+    if not body.raw_complaint_text.strip() or not body.english_complaint_text.strip():
+        raise HTTPException(422, "Confirm a nonempty complaint")
     if not body.confirmed_by_citizen:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -149,17 +156,25 @@ def submit_confirmed_grievance(
             detail=f"Unknown category_id: {body.category_id}",
         )
 
+    previous = read_preview(body.draft_token, user.user_id, cfg.jwt_secret)
+    review = review_route(
+        repo, repo.get_categories(), raw=body.raw_complaint_text, english=body.english_complaint_text,
+        hint=body.category_id, taluka=body.broad_location_taluka, anonymous=body.anonymous,
+        previous=previous, attachment=bool(body.image_url or body.audio_base64),
+    )
+    if not review.category:
+        raise HTTPException(409, "Confirm the service before filing.")
     alias = generate_anon_alias()
-    effective_hide = bool(cat["identity_hiding"] or body.anonymous)
+    effective_hide = review.hidden
     vault_id = repo.create_citizen_vault(
         auth_user_id=_to_auth_uuid(user.user_id),
         anonymized_alias=alias,
         full_name=None if body.anonymous else (body.citizen_name or user.display_name),
         phone=None if body.anonymous else (body.citizen_phone or user.phone),
         email=None if body.anonymous else body.citizen_email,
-        precise_address=None if body.anonymous else body.precise_address,
-        precise_lat=body.geo_lat,
-        precise_lng=body.geo_lng,
+        precise_address=None if effective_hide else body.precise_address,
+        precise_lat=None if effective_hide else body.geo_lat,
+        precise_lng=None if effective_hide else body.geo_lng,
     )
 
     known_names = [n for n in [body.citizen_name, user.display_name] if n]
@@ -198,17 +213,19 @@ def submit_confirmed_grievance(
             "original_language": body.original_language,
             "raw_complaint_text": scrubbed_raw,
             "english_complaint_text": scrubbed_en,
-            "category_id": body.category_id,
+            "category_id": review.category["category_id"],
+            "private_review": review.hidden,
+            "immediate_danger": review.urgent,
+            "routing_hold": review.hold,
+            "approved_answer": review.answer if previous and body.answer_acknowledged else None,
             "broad_location_taluka": body.broad_location_taluka,
             "broad_location_locality": body.broad_location_locality,
             "geo_lat": body.geo_lat,
             "geo_lng": body.geo_lng,
             "image_url": body.image_url,
             "ai_image_assessment": body.ai_image_assessment,
-            "audio_base64": body.audio_base64,
-            "audio_mime_type": body.audio_mime_type,
             "sentiment": body.sentiment,
-            "confidence_score": body.confidence_score,
+            "confidence_score": review.score,
         },
     )
     persisted = final_state["persisted_grievance"]
@@ -303,22 +320,23 @@ def update_grievance_status(
     if not existing:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Grievance not found")
 
+    if body.status == "Closed" or existing["status"] == "Closed":
+        raise HTTPException(409, "Only the citizen can confirm closure")
+    if body.status == "Resolved" and not (body.resolution_text or "").strip():
+        raise HTTPException(409, "Provide a resolution note describing the completed work")
     updates: dict = {"status": body.status}
     if body.resolution_text is not None:
         updates["resolution_text"] = body.resolution_text
-    if body.status in {"Resolved", "Closed"}:
+    if body.status == "Resolved":
         updates["resolution_actor"] = "HUMAN_OFFICER"
         updates["ai_auto_closed"] = False
         updates["resolved_at"] = datetime.now(timezone.utc)
 
     if body.after_image_url:
         updates["after_image_url"] = body.after_image_url
-        after_bytes = repo.download_attachment_bytes(body.after_image_url) or _load_local_image_bytes(
-            body.after_image_url
-        )
-        before_bytes = repo.download_attachment_bytes(
-            existing.get("image_url")
-        ) or _load_local_image_bytes(existing.get("image_url"))
+    if body.after_image_url and cfg.allow_cloud_media and not existing["identity_hiding"]:
+        after_bytes = repo.download_attachment_bytes(body.after_image_url)
+        before_bytes = repo.download_attachment_bytes(existing.get("image_url"))
         if after_bytes:
             gemini = GeminiService(cfg)
             updates["ai_verification_assessment"] = gemini.assess_before_after_repair(
@@ -375,11 +393,11 @@ def confirm_or_dispute_resolution(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Grievance not found")
 
     vault = repo.get_citizen_vault(str(existing["vault_id"])) if existing.get("vault_id") else None
-    if user.role == "citizen":
-        if not vault or str(vault.get("auth_user_id")) != _to_auth_uuid(user.user_id):
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
-
+    if user.role != "citizen" or not vault or str(vault.get("auth_user_id")) != _to_auth_uuid(user.user_id):
+        raise HTTPException(403, "Only the filing citizen may respond.")
     if body.action == "confirm":
+        if existing["status"] not in {"Resolved", "Auto-Resolved"}:
+            raise HTTPException(409, "The issue has no resolution to confirm.")
         updated = repo.update_grievance(
             grievance_id,
             {"status": "Closed", "resolved_at": datetime.now(timezone.utc)},
@@ -411,6 +429,7 @@ def confirm_or_dispute_resolution(
             "ai_auto_closed": False,
             "resolution_actor": "NOT_RESOLVED",
             "dispute_reason": dispute_reason,
+            "resolved_at": None,
             "dispute_count": new_count,
             "sla_alert_status": "ESCALATED",
         },
@@ -449,7 +468,6 @@ def confirm_or_dispute_resolution(
 def notify_citizen_custom(
     grievance_id: str,
     body: CitizenNotifyRequest,
-    request: Request,
     officer: AuthenticatedUser = Depends(require_officer),
     cfg: Settings = Depends(get_settings),
     repo: DatabaseRepository = Depends(get_repo),
@@ -461,7 +479,7 @@ def notify_citizen_custom(
 
     dept = repo.get_department(existing["department_id"])
     vault = repo.get_citizen_vault(str(existing["vault_id"])) if existing.get("vault_id") else None
-    gather_url = f"{str(request.base_url).rstrip('/')}/api/grievances/{grievance_id}/voice-gather"
+    # Voice notifications are one-way until provider and caller verification exist.
     sent = dispatch_custom_outreach(
         repo,
         cfg,
@@ -471,7 +489,7 @@ def notify_citizen_custom(
         custom_message=body.custom_message,
         phone=vault.get("phone") if vault else None,
         email=vault.get("email") if vault else None,
-        gather_action_url=gather_url,
+        gather_action_url=None,
     )
     record_audit_event(
         repo,
@@ -489,81 +507,16 @@ def notify_citizen_custom(
 def handle_twilio_voice_gather(
     grievance_id: str,
     Digits: str = Form(default=""),
+    user: AuthenticatedUser = Depends(get_current_user),
+    cfg: Settings = Depends(get_settings),
     repo: DatabaseRepository = Depends(get_repo),
 ) -> Response:
-    """Interactive Twilio voice-call DTMF webhook (1 = confirm resolved, 2 = reopen/dispute)."""
-    existing = repo.get_grievance(grievance_id)
-    if not existing:
-        xml = "<Response><Say language=\"en-IN\">Ticket reference not found. Goodbye.</Say></Response>"
-        return Response(content=xml, media_type="application/xml")
-
+    """Require an authenticated owner. An unsigned provider callback cannot change state."""
     digit = Digits.strip()
-    if digit == "1":
-        if existing["status"] in {"Resolved", "Auto-Resolved"}:
-            updated = repo.update_grievance(
-                grievance_id,
-                {"status": "Closed", "resolved_at": datetime.now(timezone.utc)},
-            )
-            record_audit_event(
-                repo,
-                grievance_id=grievance_id,
-                actor="CITIZEN",
-                agent_or_user_name="voice-ivr-caller",
-                action="CITIZEN_VOICE_CONFIRMED",
-                policy_rule_applied="CUSTOMER_CONFIRMATION_GATE",
-                decision_summary="Citizen confirmed resolution via autonomous Twilio voice call (pressed 1).",
-            )
-            if updated:
-                get_event_bus().publish_grievance_event(
-                    "grievance_updated",
-                    updated,
-                    f"Citizen confirmed closure for {grievance_id} via Voice IVR.",
-                )
-            msg = "Thank you. Your grievance has been confirmed closed. Goodbye."
-        else:
-            msg = "Thank you for confirming. Your ticket remains active with the department team. Goodbye."
-        return Response(
-            content=f"<Response><Say language=\"en-IN\">{msg}</Say></Response>",
-            media_type="application/xml",
-        )
-
-    if digit == "2":
-        new_count = int(existing.get("dispute_count", 0)) + 1
-        updated = repo.update_grievance(
-            grievance_id,
-            {
-                "status": "Disputed",
-                "ai_auto_closed": False,
-                "resolution_actor": "NOT_RESOLVED",
-                "dispute_reason": "Citizen reported unresolved or urgent via automated voice call (pressed 2).",
-                "dispute_count": new_count,
-                "sla_alert_status": "ESCALATED",
-            },
-        )
-        record_audit_event(
-            repo,
-            grievance_id=grievance_id,
-            actor="CITIZEN",
-            agent_or_user_name="voice-ivr-caller",
-            action="CITIZEN_VOICE_DISPUTED",
-            policy_rule_applied="DISPUTE_AUTO_REOPEN",
-            decision_summary="Citizen pressed 2 on automated voice call; ticket reopened and escalated.",
-        )
-        if updated:
-            get_event_bus().publish_grievance_event(
-                "grievance_disputed",
-                updated,
-                f"Citizen disputed {grievance_id} via Voice IVR (pressed 2) — reopened & escalated.",
-            )
-        return Response(
-            content=(
-                "<Response><Say language=\"en-IN\">We have reopened and escalated your grievance "
-                "for supervising officer review. Thank you.</Say></Response>"
-            ),
-            media_type="application/xml",
-        )
-
-    return Response(
-        content="<Response><Say language=\"en-IN\">Thank you for your response. Goodbye.</Say></Response>",
-        media_type="application/xml",
-    )
+    if digit not in {"1", "2"}:
+        raise HTTPException(422, "Choose 1 or 2")
+    body = DisputeRequest(action="confirm" if digit == "1" else "dispute")
+    confirm_or_dispute_resolution(grievance_id, body, user, cfg, repo)
+    msg = "Closure confirmed." if digit == "1" else "Your grievance has been reopened for review."
+    return Response(content=f'<Response><Say language="en-IN">{msg}</Say></Response>',
+                    media_type="application/xml")

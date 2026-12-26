@@ -2,11 +2,8 @@
 
 from __future__ import annotations
 
-from io import BytesIO
 import re
-import struct
 from typing import Any
-import wave
 
 from elevenlabs.client import ElevenLabs
 from google import genai
@@ -14,6 +11,7 @@ from google.genai import types
 
 from app.config import Settings
 from app.security import scrub_pii
+from app.services.indic_speech import SpeechUnavailable, speak
 
 _STATUS_TRANSLATIONS: dict[str, dict[str, str]] = {
     "mr": {
@@ -37,18 +35,6 @@ _STATUS_TRANSLATIONS: dict[str, dict[str, str]] = {
         "Escalated": "उच्च अधिकारियों को भेजी गई है",
     },
 }
-
-
-def _silent_wav_bytes(duration_ms: int = 250, sample_rate: int = 16000) -> bytes:
-    """Return a tiny valid WAV buffer for offline dev/test when ElevenLabs key is absent."""
-    n_frames = int(sample_rate * duration_ms / 1000)
-    buf = BytesIO()
-    with wave.open(buf, "wb") as wf:
-        wf.setnchannels(1)
-        wf.setsampwidth(2)
-        wf.setframerate(sample_rate)
-        wf.writeframes(struct.pack("<" + "h" * n_frames, *([0] * n_frames)))
-    return buf.getvalue()
 
 
 def _offline_localize_template(clean_text: str, language: str) -> str:
@@ -137,24 +123,30 @@ class TTSService:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self._client = (
-            ElevenLabs(api_key=settings.elevenlabs_api_key) if settings.has_elevenlabs else None
+            ElevenLabs(api_key=settings.elevenlabs_api_key, timeout=10, follow_redirects=False) if settings.has_elevenlabs else None
         )
         self._gemini = (
-            genai.Client(api_key=settings.gemini_api_key) if settings.has_gemini else None
+            genai.Client(api_key=settings.gemini_api_key, http_options=types.HttpOptions(timeout=8000)) if settings.has_gemini else None
         )
 
     def synthesize(self, *, text: str, language: str = "en") -> tuple[bytes, str, str]:
         """Return (audio_bytes, media_type, provider_name)."""
+        fallback = (b"", "application/octet-stream", "device_required")
+        if not self.settings.allow_cloud_media:
+            return fallback
+        if self.settings.sarvam_api_key.strip():
+            # The client supplies a localized text preview. Never silently forward
+            # a failed recording or synthesis request to a second cloud vendor.
+            try:
+                return speak(self.settings, text, language), "audio/mpeg", "bulbul:v4-flash"
+            except SpeechUnavailable:
+                return fallback
+        if self._client is None or (language == "mr" and
+                                    self.settings.elevenlabs_model_id == "eleven_multilingual_v2"):
+            return fallback
         localized_text = localize_tts_text(
-            text,
-            language=language,
-            gemini_client=self._gemini,
-            gemini_model=self.settings.gemini_model,
+            text, language=language, gemini_client=self._gemini, gemini_model=self.settings.gemini_model,
         )
-
-        if self._client is None:
-            return _silent_wav_bytes(), "audio/wav", "fallback_silent"
-
         try:
             chunks = self._client.text_to_speech.convert(
                 voice_id=self.settings.elevenlabs_voice_id,
@@ -163,6 +155,6 @@ class TTSService:
                 output_format="mp3_44100_128",
             )
             audio_bytes = b"".join(chunks)
-            return audio_bytes, "audio/mpeg", "elevenlabs"
+            return (audio_bytes, "audio/mpeg", "elevenlabs") if len(audio_bytes) > 44 else fallback
         except Exception:
-            return _silent_wav_bytes(), "audio/wav", "fallback_silent"
+            return fallback

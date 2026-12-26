@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from io import BytesIO
 
 from fastapi import HTTPException, status
-from PIL import ExifTags, Image
+from PIL import ExifTags, Image, ImageOps
 
 ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/jpg", "image/png", "image/webp"}
 MAX_IMAGE_BYTES = 10 * 1024 * 1024  # 10 MB
@@ -47,10 +47,11 @@ def decode_audio_payload(
     import base64
 
     try:
-        raw_audio = base64.b64decode(audio_base64.split(",")[-1], validate=False)
+        raw_audio = base64.b64decode(audio_base64.split(",")[-1], validate=True)
     except Exception:
         return None
-    if not raw_audio:
+    mime = (audio_mime_type or "audio/mp4").split(";")[0].strip().lower()
+    if not raw_audio or _AUDIO_MIME_ALIASES.get(mime, mime) not in ALLOWED_AUDIO_TYPES:
         return None
     return raw_audio, normalize_audio_mime(audio_mime_type)
 
@@ -115,6 +116,7 @@ def process_uploaded_image(
     content_type: str | None,
     *,
     strip_exif: bool = False,
+    webp_copy: bool = False,
 ) -> ProcessedImage:
     """Validate image bytes, optionally extract GPS EXIF, and strip EXIF when privacy requires."""
     ctype = (content_type or "").lower().strip()
@@ -131,6 +133,8 @@ def process_uploaded_image(
 
     try:
         img = Image.open(BytesIO(raw_bytes))
+        if img.width * img.height > 20_000_000 or img.format not in {"JPEG", "PNG", "WEBP"}:
+            raise ValueError("Unsupported format or dimensions")
         img.verify()
         img = Image.open(BytesIO(raw_bytes))
     except Exception as exc:
@@ -140,6 +144,19 @@ def process_uploaded_image(
         ) from exc
 
     exif_lat, exif_lng = extract_exif_gps(img)
+
+    if webp_copy:
+        try:
+            clean = ImageOps.exif_transpose(img)
+            clean.thumbnail((2048, 2048), Image.Resampling.LANCZOS)
+            clean = clean.convert("RGBA" if "A" in clean.getbands() else "RGB")
+            clean.info.clear()
+            output = BytesIO()
+            clean.save(output, format="WEBP", quality=85, method=4)
+            return ProcessedImage(data=output.getvalue(), content_type="image/webp", extension="webp",
+                                  exif_lat=None, exif_lng=None, exif_stripped=True)
+        except (OSError, ValueError):
+            raise HTTPException(400, "Cannot process image") from None
 
     if strip_exif:
         # Re-encode pixel buffer cleanly with zero EXIF metadata retained

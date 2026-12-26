@@ -20,14 +20,16 @@ def make_rag_duplicate_node(
     """Build Node 2 querying historical RAG precedents and grouping live duplicates."""
 
     def rag_duplicate_node(state: GrievanceAgentState) -> dict[str, Any]:
+        if (state.get("private_review") or state.get("anonymous") or state.get("approved_answer")
+                or state["category_row"]["sensitive"] or state["category_row"]["identity_hiding"]):
+            return dict(embedding=None, retrieved_cases=[], retrieved_case_ids=[],
+                        duplicate_cluster_size=1, duplicate_candidate_ids=[], duplicate_group_id=None)
         with tracer.span(
             name="node_2_rag_and_duplicate_clustering",
             as_type="retriever",
             input_data={
                 "grievance_id": state["grievance_id"],
-                "taluka": state["broad_location_taluka"],
                 "category_id": state["category_id"],
-                "english_complaint_text": state["english_complaint_text"],
             },
         ) as span_out:
             embedding = embedder.embed_complaint(
@@ -67,6 +69,9 @@ def make_rag_duplicate_node(
                 m
                 for m in live_matches
                 if m["grievance_id"] != state["grievance_id"]
+                and state.get("broad_location_locality", "").strip().casefold() not in {"", "unconfirmed"}
+                and m["category_id"] == state["category_id"]
+                and m["broad_location_locality"].casefold() == state["broad_location_locality"].casefold()
                 and (
                     float(m.get("similarity", 0.0)) >= threshold
                     or (

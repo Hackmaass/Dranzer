@@ -17,6 +17,7 @@ from app.db import DatabaseRepository
 from app.services.embedding_service import EmbeddingService
 from app.services.gemini_service import GeminiService
 from app.services.observability import TraceSession
+from app.services.draft_review import review_route
 
 
 def run_grievance_pipeline(
@@ -29,7 +30,20 @@ def run_grievance_pipeline(
 ) -> GrievanceAgentState:
     """Compile and execute the 5-node LangGraph workflow inside a Langfuse trace."""
     grievance_id = initial_state["grievance_id"]
-    with TraceSession(settings, grievance_id=grievance_id) as tracer:
+    # Admin seed and internal callers must also pass the safety check.
+    if "private_review" not in initial_state:
+        review = review_route(
+            repo, repo.get_categories(), raw=initial_state["raw_complaint_text"],
+            english=initial_state["english_complaint_text"], hint=initial_state["category_id"],
+            taluka=initial_state.get("broad_location_taluka"), anonymous=bool(initial_state.get("anonymous")),
+        )
+        initial_state.update(private_review=review.hidden, immediate_danger=review.urgent,
+                             routing_hold=review.hold, confidence_score=review.score,
+                             category_id=(review.category or {}).get("category_id", ""))
+    trace_settings = settings
+    if initial_state.get("private_review") or initial_state.get("anonymous"):
+        trace_settings = settings.model_copy(update={"langfuse_public_key": "", "langfuse_secret_key": ""})
+    with TraceSession(trace_settings, grievance_id=grievance_id) as tracer:
         graph = StateGraph(GrievanceAgentState)
         graph.add_node("intake", make_intake_node(repo, tracer))
         graph.add_node("rag_duplicate", make_rag_duplicate_node(repo, settings, embedder, tracer))

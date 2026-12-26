@@ -21,7 +21,8 @@ def settings() -> Settings:
         elevenlabs_api_key="",
         langfuse_public_key="",
         langfuse_secret_key="",
-        notification_mode="mock",
+        notification_mode="mock", redis_rest_url="", redis_rest_token="",
+        allow_cloud_media=False, sarvam_api_key="",
     )
 
 

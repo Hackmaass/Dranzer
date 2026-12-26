@@ -35,7 +35,7 @@ class EmbeddingService:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self._client = (
-            genai.Client(api_key=settings.gemini_api_key) if settings.has_gemini else None
+            genai.Client(api_key=settings.gemini_api_key, http_options=types.HttpOptions(timeout=8000)) if settings.has_gemini else None
         )
 
     def embed_complaint(

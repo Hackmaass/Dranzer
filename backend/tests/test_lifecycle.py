@@ -55,10 +55,13 @@ def test_dispute_automatically_reopens_ticket_and_preserves_audit_chain(
     assert created.status_code == 201
     ticket = created.json()
     gid = ticket["grievance_id"]
-    assert ticket["status"] == "Auto-Resolved"
-    assert ticket["ai_auto_closed"] is True
+    assert ticket["status"] == "Submitted"
+    assert ticket["ai_auto_closed"] is False
+    attempt = client.patch(f"/api/grievances/{gid}/status", headers=officer_headers,
+                           json={"status": "Resolved", "resolution_text": "Replaced the fuse."})
+    assert attempt.status_code == 200
 
-    # Citizen disputes auto-resolution -> must reopen for human review & escalate
+    # Citizen disputes the first fix. Reopen for human review and escalate.
     dispute = client.post(
         f"/api/grievances/{gid}/dispute",
         headers=citizen_headers,
@@ -133,7 +136,7 @@ def test_rbac_blocks_citizen_from_admin_queue_and_hotspot_masks_sensitive(
     assert kandhar["civic_pins"] == []
 
 
-def test_tts_endpoint_returns_playable_audio(
+def test_tts_endpoint_requests_device_instead_of_silent_audio(
     client: TestClient,
     citizen_headers: dict[str, str],
 ) -> None:
@@ -142,9 +145,9 @@ def test_tts_endpoint_returns_playable_audio(
         headers=citizen_headers,
         json={"text": "Your grievance has been routed to Public Works Department.", "language": "en"},
     )
-    assert res.status_code == 200
-    assert res.headers["content-type"] in ("audio/wav", "audio/mpeg")
-    assert len(res.content) > 44
+    assert res.status_code == 204
+    assert res.headers["x-tts-provider"] == "device_required"
+    assert not res.content
 
 
 def test_full_dossier_custom_outreach_and_command_assistant(
@@ -192,7 +195,7 @@ def test_full_dossier_custom_outreach_and_command_assistant(
     assert "notification_mode" in os_res.json()
 
     # Interactive Twilio voice gather (press 2 = reopen/dispute)
-    vg = client.post(f"/api/grievances/{gid}/voice-gather", data={"Digits": "2"})
+    vg = client.post(f"/api/grievances/{gid}/voice-gather", headers=citizen_headers, data={"Digits": "2"})
     assert vg.status_code == 200
     assert "reopened" in vg.text.lower()
     reopened = client.get(f"/api/grievances/{gid}", headers=officer_headers).json()

@@ -35,16 +35,21 @@ def make_action_explain_node(
                 "sla_alert_status": state["sla_alert_status"],
             },
         ) as span_out:
-            explanation = gemini.generate_admin_explanation(
-                english_text=state["english_complaint_text"],
-                category=cat,
-                department=dept,
-                taluka=state["broad_location_taluka"],
-                locality=state["broad_location_locality"],
-                retrieved_cases=state.get("retrieved_cases", []),
-                policy_gate_reason=state["policy_gate_reason"],
-                sla_risk_score=float(state["sla_risk_score"]),
-            )
+            if state["identity_hiding"]:
+                explanation = f"Restricted officer review required. {state['policy_gate_reason']}"
+            elif state.get("approved_answer"):
+                explanation = state["approved_answer"]
+            else:
+                explanation = gemini.generate_admin_explanation(
+                    english_text=state["english_complaint_text"],
+                    category=cat,
+                    department=dept,
+                    taluka=state["broad_location_taluka"],
+                    locality=state["broad_location_locality"],
+                    retrieved_cases=state.get("retrieved_cases", []),
+                    policy_gate_reason=state["policy_gate_reason"],
+                    sla_risk_score=float(state["sla_risk_score"]),
+                )
             full_explanation = f"{explanation}\nSLA Watchdog: {state['sla_rationale']}"
 
             persisted = repo.create_grievance(
@@ -90,18 +95,22 @@ def make_action_explain_node(
             )
             persisted["anonymized_alias"] = state.get("anonymized_alias")
 
-            work_order = dispatch_department_work_order(
-                repo,
-                grievance_id=state["grievance_id"],
-                department=dept,
-                category_id=cat["category_id"],
-                priority=state["priority"],
-                taluka=state["broad_location_taluka"],
-                locality=state["broad_location_locality"],
-                policy_gate_reason=state["policy_gate_reason"],
-                sla_alert_status=state["sla_alert_status"],
-                created_by="AI_SYSTEM",
-            )
+            order_id = None
+            if state["status"] == "Submitted":
+                work_order = dispatch_department_work_order(
+                    repo,
+                    grievance_id=state["grievance_id"],
+                    department=dept,
+                    category_id=cat["category_id"],
+                    priority=state["priority"],
+                    taluka=state["broad_location_taluka"],
+                    locality=state["broad_location_locality"],
+                    policy_gate_reason=state["policy_gate_reason"],
+                    sla_alert_status=state["sla_alert_status"],
+                    created_by="AI_SYSTEM",
+                )
+
+                order_id = str(work_order["work_order_id"])
 
             dispatch_citizen_notification(
                 repo,
@@ -119,7 +128,7 @@ def make_action_explain_node(
                 grievance_id=state["grievance_id"],
                 actor="AI_SYSTEM",
                 agent_or_user_name="Nivaran-PolicyGate-Router",
-                model_name=settings.gemini_model,
+                model_name="local-service-rules-v1",
                 confidence_score=float(state.get("confidence_score", 0.85)),
                 action="TRIAGE_AND_ROUTE",
                 policy_rule_applied=state["policy_gate_reason"],
@@ -128,8 +137,8 @@ def make_action_explain_node(
                     f"status={state['status']}; ai_auto_closed={state['ai_auto_closed']}."
                 ),
                 metadata={
-                    "work_order_id": str(work_order["work_order_id"]),
-                    "mock_webhook_id": dept["mock_webhook_id"],
+                    "work_order_id": order_id,
+                    "mock_webhook_id": dept["mock_webhook_id"] if order_id else None,
                     "retrieved_cases": [c["grievance_id"] for c in state.get("retrieved_case_ids", [])],
                     "duplicate_group_id": state.get("duplicate_group_id"),
                 },
@@ -154,14 +163,14 @@ def make_action_explain_node(
                 "department_id": dept["department_id"],
                 "policy_gate_reason": state["policy_gate_reason"],
                 "sla_alert_status": state["sla_alert_status"],
-                "work_order_id": str(work_order["work_order_id"]),
+                "work_order_id": order_id,
             }
             span_out.update(final_summary)
             tracer.finalize_output(final_summary)
 
             return {
                 "ai_explanation": full_explanation,
-                "work_order_id": str(work_order["work_order_id"]),
+                "work_order_id": order_id,
                 "langfuse_trace_id": tracer.trace_id,
                 "langfuse_trace_url": tracer.trace_url,
                 "persisted_grievance": persisted,

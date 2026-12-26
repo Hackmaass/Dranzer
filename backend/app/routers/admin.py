@@ -37,10 +37,10 @@ router = APIRouter(prefix="/api", tags=["admin"])
 
 
 def _attach_aliases(repo: DatabaseRepository, rows: list[dict]) -> list[dict]:
+    aliases = repo.get_vault_aliases({str(r["vault_id"]) for r in rows if r.get("vault_id")})
     for row in rows:
         if not row.get("anonymized_alias") and row.get("vault_id"):
-            vault = repo.get_citizen_vault(str(row["vault_id"]))
-            row["anonymized_alias"] = vault.get("anonymized_alias") if vault else "ANON"
+            row["anonymized_alias"] = aliases.get(str(row["vault_id"]), "ANON")
     return rows
 
 
@@ -57,6 +57,7 @@ def get_admin_queue(
 ) -> list[dict]:
     """Return masked officer queue with AI explanation, confidence, and policy-gate reason."""
     rows = repo.list_grievances(
+        triage_order=True,
         department_id=department_id,
         status=status_filter,
         priority=priority,
@@ -486,13 +487,13 @@ def run_mandatory_demo_scenarios(
     cfg: Settings = Depends(get_settings),
     repo: DatabaseRepository = Depends(get_repo),
 ) -> dict:
-    """1-click simulator running all 3 mandatory HackFusion 4.0 scenarios through LangGraph."""
+    """Seed officer practice cases. Only citizen intake can acknowledge a directory answer."""
     gemini = GeminiService(cfg)
     embedder = EmbeddingService(cfg)
 
     scenarios = [
         {
-            "label": "Routine Automated Case (C001 Pothole)",
+            "label": "Routine assignment (open repair, use citizen intake for auto-answer)",
             "category_id": "C001",
             "raw_complaint_text": "Large potholes on main road near Vazirabad Chowk causing traffic delays.",
             "english_complaint_text": "Large potholes on main road near Vazirabad Chowk causing traffic delays.",

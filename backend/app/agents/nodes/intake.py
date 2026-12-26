@@ -8,6 +8,7 @@ from app.agents.state import GrievanceAgentState
 from app.db import DatabaseRepository
 from app.security import scrub_pii
 from app.services.observability import TraceSession
+from app.services.routing import RoutingUnavailable, validate_department
 
 
 def make_intake_node(repo: DatabaseRepository, tracer: TraceSession):
@@ -21,7 +22,7 @@ def make_intake_node(repo: DatabaseRepository, tracer: TraceSession):
                 "grievance_id": state["grievance_id"],
                 "category_id": state["category_id"],
                 "language": state.get("original_language", "en"),
-                "taluka": state.get("broad_location_taluka"),
+
             },
         ) as span_out:
             raw_clean = scrub_pii(state["raw_complaint_text"])
@@ -29,18 +30,19 @@ def make_intake_node(repo: DatabaseRepository, tracer: TraceSession):
 
             category_row = repo.get_category(state["category_id"])
             if not category_row:
-                categories = repo.get_categories()
-                category_row = categories[0]
+                raise RoutingUnavailable("Missing category")
 
             dept_row = repo.get_department(category_row["responsible_department_id"])
-            if not dept_row:
-                dept_row = repo.get_departments()[0]
+            validate_department(category_row, dept_row)
 
-            summary = state.get("ai_summary") or (
-                f"{category_row['subcategory']} reported in "
-                f"{state.get('broad_location_locality', 'Nanded')}, "
-                f"{state.get('broad_location_taluka', 'Nanded')}."
-            )
+            if state.get("private_review"):
+                summary = f"{category_row['subcategory']} — restricted officer review"
+            else:
+                summary = state.get("ai_summary") or (
+                    f"{category_row['subcategory']} reported in "
+                    f"{state.get('broad_location_locality', 'Unconfirmed')}, "
+                    f"{state.get('broad_location_taluka', 'Unconfirmed')}."
+                )
 
             out = {
                 "raw_complaint_text": raw_clean,
@@ -54,7 +56,7 @@ def make_intake_node(repo: DatabaseRepository, tracer: TraceSession):
                 {
                     "category_id": category_row["category_id"],
                     "department_id": dept_row["department_id"],
-                    "ai_summary": out["ai_summary"],
+
                 }
             )
             return out

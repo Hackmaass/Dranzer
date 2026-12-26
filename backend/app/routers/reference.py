@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Query
 
 from app.db import DatabaseRepository, get_repo
+from app.services.reference_cache import directory_rows
 from app.schemas import CategoryOut, DepartmentOut, HistoricalGrievanceOut
 from app.security import AuthenticatedUser, require_officer
 
@@ -14,13 +15,13 @@ router = APIRouter(prefix="/api", tags=["reference"])
 @router.get("/categories", response_model=list[CategoryOut])
 def list_categories(repo: DatabaseRepository = Depends(get_repo)) -> list[dict]:
     """Return all 30 policy categories from grievance_category_master."""
-    return repo.get_categories()
+    return directory_rows(repo.settings, "categories", repo.get_categories)
 
 
 @router.get("/departments", response_model=list[DepartmentOut])
 def list_departments(repo: DatabaseRepository = Depends(get_repo)) -> list[dict]:
     """Return all 20 synthetic departments and mock webhook mappings."""
-    return repo.get_departments()
+    return directory_rows(repo.settings, "departments", repo.get_departments)
 
 
 @router.get("/grievances/history", response_model=list[HistoricalGrievanceOut])
