@@ -15,7 +15,7 @@ def make_intake_node(repo: DatabaseRepository, tracer: TraceSession):
 
     def intake_node(state: GrievanceAgentState) -> dict[str, Any]:
         with tracer.span(
-            name="node_1_intake_and_normalization",
+            name="1 Intake",
             as_type="chain",
             input_data={
                 "grievance_id": state["grievance_id"],

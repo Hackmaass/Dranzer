@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from app.agents.state import GrievanceAgentState
@@ -9,6 +10,14 @@ from app.config import Settings
 from app.services.geo_service import resolve_location_with_privacy
 from app.services.observability import TraceSession
 from app.services.priority_service import explain_priority
+
+
+RULES_VERSION = "2026-12"  # Change this whenever a rule here or in priority_service changes.
+
+
+def policy_rule(reason: str) -> str:
+    """The name of the rule alone; the sentence after it can hint at what the citizen said."""
+    return re.split(r"[\s(:]", reason, maxsplit=1)[0]
 
 
 def evaluate_policy_gate(
@@ -142,7 +151,7 @@ def make_policy_gate_node(settings: Settings, tracer: TraceSession):
     def policy_gate_node(state: GrievanceAgentState) -> dict[str, Any]:
         cat = state["category_row"]
         with tracer.span(
-            name="node_3_deterministic_policy_gate",
+            name="3 Policy",
             as_type="guardrail",
             input_data={
                 "grievance_id": state["grievance_id"],
@@ -188,7 +197,8 @@ def make_policy_gate_node(settings: Settings, tracer: TraceSession):
                     "ai_auto_closed": out["ai_auto_closed"],
                     "status": out["status"],
                     "location_precision": out["location_precision"],
-                    "policy_gate_reason": out["policy_gate_reason"],
+                    "policy_rule": policy_rule(out["policy_gate_reason"]),
+                    "rules_version": RULES_VERSION,
                 }
             )
             return out

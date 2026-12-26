@@ -45,8 +45,8 @@ Every backend item from GPT's plan ([GPT_HANDOFF.md](GPT_HANDOFF.md) sections 3 
 | 30 | Priority explained: severity, urgency, people, vulnerable people | Done | `test_priority.py`: reasons shown to officers and kept in the audit log; claims are marked "not checked" and can never make a case critical |
 | 31 | Officer correction stored with a reason | Done | `test_delivery.py::test_officer_corrects_routine_to_sensitive` |
 | **Traces and operations** | | | |
-| 32 | No citizen's words in a trace | Done | `test_known_gaps.py::test_private_words_stay_out_of_the_trace` |
-| 33 | Trace shows Intake, RAG, Policy, Decision, Action | Partial | Step 9. Not checked with real Langfuse keys |
+| 32 | No citizen's words in a trace | Done | `test_traces.py`: only listed fields are sent, everything else is withheld |
+| 33 | Trace shows Intake, RAG, Policy, Decision, Action | Partial | `test_traces.py` records everything that would leave the server. Private cases get no public link and no topic. Not checked with real Langfuse keys |
 | 34 | Real PostgreSQL and pgvector run | Missing | Step 12 |
 | 35 | District names and coordinates in one settings file | Missing | Step 11 |
 | 36 | Redis cache, self-training, MCP server, state-wide rollout | Not planned | Owner's decision |

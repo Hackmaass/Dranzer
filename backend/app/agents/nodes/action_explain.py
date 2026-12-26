@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.agents.nodes.policy_gate import policy_rule
 from app.agents.state import GrievanceAgentState
 from app.config import Settings
 from app.db import DatabaseRepository
@@ -26,7 +27,7 @@ def make_action_explain_node(
         cat = state["category_row"]
         dept = state["department_row"]
         with tracer.span(
-            name="node_5_action_and_admin_explanation",
+            name="5 Action",
             as_type="tool",
             input_data={
                 "grievance_id": state["grievance_id"],
@@ -161,9 +162,10 @@ def make_action_explain_node(
                 "grievance_id": state["grievance_id"],
                 "status": state["status"],
                 "department_id": dept["department_id"],
-                "policy_gate_reason": state["policy_gate_reason"],
+                "policy_rule": policy_rule(state["policy_gate_reason"]),
                 "sla_alert_status": state["sla_alert_status"],
                 "work_order_id": work_order_id,
+                "work_order_status": work_order["dispatch_status"] if work_order else "NOT_NEEDED",
             }
             span_out.update(final_summary)
             tracer.finalize_output(final_summary)

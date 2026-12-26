@@ -27,7 +27,7 @@ def make_rag_duplicate_node(
 
     def rag_duplicate_node(state: GrievanceAgentState) -> dict[str, Any]:
         with tracer.span(
-            name="node_2_rag_and_duplicate_clustering",
+            name="2 RAG",
             as_type="retriever",
             input_data={
                 "grievance_id": state["grievance_id"],

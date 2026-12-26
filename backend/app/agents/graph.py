@@ -29,7 +29,11 @@ def run_grievance_pipeline(
 ) -> GrievanceAgentState:
     """Compile and execute the 5-node LangGraph workflow inside a Langfuse trace."""
     grievance_id = initial_state["grievance_id"]
-    with TraceSession(settings, grievance_id=grievance_id) as tracer:
+    category = repo.get_category(initial_state["category_id"]) or {}
+    private = bool(
+        category.get("sensitive") or category.get("identity_hiding") or initial_state.get("safety_hold_reason")
+    )
+    with TraceSession(settings, grievance_id=grievance_id, private=private) as tracer:
         graph = StateGraph(GrievanceAgentState)
         graph.add_node("intake", make_intake_node(repo, tracer))
         graph.add_node("rag_duplicate", make_rag_duplicate_node(repo, settings, embedder, tracer))

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.agents.nodes.policy_gate import RULES_VERSION, policy_rule
 from app.agents.state import GrievanceAgentState
 from app.db import DatabaseRepository
 from app.services.observability import TraceSession
@@ -16,7 +17,7 @@ def make_sla_watchdog_node(repo: DatabaseRepository, tracer: TraceSession):
     def sla_watchdog_node(state: GrievanceAgentState) -> dict[str, Any]:
         cat = state["category_row"]
         with tracer.span(
-            name="node_4_proactive_sla_watchdog",
+            name="4 Decision",
             as_type="chain",
             input_data={
                 "grievance_id": state["grievance_id"],
@@ -42,8 +43,15 @@ def make_sla_watchdog_node(repo: DatabaseRepository, tracer: TraceSession):
                 "sla_alert_status": sla.sla_alert_status,
                 "sla_rationale": sla.rationale,
             }
+            explained = state.get("priority_explained") or {}
             span_out.update(
                 {
+                    "status": state["status"],
+                    "human_review_required": state["human_review_required"],
+                    "priority": state["priority"],
+                    "priority_points": {f["name"]: f["points"] for f in explained.get("factors", [])},
+                    "policy_rule": policy_rule(state["policy_gate_reason"]),
+                    "rules_version": RULES_VERSION,
                     "sla_days": sla.sla_days,
                     "due_at": sla.due_at.isoformat(),
                     "sla_risk_score": sla.sla_risk_score,
