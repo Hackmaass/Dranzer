@@ -52,7 +52,7 @@ Nothing is saved yet. The citizen reads the draft and confirms.
 | `schemas.py` | The shape of each request and answer |
 | `agents/state.py` | The notes that the five steps pass to each other |
 | `security.py` | Tokens, passcodes, `require_officer`, `require_grievance_reader`, `scrub_pii`, `limit_ai_use` |
-| `db.py` | `DatabaseRepository`: every read and write, for PostgreSQL and for memory |
+| `db.py` | `DatabaseRepository`: every read and write, for PostgreSQL and for memory. `transaction()` saves all or nothing; `after_commit()` sends things only after saving. Never call an outside service inside `transaction()` |
 
 ### Routes (`routers/`)
 
@@ -68,20 +68,21 @@ Nothing is saved yet. The citizen reads the draft and confirms.
 
 | File | Main functions |
 |---|---|
-| `routing_service.py` | `screen_safety`, `suggest_route`, `sign_draft`, `authorize_route` |
+| `routing_service.py` | `screen_safety`, `suggest_route`, `sign_draft`, `authorize_route`; `wording_supports`: do the citizen's own words fit? |
 | `priority_service.py` | `explain_priority`: severity, urgency, people affected, vulnerable people |
 | `information_service.py` | `official_answer`: the only thing that is answered without an officer |
 | `follow_up.py` | `follow_up_question` |
 | `incident_service.py` | `compare_places`, `same_incident`: is this the same problem? |
 | `sla_service.py` | `evaluate_sla_risk`, `sweep_open_grievances` |
 | `case_lifecycle.py` | `check_officer_change`, `confirm_fixed`, `reopen_for_citizen` |
-| `access.py` | `officer_case`, `require_supervisor`: who may open what |
+| `access.py` | `officer_case`, `require_supervisor`, `require_mover`: who may open or move what |
+| `holds.py` | `visible_department`: a bribery complaint is seen only by the supervisor until released |
 
 ### AI and speech (`services/`)
 
 | File | Main functions |
 |---|---|
-| `ai_client.py` | `guarded`: a time limit, and a pause for a service that keeps failing |
+| `ai_client.py` | `guarded`: a time limit, and a pause for a service that keeps failing; `time_budget`: one limit for a whole submission |
 | `gemini_service.py` | `GeminiService`: reads complaints, writes explanations for officers |
 | `embedding_service.py` | `EmbeddingService`: numbers for comparing texts |
 | `sarvam_service.py` | `transcribe`, `speak` |

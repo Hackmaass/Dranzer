@@ -23,11 +23,11 @@ Every backend item from GPT's plan ([GPT_HANDOFF.md](GPT_HANDOFF.md) sections 3 
 | 12 | Marathi, Hindi and English speech in and out | Partial | `test_speech.py` with a fake Sarvam: no credit, too many requests, timeout, silence, bad audio and clips over 30 seconds all fall back. Not tried with a real Sarvam key or real voices |
 | 13 | Compare speech services on 24 recorded clips | Missing | Needs real recordings |
 | **Access** | | | |
-| 14 | Officers see only their department, everywhere | Done | `test_department_access.py`: lists, details, search, photos, live events, assistant, changes. Each desk has its own passcode; the department comes from the signed login. Private cases move between desks only through the supervisor |
+| 14 | Officers see only their department, everywhere | Done | `test_department_access.py`, `test_break_access.py`: lists, details, search, photos, live events, assistant, changes. Each desk has its own passcode; the department comes from the signed login. A private case moves between desks only through the supervisor, by any route. A bribery complaint is seen only by the supervisor until released. Not covered: a bribery complaint in an already private category (police, for example) goes to that desk |
 | 15 | Citizen login, ownership and private photos (PR 3 and 4) | Done | `test_citizen_auth.py`, `test_media_security.py` |
 | 16 | Named staff accounts, MFA, office and posting checks | Missing | Pilot work, not for the demo |
 | **Memory and groups** | | | |
-| 17 | Private cases never evidence, compared, grouped or embedded | Done | `test_incident_matching.py::test_private_*`. Gemini still reads the first complaint text, with names and numbers removed, to understand it |
+| 17 | Private cases never evidence, compared, grouped or embedded | Done | `test_incident_matching.py::test_private_*`, `test_break_access.py`. Gemini still reads the first complaint text, with phone numbers and the citizen's own name removed. The name of a third person in the text cannot be recognised |
 | 18 | Same leak reported in two languages is recognised (Bhokar pair) | Done | `test_incident_matching.py::test_same_leak_in_other_words_and_languages_is_one_group` |
 | 19 | Nearby but separate problems stay separate | Done | `test_incident_matching.py::test_nearby_but_separate_problems_stay_separate`. Two pipes at the very same landmark are still suggested as one; an officer splits them |
 | 20 | One active work order for one confirmed incident; officer can split a group | Partial | `test_a_confirmed_group_gets_one_work_order`, `test_officer_takes_one_case_out_of_a_group`. If two orders were sent before the officer confirmed the group, neither is cancelled |
@@ -37,11 +37,11 @@ Every backend item from GPT's plan ([GPT_HANDOFF.md](GPT_HANDOFF.md) sections 3 
 | 23 | Resolved needs a note | Done | `test_known_gaps.py::test_resolved_needs_a_note` |
 | 24 | Dispute reopens the same case | Done | `test_lifecycle.py`; one shared rule in `case_lifecycle.py` |
 | 25 | Dispute reviewed by a different officer | Missing | Step 6 or later |
-| 26 | Work orders signed, retried, failures visible | Done | `test_delivery.py`, `test_a_restart_does_not_lose_a_work_order`. A repeat carries the same number, so the department can ignore it. Only tried with a fake receiver |
-| 27 | Citizen messages: failures visible, never sent twice | Done | `test_reliability.py`: refused messages can be retried; one that may have arrived is never repeated. No real message was sent |
+| 26 | Work orders signed, retried, failures visible, one active order per case | Done | `test_delivery.py`, `test_break_work.py`: the case, its order and the audit entry are saved together or not at all; an old order cannot resolve a disputed case. Only tried with a fake receiver |
+| 27 | Citizen messages: failures visible, never sent twice | Partial | `test_reliability.py`, `test_break_work.py`: WhatsApp and app messages are recorded before they are sent. SMS and calls are the friend's part and can still repeat if saving fails. No real message was sent |
 | 28 | Deadline check reads every open case | Done | `test_known_gaps.py::test_deadline_check_reads_every_open_case` |
 | 29 | Alert reaches a supervisor and is acknowledged | Done | `test_a_late_case_reaches_the_supervisor_until_seen`. Shown in the dashboard; no phone message to the supervisor |
-| 29a | 500+ cases and simultaneous updates | Partial | `test_600_cases_*`, `test_confirm_and_dispute_together_keep_one_answer`, `test_two_deadline_checks_*`. Two identical reports sent in the same second may not be grouped |
+| 29a | 500+ cases, simultaneous updates, a lost database | Done | `test_600_cases_*`, `test_break_work.py`, `test_break_failures.py`. On 26 December the real server took 400 complaints from 25 people at once while the database connections were cut: 398 saved, 2 told to try again, none lost or half saved |
 | 30 | Priority explained: severity, urgency, people, vulnerable people | Done | `test_priority.py`: reasons shown to officers and kept in the audit log; claims are marked "not checked" and can never make a case critical |
 | 31 | Officer correction stored with a reason | Done | `test_delivery.py::test_officer_corrects_routine_to_sensitive` |
 | **Traces and operations** | | | |
@@ -51,3 +51,27 @@ Every backend item from GPT's plan ([GPT_HANDOFF.md](GPT_HANDOFF.md) sections 3 
 | 35 | District names and coordinates in one settings file | Partial | `data/district.json`, `test_district.py`; the app and dashboard read it through `GET /api/district`. The phone call script still says "Nanded" (friend's part), and so do the demo stories |
 | 36 | Redis cache, self-training, MCP server, state-wide rollout | Not planned | Owner's decision |
 | 37 | Several departments on one incident | Not started | Ask the owner first |
+
+## Agent 4's 36 faults
+
+Fixed with a test each, on 26 December: all 9 High (1 to 9) and 16 of 18 Medium. Of the Low ones, 28 and 29.
+The tests are in `test_break_access.py`, `test_break_work.py`, `test_break_inputs.py`, `test_break_failures.py` and
+`test_break_ai.py`. The fixes for 2 and 3 were tested with a stand-in for Gemini, not with the real one.
+
+Still open:
+
+| # | What | Why |
+|---|---|---|
+| 22 | SMS and calls can go out twice if saving fails | Friend's code; WhatsApp is fixed |
+| 24 | A citizen can dispute without limit | Later; no data is lost |
+| 26 | A login lives up to 8 hours after its passcode is removed | Later; changing `JWT_SECRET` ends all logins at once |
+| 30, 32 to 35 | Small ones, see the table in `AGENT_4_HANDOFF.md` | Later |
+| 31, 36 | Two 500 errors in the phone call answers | Friend's code |
+
+Rules that are new since then:
+
+- Work goes out automatically only when the citizen's own words fit the category too. Gemini alone is not enough.
+- The assistant never reads citizens' words. Every answer ends with numbers counted from the records.
+- A live server does not start without `DATABASE_URL`.
+- One address may ask for 30 login codes in 5 minutes; one phone number still only 5.
+- A complaint has 5 to 10,000 characters. All AI calls for one submission share 25 seconds.

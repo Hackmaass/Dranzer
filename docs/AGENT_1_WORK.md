@@ -14,6 +14,12 @@ uncommitted work: it may belong to another session. Work alone, no subagents.
 Then continue from "What to do next".
 ```
 
+## Update, 26 December, 7 PM
+
+The owner gave the backend fixes to another session, and they are done: items 1 and 4 of "What to do next" below, with
+local commits from `9ae7baf` on. Do not fix them again. Open faults are listed in [BACKEND_STATUS.md](BACKEND_STATUS.md).
+The demo stories were corrected and run with a stand-in for Gemini; item 6, with the real Gemini, is still open.
+
 ## Where things stand
 
 - Branch `harness/build`. Agent 1's last code commit is `508cf51`. It is 28 commits ahead of `origin/main`.
