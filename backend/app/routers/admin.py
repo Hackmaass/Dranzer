@@ -22,6 +22,7 @@ from app.schemas import (
 from app.security import AuthenticatedUser, generate_anon_alias, limit_ai_use, mask_contact, require_officer, scrub_pii
 from app.services.access import can_open, officer_case, require_mover, require_supervisor
 from app.services.audit_service import record_audit_event, verify_audit_chain
+from app.services.information_service import official_answer
 from app.services.command_assistant import answer_command_query
 from app.services.embedding_service import EmbeddingService
 from app.services.event_bus import get_event_bus
@@ -653,10 +654,8 @@ def get_audit_logs(
     logs = repo.list_audit_logs(
         grievance_id=grievance_id, limit=limit, department_id=officer.department_id
     )
-    chronological = repo.list_audit_logs(grievance_id=None, limit=500)
-    chronological_asc = sorted(chronological, key=lambda r: r["id"])
     return {
-        "chain_valid": verify_audit_chain(chronological_asc),
+        "chain_valid": verify_audit_chain(repo.audit_chain()),
         "count": len(logs),
         "logs": logs,
     }
@@ -668,14 +667,27 @@ def run_mandatory_demo_scenarios(
     cfg: Settings = Depends(get_settings),
     repo: DatabaseRepository = Depends(get_repo),
 ) -> dict:
-    """1-click simulator running all 3 mandatory HackFusion 4.0 scenarios through LangGraph."""
+    """Run the three HackFusion 4.0 stories through the real steps: automatic, sensitive, repeated and late."""
     require_supervisor(officer)
     gemini = GeminiService(cfg)
     embedder = EmbeddingService(cfg)
 
     scenarios = [
         {
-            "label": "Routine Automated Case (C001 Pothole)",
+            "label": "Simple question answered automatically (C001)",
+            "category_id": "C001",
+            "raw_complaint_text": "Which department handles potholes?",
+            "english_complaint_text": "Which department handles potholes?",
+            "original_language": "en",
+            "taluka": "Nanded",
+            "locality": "Vazirabad",
+            "geo_lat": 19.1462,
+            "geo_lng": 77.3195,
+            "anonymous": False,
+            "confidence": 0.94,
+        },
+        {
+            "label": "Routine case sent to Public Works at once (C001 Pothole)",
             "category_id": "C001",
             "raw_complaint_text": "Large potholes on main road near Vazirabad Chowk causing traffic delays.",
             "english_complaint_text": "Large potholes on main road near Vazirabad Chowk causing traffic delays.",
@@ -769,16 +781,23 @@ def run_mandatory_demo_scenarios(
                 "geo_lng": item["geo_lng"],
                 "sentiment": "Urgent" if item["anonymous"] else "Concerned",
                 "confidence_score": item["confidence"],
+                "official_answer": official_answer(
+                    raw_text=item["raw_complaint_text"],
+                    english_text=item["english_complaint_text"],
+                    category=repo.get_category(item["category_id"]),
+                    categories=repo.get_categories(),
+                    departments=repo.get_departments(),
+                    language=item["original_language"],
+                    has_photo=False,
+                ),
             },
         )
         return {"scenario": item["label"], "grievance": state["persisted_grievance"]}
 
-    # Run scenarios 0 (Routine), 1 (Sensitive), and 2 (Duplicate A) concurrently, then 3 (Duplicate B)
-    # so Scenario 3 consistently finds and clusters onto Scenario 2 in ~1/3 the wall time.
+    # The last one repeats the one before it, so it must find that case already saved.
     with ThreadPoolExecutor(max_workers=3) as pool:
-        first_three = list(pool.map(_run_one, prepared[:3]))
-    fourth = _run_one(prepared[3])
-    results = first_three + [fourth]
+        results = list(pool.map(_run_one, prepared[:-1]))
+    results.append(_run_one(prepared[-1]))
 
     get_event_bus().publish(
         "demo_scenarios_created",

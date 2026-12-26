@@ -104,9 +104,34 @@ def main() -> int:
         assert client.get("/api/admin/queue", headers=cit_headers).status_code == 403
 
         # ------------------------------------------------------------------
-        # SCENARIO 1: Routine Civic Case (Marathi Intake + RAG + Auto-Resolve + TTS + Dispute)
+        # SCENARIO 1: a simple question answered automatically, then a routine repair sent to its department
         # ------------------------------------------------------------------
-        print("\n[Scenario 1] Marathi Routine Case + Confirmation Gate + RAG + TTS + Dispute")
+        print("\n[Scenario 1a] Simple question: answered automatically, closed by the citizen")
+        question = "खड्डे दुरुस्तीचे काम कोणता विभाग पाहतो?"
+        q_resp = client.post(
+            "/api/grievances",
+            headers=cit_headers,
+            json={
+                "raw_complaint_text": question,
+                "english_complaint_text": "Which department handles pothole repairs?",
+                "original_language": "mr",
+                "category_id": "C001",
+                "broad_location_taluka": "Nanded",
+                "broad_location_locality": "Vazirabad",
+                "confirmed_by_citizen": True,
+            },
+        )
+        assert q_resp.status_code == 201, q_resp.text
+        answered = q_resp.json()
+        assert answered["status"] == "Auto-Resolved" and answered["ai_auto_closed"] is True, answered
+        assert answered["resolution_text"], answered
+        accepted = client.post(
+            f"/api/grievances/{answered['grievance_id']}/dispute", headers=cit_headers, json={"action": "confirm"}
+        )
+        assert accepted.status_code == 200 and accepted.json()["status"] == "Closed", accepted.text
+        print(f"  PASSED: {answered['grievance_id']} answered from the official directory; the citizen closed it.")
+
+        print("\n[Scenario 1b] Marathi Routine Case + Confirmation Gate + RAG + TTS + Dispute")
         draft1_resp = client.post(
             "/api/grievances/intake-draft",
             headers=cit_headers,
@@ -278,8 +303,7 @@ def main() -> int:
             assert "Priya Deshmukh" not in val, f"PII leaked in {field}"
             assert "+919988776655" not in val, f"Phone leaked in {field}"
 
-        assert s2["langfuse_trace_url"] or not s.has_langfuse
-        traces.append(("Scenario 2 (Sensitive C017)", s2["langfuse_trace_url"]))
+        assert not s2["langfuse_trace_url"], "A private case must not have a public trace link"
         media_unauth = client.get(f"/api/grievances/{s2['grievance_id']}/media/before")
         assert media_unauth.status_code == 401, media_unauth.status_code
         media_auth = client.get(

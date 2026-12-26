@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 import hashlib
 import json
 from typing import Any
@@ -85,7 +86,7 @@ def record_audit_event(
         )
 
 
-def verify_audit_chain(entries_asc: list[dict[str, Any]]) -> bool:
+def verify_audit_chain(entries_asc: Iterable[dict[str, Any]]) -> bool:
     """Verify hash-chain continuity across chronological audit entries."""
     expected_prev = "GENESIS"
     for row in entries_asc:

@@ -1836,6 +1836,22 @@ class DatabaseRepository:
             self._audit_logs.append(row)
             return row
 
+    def audit_chain(self) -> Iterator[dict[str, Any]]:
+        """Every entry, oldest first, in parts so that a long chain does not fill the memory."""
+        if self._pool is None:
+            yield from list(self._audit_logs)
+            return
+        last_id = 0
+        while True:
+            with self._connection() as conn:
+                rows = conn.execute(
+                    "SELECT * FROM audit_logs WHERE id > %s ORDER BY id LIMIT 2000", (last_id,)
+                ).fetchall()
+            if not rows:
+                return
+            yield from rows
+            last_id = rows[-1]["id"]
+
     def list_audit_logs(
         self, grievance_id: str | None = None, limit: int = 200, department_id: str | None = None
     ) -> list[dict[str, Any]]:

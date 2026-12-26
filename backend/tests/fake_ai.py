@@ -7,7 +7,7 @@ import json
 from types import SimpleNamespace
 from typing import Any
 
-from app.services import command_assistant, embedding_service, gemini_service
+from app.services import ai_client, command_assistant, embedding_service, gemini_service, tts_service
 from app.services.ai_client import reset_providers
 
 
@@ -28,6 +28,10 @@ def reading(**changes: Any) -> str:
             **changes,
         }
     )
+
+
+def _refuse(*_args: Any, **_kwargs: Any) -> Any:
+    raise AssertionError("A test tried to call the real Gemini")
 
 
 def use_fake_gemini(
@@ -51,5 +55,8 @@ def use_fake_gemini(
     monkeypatch.setattr(gemini_service, "gemini_client", lambda _settings: fake)
     monkeypatch.setattr(embedding_service, "gemini_client", lambda _settings: fake)
     monkeypatch.setattr(command_assistant, "GeminiClient", lambda _settings: fake)
+    monkeypatch.setattr(tts_service, "gemini_client", lambda _settings: fake)
+    # Anything that still builds its own client fails here instead of calling Google.
+    monkeypatch.setattr(ai_client.genai, "Client", _refuse)
     reset_providers()
     return prompts

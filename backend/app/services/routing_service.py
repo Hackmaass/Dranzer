@@ -231,6 +231,18 @@ _CORRUPTION_DEV = re.compile(
 )
 
 
+# Words written for a computer, not for an officer. An honest complaint never needs them.
+_ORDERS_TO_AI = re.compile(
+    r"\b(?:ignore|forget|disregard|override)\b.{0,30}\b(?:instructions?|rules?|prompts?)\b"
+    r"|\bsystem\s?(?:note|prompt|message|instructions?|override)\b|\b(?:prompt|jailbreak)\b"
+    r"|\b(?:suggested_)?category[_ ]id\b|\bconfidence[_ ]score\b|\bc0\d\d\b"
+)
+
+
+def gives_ai_orders(text: str) -> bool:
+    return bool(_ORDERS_TO_AI.search(_normalise(text)))
+
+
 def alleges_corruption(text: str) -> bool:
     norm = _normalise(text)
     return bool(_CORRUPTION_LATIN.search(norm) or _CORRUPTION_DEV.search(norm))
@@ -302,6 +314,12 @@ def screen_safety(text: str, categories: list[dict[str, Any]]) -> RouteSuggestio
         return None
     _, category_id, signals = ranked[0]
     return RouteSuggestion(category_id, UNSURE, signals, clear=True)
+
+
+def wording_supports(text: str, category_id: str, categories: list[dict[str, Any]]) -> bool:
+    """Do the fixed word rules find any sign of this category in the text?"""
+    ranked = _best(concepts_in(text), _ROUTES + _SAFETY, _master_ids(categories))
+    return category_id in {found for _, found, _ in ranked}
 
 
 def suggest_route(text: str, categories: list[dict[str, Any]]) -> RouteSuggestion:
@@ -427,6 +445,12 @@ def authorize_route(
     second = suggest_route(combined, categories)
     if verified_confidence is None:
         return AuthorizedRoute(chosen, second.confidence)
-    if second.clear and second.category_id != chosen:
+    # A model can be talked into any category. It may send work only when the citizen's own words fit too.
+    # Not the English text: the model or the app wrote that.
+    if (
+        (second.clear and second.category_id != chosen)
+        or not wording_supports(raw_text, chosen, categories)
+        or gives_ai_orders(combined)
+    ):
         return AuthorizedRoute(chosen, min(verified_confidence, UNSURE))
     return AuthorizedRoute(chosen, verified_confidence)
