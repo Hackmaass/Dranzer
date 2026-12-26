@@ -6,7 +6,7 @@ Vercel publishes the dashboard by itself, whether or not the server update works
 ## 1. Server settings: done by the deploy
 
 `.github/scripts/prepare_env.sh` adds what is missing to `~/Hackfusion-4.0/.env` and keeps every good value. It saves
-the old file in the home folder first and never prints a value.
+the old file in the home folder first and never prints a value. `NOTIFICATION_MODE` is never changed.
 
 | Setting | What the script does |
 |---|---|
@@ -15,11 +15,24 @@ the old file in the home folder first and never prints a value.
 | `GEMINI_MODEL` | `gemini-3.5-flash-lite`, if it was empty or `gemini-2.5-flash`. |
 | `ANONYMOUS_SESSION_MAX_REQUESTS`, `CITIZEN_OTP_NETWORK_MAX_ATTEMPTS` | `200`, because everyone at the venue shares one Wi-Fi. |
 
-Add by hand only when you have the keys: `TWILIO_API_KEY_SID`, `TWILIO_API_KEY_SECRET` and `TWILIO_VERIFY_SERVICE_SID`
-for phone login, and `SARVAM_API_KEY` for natural Marathi speech. Without them people sign in without a number, and the
-phone's own voice speaks.
+### Change a key or the passcode from GitHub
 
-The deploy checks the settings before it replaces the running server. If one is wrong, the old version keeps running.
+Save it under Settings > Secrets and variables > Actions, then start Actions > CI & Deploy > **Run workflow** on `main`.
+"Re-run jobs" is not enough: it can skip the backend.
+
+| GitHub secret | Without it |
+|---|---|
+| `DEMO_OFFICER_PASSCODE`, the supervisor's passcode, at least 16 characters | The server keeps its current one |
+| `SARVAM_API_KEY`, natural Marathi, Hindi and English speech | The server keeps its current one |
+| `TWILIO_API_KEY_SID`, `TWILIO_API_KEY_SECRET`, `TWILIO_VERIFY_SERVICE_SID`, all three for phone login | People sign in without a number |
+
+- A secret replaces the server's value. Deleting a secret changes nothing on the server.
+- A value must not contain a single quote, a backslash or a line break.
+- With the three Twilio values, real login codes go out by SMS, even with `NOTIFICATION_MODE=mock`.
+- After a new passcode, officers who are already signed in stay signed in for up to 8 hours.
+
+The deploy checks everything before it replaces the running server. If a value is wrong, it stops, puts the old settings
+back, and the old version keeps running. The log names the setting, never its value.
 
 ## 2. Database copy: done by the deploy
 

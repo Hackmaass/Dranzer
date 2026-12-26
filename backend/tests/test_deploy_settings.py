@@ -1,0 +1,146 @@
+"""The deploy copies GitHub secrets to the server's .env. A pretend server with made-up values: no network."""
+
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+
+from dotenv import dotenv_values
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+FROM_GITHUB = [
+    "DEMO_OFFICER_PASSCODE",
+    "SARVAM_API_KEY",
+    "TWILIO_API_KEY_SID",
+    "TWILIO_API_KEY_SECRET",
+    "TWILIO_VERIFY_SERVICE_SID",
+]
+OLD_ENV = """APP_ENV=production
+JWT_SECRET=made-up-made-up-made-up-made-up-1
+CITIZEN_IDENTITY_PEPPER=made-up-made-up-made-up-made-up-2
+DATABASE_URL=postgresql://made-up@localhost/made-up
+CITIZEN_OTP_PROVIDER=twilio
+GEMINI_MODEL=gemini-3.5-flash-lite
+ANONYMOUS_SESSION_MAX_REQUESTS=200
+CITIZEN_OTP_NETWORK_MAX_ATTEMPTS=200
+NOTIFICATION_MODE=mock
+SARVAM_API_KEY=the-old-made-up-one
+DEMO_OFFICER_PASSCODE=the-old-made-up-passcode
+"""
+# Writes down every call. The settings check fails when a test asks for it.
+DOCKER = """#!/usr/bin/env bash
+echo "$*" >> "$HOME/docker-calls"
+case "$*" in *validate_security_config*) [ -z "${BAD_SETTINGS:-}" ] ;; *) echo an-answer ;; esac
+"""
+
+
+def _bash() -> str | None:
+    if os.name != "nt":
+        return shutil.which("bash")
+    # The bash that Windows itself offers starts Linux and cannot see these folders. Git brings the right one.
+    git = shutil.which("git")
+    return next((str(p / "bin/bash.exe") for p in Path(git or "").parents if (p / "bin/bash.exe").exists()), None)
+
+
+BASH = _bash()
+
+
+class Server:
+    def __init__(self, home: Path) -> None:
+        self.home, self.app = home, home / "Hackfusion-4.0"
+        scripts = self.app / ".github/scripts"
+        scripts.mkdir(parents=True)
+        for script in (ROOT / ".github/scripts").glob("*.sh"):  # a Windows copy may have \r\n, the server does not
+            (scripts / script.name).write_bytes(script.read_bytes().replace(b"\r\n", b"\n"))
+        (self.app / ".env").write_bytes(OLD_ENV.encode())
+        (home / "tools").mkdir()
+        (home / "tools/docker").write_bytes(DOCKER.encode())
+        (home / "tools/docker").chmod(0o755)
+
+    def deploy(self, **secrets: str) -> subprocess.CompletedProcess:
+        path = f"{self.home / 'tools'}{os.pathsep}{os.environ['PATH']}"
+        env = {**os.environ, "HOME": str(self.home), "PATH": path, **dict.fromkeys(FROM_GITHUB, ""), **secrets}
+        script = str(self.app / ".github/scripts/ec2_deploy.sh")
+        return subprocess.run(
+            [BASH, script, "true", "false"], env=env, capture_output=True, encoding="utf-8", errors="replace", timeout=90
+        )
+
+    @property
+    def env_text(self) -> str:
+        return (self.app / ".env").read_bytes().decode()
+
+    @property
+    def docker_calls(self) -> str:
+        return (self.home / "docker-calls").read_text()
+
+    def assert_untouched(self, run: subprocess.CompletedProcess) -> None:
+        assert run.returncode != 0
+        assert self.env_text == OLD_ENV
+        assert "compose up" not in self.docker_calls
+        assert not list(self.app.glob(".env.*")), "a copy of the settings was left behind"
+
+
+@pytest.fixture
+def server(tmp_path: Path) -> Server:
+    if BASH is None:
+        pytest.skip("needs bash")
+    return Server(tmp_path)
+
+
+def test_github_secrets_replace_the_servers_values(server: Server) -> None:
+    new = {name: f"a-new-made-up-value-{number}" for number, name in enumerate(FROM_GITHUB)}
+    run = server.deploy(**new)
+    assert run.returncode == 0, run.stdout + run.stderr
+    now = dotenv_values(server.app / ".env", interpolate=False)
+    assert {name: now[name] for name in FROM_GITHUB} == new
+    assert server.env_text.startswith(OLD_ENV), "the other settings must stay as they are"
+    assert "compose up -d --no-deps backend" in server.docker_calls
+    assert "a-new-made-up-value" not in run.stdout + run.stderr
+
+
+def test_a_missing_secret_keeps_the_servers_value(server: Server) -> None:
+    run = server.deploy(DEMO_OFFICER_PASSCODE="  \n")
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert server.env_text == OLD_ENV
+
+
+@pytest.mark.parametrize("passcode", ["fifteen-letters", "   too-short   \n"])
+def test_a_short_passcode_stops_the_deploy_before_anything_changes(server: Server, passcode: str) -> None:
+    run = server.deploy(DEMO_OFFICER_PASSCODE=passcode, SARVAM_API_KEY="a-new-made-up-value")
+    server.assert_untouched(run)
+    assert "compose build" not in server.docker_calls
+    assert "DEMO_OFFICER_PASSCODE" in run.stdout and "16" in run.stdout
+    assert passcode.strip() not in run.stdout + run.stderr
+
+
+def test_special_characters_in_the_passcode_arrive_unchanged(server: Server) -> None:
+    """Docker Compose gives $ and # in a plain value a meaning of its own, but not between single quotes."""
+    passcode = 'Nanded $made #up "2026"'
+    assert server.deploy(DEMO_OFFICER_PASSCODE=f" {passcode}\n").returncode == 0
+    assert server.env_text == f"{OLD_ENV}DEMO_OFFICER_PASSCODE='{passcode}'\n"
+
+
+@pytest.mark.parametrize("sign", ["'", "\\", "\n"])
+def test_a_value_that_cannot_be_copied_exactly_stops_the_deploy(server: Server, sign: str) -> None:
+    run = server.deploy(DEMO_OFFICER_PASSCODE=f"a-made-up-passcode{sign}with-a-bad-sign")
+    server.assert_untouched(run)
+    assert "DEMO_OFFICER_PASSCODE" in run.stdout and "made-up" not in run.stdout + run.stderr
+
+
+def test_a_failed_settings_check_puts_the_old_settings_back(server: Server) -> None:
+    server.assert_untouched(server.deploy(DEMO_OFFICER_PASSCODE="a-new-made-up-value", BAD_SETTINGS="1"))
+
+
+def test_the_same_secret_is_written_only_once(server: Server) -> None:
+    server.deploy(SARVAM_API_KEY="a-new-made-up-value")
+    first = server.env_text
+    assert server.deploy(SARVAM_API_KEY="a-new-made-up-value").returncode == 0
+    assert server.env_text == first
+
+
+def test_the_workflow_hands_over_every_secret() -> None:
+    workflow = (ROOT / ".github/workflows/ci-cd.yml").read_text(encoding="utf-8")
+    assert re.search(r"^ +envs: (.+)$", workflow, re.M).group(1).split(",") == FROM_GITHUB
+    assert [n for n in FROM_GITHUB if f"{n}: ${{{{ secrets.{n} }}}}" not in workflow] == []

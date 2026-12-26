@@ -56,7 +56,7 @@ cd citizen-app && npx tsc --noEmit
 ## What to do next
 
 1. Run the three demo stories with a real Gemini key: `cd backend && uv run python scripts/verify_demo_scenarios.py --local`.
-2. Try real Marathi voices, with a Sarvam key and a Marathi speaker.
+2. Try real Marathi voices with a Marathi speaker. Sarvam itself works with a real key (tested with computer-made clips).
 3. Deploy, build a new Android app and practise the demo on a phone.
 4. Small known points: on a phone the photo error appears below the visible part of the page; case history shows some
    technical words; the overview has English chart titles that are hard to read.
