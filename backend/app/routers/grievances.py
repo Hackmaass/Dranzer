@@ -27,6 +27,7 @@ from app.schemas import (
 )
 from app.security import (
     AuthenticatedUser,
+    clean_place,
     generate_anon_alias,
     get_current_user,
     limit_ai_use,
@@ -38,7 +39,7 @@ from app.security import (
     twilio_signature,
     to_auth_uuid,
 )
-from app.services.access import officer_case, require_supervisor
+from app.services.access import officer_case, require_mover
 from app.services.audit_service import record_audit_event
 from app.services.embedding_service import EmbeddingService
 from app.services.event_bus import get_event_bus
@@ -51,6 +52,7 @@ from app.services.case_lifecycle import (
     reopen_for_citizen,
 )
 from app.services.follow_up import follow_up_question
+from app.services.holds import INTEGRITY_HOLD, released_reason, visible_department, waits_for_supervisor
 from app.services.geo_service import find_taluka, resolve_location_with_privacy
 from app.services.idempotency import IdempotencyStore
 from app.services.media_service import ALLOWED_IMAGE_TYPES, decode_audio_payload
@@ -61,6 +63,7 @@ from app.services.routing_service import (
     screen_safety,
     sign_draft,
     signed_confidence,
+    signed_image_assessment,
 )
 from app.services.information_service import official_answer
 from app.services.notification_service import (
@@ -73,6 +76,13 @@ from app.services.webhook_service import dispatch_department_work_order
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/grievances", tags=["grievances"])
+
+
+_GENERIC_NAMES = {"Anonymous Citizen", "Verified Citizen", "Citizen"}
+
+
+def _own_name(user: AuthenticatedUser) -> str | None:
+    return None if user.display_name in _GENERIC_NAMES else user.display_name
 
 
 def _resolve_owned_attachment(
@@ -170,11 +180,14 @@ def create_intake_draft(
         audio_base64 = None
     spoken = heard.text if heard else ""
     complaint_text = "\n".join(part for part in (spoken, body.complaint_text.strip(), answer) if part)
+    known_names = [name for name in [_own_name(user)] if name]
+    known_phones = [user.phone] if user.phone else []
+    locality = clean_place(body.locality, known_names=known_names)
     analysis = gemini.analyze_intake(
-        complaint_text=complaint_text,
+        complaint_text=scrub_pii(complaint_text, known_names=known_names, known_phones=known_phones),
         categories=categories,
         taluka=body.taluka,
-        locality=body.locality,
+        locality=locality,
         language=heard.language if heard and heard.language and body.language == "auto" else body.language,
         audio_base64=audio_base64,
         audio_mime_type=body.audio_mime_type,
@@ -182,8 +195,11 @@ def create_intake_draft(
         image_mime_type=img_mime,
     )
 
-    transcript = str(analysis.get("transcript_text") or scrub_pii(complaint_text))
-    english = str(analysis.get("english_complaint_text") or transcript)
+    def cleaned(text: Any) -> str:
+        return scrub_pii(str(text), known_names=known_names, known_phones=known_phones)
+
+    transcript = cleaned(analysis.get("transcript_text") or complaint_text)
+    english = cleaned(analysis.get("english_complaint_text") or transcript)
     cat = repo.get_category(str(analysis.get("suggested_category_id"))) or repo.get_category(
         fallback_category_id(categories)
     )
@@ -204,7 +220,7 @@ def create_intake_draft(
     conf_score = float(analysis.get("confidence_score", 0.85))
     geo = resolve_location_with_privacy(
         taluka=body.taluka,
-        locality=body.locality,
+        locality=locality,
         geo_lat=body.geo_lat,
         geo_lng=body.geo_lng,
         hide_identity=hide_identity,
@@ -215,12 +231,8 @@ def create_intake_draft(
         missing.append("Taluka")
 
     english_text = english
-    summary_text = str(analysis.get("ai_summary") or cat["subcategory"])
-    if hide_identity:
-        known_phones = [user.phone] if user.phone else []
-        transcript = scrub_pii(transcript, known_phones=known_phones)
-        english_text = scrub_pii(english_text, known_phones=known_phones)
-        summary_text = scrub_pii(summary_text, known_phones=known_phones)
+    summary_text = cleaned(analysis.get("ai_summary") or cat["subcategory"])
+    image_assessment = analysis.get("ai_image_assessment")
 
     detected_language = str(analysis.get("detected_language") or "en")
     question = follow_up_question(
@@ -257,7 +269,7 @@ def create_intake_draft(
         confidence_score=conf_score,
         missing_details=missing,
         ai_summary=summary_text,
-        ai_image_assessment=analysis.get("ai_image_assessment"),
+        ai_image_assessment=image_assessment,
         requires_human_review_preview=bool(
             cat["sensitive"]
             or cat["identity_hiding"]
@@ -275,6 +287,8 @@ def create_intake_draft(
             category_id=cat["category_id"],
             confidence=conf_score,
             secret=cfg.jwt_secret,
+            image_assessment=image_assessment,
+            attachment_id=body.attachment_id,
         ),
     )
 
@@ -336,6 +350,11 @@ def _create_grievance(
             detail=f"Unknown category_id: {body.category_id}",
         )
 
+    known_names = [n for n in [body.citizen_name, _own_name(user)] if n]
+    known_phones = [p for p in [None if user.is_anonymous else user.phone, body.citizen_phone] if p]
+    known_emails = [e for e in [body.citizen_email] if e]
+    locality = clean_place(body.broad_location_locality, known_names=known_names)
+
     # The app's category and confidence are hints; the server decides what the policy gate sees.
     categories = repo.get_categories()
     english_text = body.english_complaint_text
@@ -351,16 +370,17 @@ def _create_grievance(
     if verified is None and cfg.has_gemini:
         # Edited text, a changed category, or an older app: read the final text again on the server.
         fresh = gemini.analyze_intake(
-            complaint_text=body.raw_complaint_text,
+            complaint_text=scrub_pii(
+                body.raw_complaint_text, known_names=known_names, known_phones=known_phones, known_emails=known_emails
+            ),
             categories=categories,
             taluka=body.broad_location_taluka,
-            locality=body.broad_location_locality,
+            locality=locality,
         )
         english_text = str(fresh.get("english_complaint_text") or english_text)
         if fresh["suggested_category_id"] == cat["category_id"]:
             verified = float(fresh["confidence_score"])
     taluka = find_taluka(body.broad_location_taluka, body.geo_lat, body.geo_lng)
-    locality = (body.broad_location_locality or "").strip()
     if not taluka or len(locality) < 2:
         raise HTTPException(
             status_code=422,
@@ -374,6 +394,8 @@ def _create_grievance(
         verified_confidence=verified,
     )
     cat = repo.get_category(route.category_id) or cat
+    if cat["sensitive"] or cat["identity_hiding"] or route.hold_reason:
+        locality = clean_place(locality, private=True) or f"{taluka} Town"
     if not repo.get_department(cat["responsible_department_id"]):
         logger.error("Category %s has no valid department in the directory", cat["category_id"])
         raise HTTPException(
@@ -398,30 +420,18 @@ def _create_grievance(
         effective_hide = hide_pii
         # Authoritative verified phone comes solely from the server-verified JWT claim, never client payload.
         verified_phone = None if hide_pii else user.phone
-        generic_names = {"Anonymous Citizen", "Verified Citizen", "Citizen"}
-        display_name_pii = (
-            None if user.display_name in generic_names else user.display_name
-        )
         vault_id = str(uuid.uuid4())
         vault_payload = {
             "vault_id": vault_id,
             "auth_user_id": to_auth_uuid(user.user_id),
             "anonymized_alias": alias,
-            "full_name": None if hide_pii else (body.citizen_name or display_name_pii),
+            "full_name": None if hide_pii else (body.citizen_name or _own_name(user)),
             "phone": verified_phone,
             "email": None if hide_pii else body.citizen_email,
             "precise_address": None if hide_pii else body.precise_address,
             "precise_lat": None if hide_pii else body.geo_lat,
             "precise_lng": None if hide_pii else body.geo_lng,
         }
-
-        known_names = [n for n in [body.citizen_name, display_name_pii] if n]
-        known_phones = [
-            p
-            for p in [verified_phone, None if user.is_anonymous else user.phone, body.citizen_phone]
-            if p
-        ]
-        known_emails = [e for e in [body.citizen_email] if e]
 
         scrubbed_raw = scrub_pii(
             body.raw_complaint_text,
@@ -466,7 +476,13 @@ def _create_grievance(
                 "geo_lat": body.geo_lat,
                 "geo_lng": body.geo_lng,
                 "image_url": grievance_media_url,
-                "ai_image_assessment": body.ai_image_assessment,
+                "ai_image_assessment": signed_image_assessment(
+                    body.draft_token,
+                    body.ai_image_assessment,
+                    user_id=user.user_id,
+                    attachment_id=body.attachment_id,
+                    secret=cfg.jwt_secret,
+                ),
                 "audio_base64": body.audio_base64,
                 "audio_mime_type": body.audio_mime_type,
                 "sentiment": body.sentiment,
@@ -510,7 +526,7 @@ def get_grievance_media(
     if not grievance:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Grievance not found")
     vault = repo.get_citizen_vault(str(grievance["vault_id"])) if grievance.get("vault_id") else None
-    require_grievance_reader(user, vault, grievance["department_id"])
+    require_grievance_reader(user, vault, visible_department(grievance))
 
     attachment = repo.get_grievance_media_attachment(grievance_id, kind)
     if not attachment:
@@ -563,7 +579,7 @@ def get_grievance_detail(
     if not row:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Grievance not found")
     vault = repo.get_citizen_vault(str(row["vault_id"])) if row.get("vault_id") else None
-    require_grievance_reader(user, vault, row["department_id"])
+    require_grievance_reader(user, vault, visible_department(row))
     row["anonymized_alias"] = vault.get("anonymized_alias") if vault else None
     return row
 
@@ -583,8 +599,7 @@ def assign_grievance(
     if not dept:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid department_id")
 
-    if existing["sensitive"] and target_dept_id != existing["department_id"]:
-        require_supervisor(officer)  # A private case is not handed around between desks.
+    require_mover(officer, existing, target_dept_id)
 
     updated = repo.update_grievance(
         grievance_id,
@@ -592,6 +607,7 @@ def assign_grievance(
             "department_id": target_dept_id,
             "assigned_officer": body.assigned_officer,
             "status": "In Progress" if existing["status"] == "Submitted" else existing["status"],
+            **({"policy_gate_reason": released_reason(existing)} if waits_for_supervisor(existing) else {}),
         },
     )
     record_audit_event(
@@ -601,7 +617,7 @@ def assign_grievance(
         agent_or_user_name=officer.display_name,
         action="OFFICER_REASSIGN",
         policy_rule_applied="HUMAN_SUPERVISION",
-        decision_summary=f"Assigned to {dept['department_name']} / {body.assigned_officer}. {body.reason}",
+        decision_summary=f"Assigned to {dept['department_name']} / {body.assigned_officer}. {scrub_pii(body.reason)}",
     )
     if updated:
         get_event_bus().publish_grievance_event(
@@ -633,6 +649,8 @@ def correct_grievance_category(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail="That category has no department in the directory."
         )
+
+    require_mover(officer, existing, cat["responsible_department_id"])
 
     # Privacy only ever tightens: a wrongly labelled sensitive case stays protected.
     hide = bool(existing["identity_hiding"] or cat["identity_hiding"])
@@ -673,6 +691,7 @@ def correct_grievance_category(
             "policy_gate_reason": (
                 f"OFFICER_CORRECTED_CATEGORY: {existing['category_id']} changed to "
                 f"{cat['category_id']}; waiting for an officer to start the work."
+                + (f" {INTEGRITY_HOLD}: The supervisor has not released it yet." if waits_for_supervisor(existing) else "")
             ),
         },
     )
@@ -710,9 +729,12 @@ def update_grievance_status(
     """Update ticket status (with optional Before/After Gemini photo check) & notify citizen."""
     existing = officer_case(repo, grievance_id, officer)
 
+    note = scrub_pii(body.resolution_text) if body.resolution_text is not None else None
     updates: dict = {"status": body.status}
-    if body.resolution_text is not None:
-        updates["resolution_text"] = body.resolution_text
+    if note is not None:
+        updates["resolution_text"] = note
+    if body.status == "In Progress" and waits_for_supervisor(existing):
+        updates["policy_gate_reason"] = released_reason(existing)
     if body.status == "Resolved":
         updates["resolution_actor"] = "HUMAN_OFFICER"
         updates["ai_auto_closed"] = False
@@ -800,10 +822,10 @@ def update_grievance_status(
             priority=existing["priority"],
             taluka=existing["broad_location_taluka"],
             locality=existing["broad_location_locality"],
-            policy_gate_reason=existing["policy_gate_reason"],
+            policy_gate_reason=updated["policy_gate_reason"],
             sla_alert_status=existing["sla_alert_status"],
             created_by="HUMAN_OFFICER",
-            notes=scrub_pii(body.resolution_text) if body.resolution_text else None,
+            notes=note or None,
             settings=cfg,
         )
 
@@ -814,7 +836,7 @@ def update_grievance_status(
         agent_or_user_name=officer.display_name,
         action=f"STATUS_UPDATED_{body.status.upper()}",
         policy_rule_applied="OFFICER_WORKFLOW",
-        decision_summary=body.resolution_text or f"Status updated to {body.status}.",
+        decision_summary=note or f"Status updated to {body.status}.",
     )
     if updated:
         get_event_bus().publish_grievance_event(

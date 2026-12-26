@@ -12,16 +12,17 @@ from fastapi import HTTPException, status
 
 from app.db import DatabaseRepository
 from app.security import AuthenticatedUser
+from app.services.holds import visible_department
 
 
 def can_open(user: AuthenticatedUser, case: dict[str, Any]) -> bool:
-    return user.role == "officer" and user.department_id in (None, case["department_id"])
+    return user.role == "officer" and user.department_id in (None, visible_department(case))
 
 
 def require_access(user: AuthenticatedUser, case: dict[str, Any]) -> None:
     if not can_open(user, case):
         raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN, detail="This case belongs to another department."
+            status_code=status.HTTP_403_FORBIDDEN, detail="This case belongs to another department or waits for the supervisor.",
         )
 
 
@@ -32,6 +33,16 @@ def officer_case(repo: DatabaseRepository, grievance_id: str, officer: Authentic
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Grievance not found")
     require_access(officer, case)
     return case
+
+
+def is_private(case: dict[str, Any]) -> bool:
+    return bool(case["sensitive"] or "SAFETY_SCREEN_HOLD" in case["policy_gate_reason"])
+
+
+def require_mover(officer: AuthenticatedUser, case: dict[str, Any], department_id: str) -> None:
+    """A private case is not handed around between desks, whichever button is used."""
+    if is_private(case) and department_id != case["department_id"]:
+        require_supervisor(officer)
 
 
 def require_supervisor(officer: AuthenticatedUser) -> None:

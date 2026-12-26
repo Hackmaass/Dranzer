@@ -326,7 +326,8 @@ def _text_digest(raw_text: str, english_text: str) -> str:
 
 
 def sign_draft(
-    *, user_id: str, raw_text: str, english_text: str, category_id: str, confidence: float, secret: str
+    *, user_id: str, raw_text: str, english_text: str, category_id: str, confidence: float, secret: str,
+    image_assessment: str | None = None, attachment_id: str | None = None,
 ) -> str:
     """Sign what the server itself suggested, so the app cannot raise its own confidence."""
     return jwt.encode(
@@ -336,11 +337,26 @@ def sign_draft(
             "txt": _text_digest(raw_text, english_text),
             "cat": category_id,
             "conf": round(confidence, 4),
+            "img": _text_digest(attachment_id or "", image_assessment) if image_assessment else None,
             "exp": int((datetime.now(timezone.utc) + timedelta(hours=24)).timestamp()),
         },
         secret,
         algorithm="HS256",
     )
+
+
+def signed_image_assessment(
+    token: str | None, assessment: str | None, *, user_id: str, attachment_id: str | None, secret: str
+) -> str | None:
+    """The AI's opinion of the photo, only when this server wrote it for this photo and this citizen."""
+    if not token or not assessment:
+        return None
+    try:
+        claims = jwt.decode(token, secret, algorithms=["HS256"], audience=_DRAFT_AUDIENCE)
+    except JWTError:
+        return None
+    genuine = claims.get("sub") == user_id and claims.get("img") == _text_digest(attachment_id or "", assessment)
+    return assessment if genuine else None
 
 
 def signed_confidence(

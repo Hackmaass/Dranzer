@@ -20,6 +20,7 @@ from psycopg_pool import ConnectionPool
 
 from app.config import Settings, get_settings
 from app.security import normalize_e164_phone
+from app.services.holds import visible_department
 from app.services.media_service import (
     safe_local_attachment_path,
     validate_legacy_object_key,
@@ -57,7 +58,10 @@ def _cosine_similarity(a: list[float], b: list[float]) -> float:
 
 
 # An officer reads these first, so they are never compared with other people's cases.
-_PRIVATE_HOLDS = ("SAFETY_SCREEN_HOLD", "INTEGRITY_HOLD")
+# Also covers INTEGRITY_RELEASED: a bribery complaint is never shown next to other people's cases.
+_PRIVATE_HOLDS = ("SAFETY_SCREEN_HOLD", "INTEGRITY_")
+# The cases one desk may see; the same rule as holds.visible_department.
+_DESK_CASES = "department_id = %(dept)s AND policy_gate_reason NOT LIKE '%%INTEGRITY_HOLD%%'"
 _MATCH_COLUMNS = (
     "grievance_id", "raw_complaint_text", "english_complaint_text", "category_id", "department_id",
     "broad_location_taluka", "broad_location_locality", "geo_lat", "geo_lng", "location_precision",
@@ -1121,7 +1125,7 @@ class DatabaseRepository:
                       AND created_at >= NOW() - make_interval(days => %(days)s)
                       AND status <> 'Closed' AND NOT ai_auto_closed AND NOT sensitive
                       AND policy_gate_reason NOT LIKE '%%SAFETY_SCREEN_HOLD%%'
-                      AND policy_gate_reason NOT LIKE '%%INTEGRITY_HOLD%%'
+                      AND policy_gate_reason NOT LIKE '%%INTEGRITY\_%%'
                     ORDER BY (category_id = %(cat)s) DESC NULLS LAST, similarity DESC, created_at DESC
                     LIMIT %(top)s
                     """,
@@ -1191,10 +1195,10 @@ class DatabaseRepository:
                     "SELECT * FROM duplicate_groups ORDER BY created_at DESC"
                 ).fetchall()
                 tickets = conn.execute(
-                    """
+                    f"""
                     SELECT duplicate_group_id, grievance_id, status, broad_location_locality, ai_summary, created_at
                     FROM grievances
-                    WHERE duplicate_group_id IS NOT NULL AND (%(dept)s::text IS NULL OR department_id = %(dept)s)
+                    WHERE duplicate_group_id IS NOT NULL AND (%(dept)s::text IS NULL OR ({_DESK_CASES}))
                     ORDER BY created_at ASC
                     """,
                     {"dept": department_id},
@@ -1214,7 +1218,7 @@ class DatabaseRepository:
                     "created_at": g["created_at"],
                 }
                 for g in self._grievances.values()
-                if g.get("duplicate_group_id") and department_id in (None, g["department_id"])
+                if g.get("duplicate_group_id") and department_id in (None, visible_department(g))
             ]
         by_group: dict[str, list[dict[str, Any]]] = {}
         for ticket in tickets:
@@ -1444,7 +1448,7 @@ class DatabaseRepository:
             clauses: list[str] = []
             params: list[Any] = []
             if department_id:
-                clauses.append("department_id = %s")
+                clauses.append("department_id = %s AND policy_gate_reason NOT LIKE '%%INTEGRITY_HOLD%%'")
                 params.append(department_id)
             if status:
                 clauses.append("status = %s")
@@ -1470,7 +1474,7 @@ class DatabaseRepository:
 
         rows = list(self._grievances.values())
         if department_id:
-            rows = [r for r in rows if r["department_id"] == department_id]
+            rows = [r for r in rows if visible_department(r) == department_id]
         if status:
             rows = [r for r in rows if r["status"] == status]
         if priority:
@@ -1491,7 +1495,7 @@ class DatabaseRepository:
             with self._pool.connection() as conn:
                 return conn.execute(
                     "SELECT grievance_id, category_id, department_id, broad_location_taluka, status, priority, "
-                    "sensitive, sla_days, due_at, created_at, sla_alert_status, sla_risk_score, dispute_count "
+                    "sensitive, policy_gate_reason, sla_days, due_at, created_at, sla_alert_status, sla_risk_score, dispute_count "
                     "FROM grievances WHERE status <> ALL(%s) ORDER BY due_at",
                     (sorted(finished),),
                 ).fetchall()
@@ -1683,7 +1687,7 @@ class DatabaseRepository:
         return [
             r
             for r in rows
-            if self._grievances.get(r["grievance_id"], {}).get("department_id") == department_id
+            if visible_department(self._grievances.get(r["grievance_id"], {})) == department_id
         ]
 
     def list_work_orders(
@@ -1692,11 +1696,11 @@ class DatabaseRepository:
         if self._pool is not None:
             with self._pool.connection() as conn:
                 return conn.execute(
-                    """
+                    f"""
                     SELECT * FROM work_orders
                     WHERE (%(case)s::text IS NULL OR grievance_id = %(case)s)
                       AND (%(dept)s::text IS NULL OR grievance_id IN (
-                          SELECT grievance_id FROM grievances WHERE department_id = %(dept)s))
+                          SELECT grievance_id FROM grievances WHERE {_DESK_CASES}))
                     ORDER BY created_at DESC LIMIT CASE WHEN %(case)s::text IS NULL THEN 100 END
                     """,
                     {"case": grievance_id, "dept": department_id},
@@ -1754,7 +1758,7 @@ class DatabaseRepository:
                     SELECT * FROM audit_logs
                     WHERE (%(case)s::text IS NULL OR grievance_id = %(case)s)
                       AND (%(dept)s::text IS NULL OR grievance_id IN (
-                          SELECT grievance_id FROM grievances WHERE department_id = %(dept)s))
+                          SELECT grievance_id FROM grievances WHERE {_DESK_CASES}))
                     ORDER BY id {direction} LIMIT %(limit)s
                     """,
                     {"case": grievance_id, "dept": department_id, "limit": limit},
@@ -1916,11 +1920,11 @@ class DatabaseRepository:
         if self._pool is not None:
             with self._pool.connection() as conn:
                 return conn.execute(
-                    """
+                    f"""
                     SELECT * FROM notifications_outbox
                     WHERE (%(case)s::text IS NULL OR grievance_id = %(case)s)
                       AND (%(dept)s::text IS NULL OR grievance_id IN (
-                          SELECT grievance_id FROM grievances WHERE department_id = %(dept)s))
+                          SELECT grievance_id FROM grievances WHERE {_DESK_CASES}))
                     ORDER BY created_at DESC LIMIT CASE WHEN %(case)s::text IS NULL THEN 100 END
                     """,
                     {"case": grievance_id, "dept": department_id},

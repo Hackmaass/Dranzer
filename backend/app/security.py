@@ -417,7 +417,7 @@ def is_grievance_owner(user: AuthenticatedUser, vault: dict[str, Any] | None) ->
 
 
 def require_grievance_reader(
-    user: AuthenticatedUser, vault: dict[str, Any] | None, department_id: str
+    user: AuthenticatedUser, vault: dict[str, Any] | None, department_id: str | None
 ) -> None:
     """The owning citizen, that department's officer, or the district supervisor."""
     if user.role == "officer" and user.department_id in (None, department_id):
@@ -433,9 +433,37 @@ def require_grievance_owner(citizen: AuthenticatedUser, vault: dict[str, Any] | 
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
 
 
-_PHONE_RE = re.compile(r"(?:\+?91[\s-]?)?[6-9]\d{9}\b")
-_EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
+# People write a number as 98765 43210, +91-98765-43210 or ९८७६५ ४३२१०.
+_GAP = r"[ \t\u00a0.\-\u2010-\u2013]"
+_PHONE_RE = re.compile(
+    rf"(?<!\d)(?:\+?(?:91|९१){_GAP}{{0,2}}|[0०]{_GAP}?)?[6-9६-९](?:{_GAP}?\d){{9}}(?!\d)"
+)
+# Every part has a maximum length: without one, a long text without an @ takes minutes to check.
+_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){1,8}")
 _AADHAAR_RE = re.compile(r"\b\d{4}[\s-]?\d{4}[\s-]?\d{4}\b")
+
+# "My name is ..." A complaint such as "my name is missing from the list" must keep its words.
+_WORD = r"[\u0900-\u0963\u0970-\u097f]+"
+_NOT_A_NAME_DEV = (
+    r"(?:याद|सूच|लिस्ट|नाह|नही|नहीं|चुक|गलत|ग़लत|गहाळ|गायब|कट|काढ|काट|छूट|वगळ|राहिल|अजून|अभी|दुरुस्त|बदल|नोंद|दर्ज"
+    r"|सातबार|राशन|रेशन|मतदार|मतदाता|में|मध्ये|पर|से|का|की|के)"
+)
+_END_DEV = r"(?:आहे|असून|है|और|आणि|हूँ|हूं)(?![\u0900-\u0963\u0970-\u097f])"
+_NAME_DEV_RE = re.compile(
+    rf"((?:माझ[ेंा]?|मेरा)\s+(?:नाव|नाम)\s+)((?!{_NOT_A_NAME_DEV}|{_END_DEV}){_WORD}"
+    rf"(?:\s+(?!{_NOT_A_NAME_DEV}|{_END_DEV}){_WORD}){{0,2}})(?=\s+{_END_DEV}|\s*(?:[,.;।!\n]|$))"
+)
+_NOT_A_NAME_EN = (
+    r"(?:missing|not|wrong|wrongly|incorrect\w*|mis\w*|spel\w*|in|on|absent|removed|deleted|cut|listed|registered"
+    r"|written|printed|still|also|there|no|the|a|being|left|struck)\b"
+)
+_NAME_EN_RE = re.compile(
+    rf"((?i:\bmy name is)\s+)((?!(?i:{_NOT_A_NAME_EN}))[^\W\d_]+"
+    r"(?:\s+(?:[A-Z][^\W\d_]+|(?!and\b)[^\W\d_]+(?=\s+and\b|\s*[.,;!?\n]|\s*$))){0,2})"
+)
+_HOUSE_RE = re.compile(
+    r"(?i)(?:\b(?:house|flat|plot|h)\b|घर|मकान|प्लॉट|फ्लॅट)[\s.]*(?:no|number|क्रमांक|क्र|नंबर|नं)?[\s.:#-]*\d+[A-Za-z]?\b[\s,]*"
+)
 
 
 def generate_anon_alias() -> str:
@@ -456,6 +484,8 @@ def scrub_pii(
     cleaned = _EMAIL_RE.sub("[REDACTED_EMAIL]", text)
     cleaned = _PHONE_RE.sub("[REDACTED_PHONE]", cleaned)
     cleaned = _AADHAAR_RE.sub("[REDACTED_ID]", cleaned)
+    cleaned = _NAME_DEV_RE.sub(r"\1[REDACTED_NAME]", cleaned)
+    cleaned = _NAME_EN_RE.sub(r"\1[REDACTED_NAME]", cleaned)
 
     for value, tag in (
         [(e, "[REDACTED_EMAIL]") for e in (known_emails or [])]
@@ -465,6 +495,14 @@ def scrub_pii(
         if value and len(value.strip()) >= 3:
             cleaned = re.sub(re.escape(value.strip()), tag, cleaned, flags=re.IGNORECASE)
     return cleaned
+
+
+def clean_place(place: str | None, *, known_names: list[str] | None = None, private: bool = False) -> str:
+    """A place name without people's names and numbers. A private case also loses the house number."""
+    cleaned = re.sub(r"[\s,]*\[REDACTED_\w+\]", "", scrub_pii((place or "").strip(), known_names=known_names))
+    if private:
+        cleaned = _HOUSE_RE.sub("", cleaned)
+    return cleaned.strip(" ,")
 
 
 def mask_contact(contact: str | None) -> str:

@@ -10,6 +10,7 @@ from typing import Any
 from app.db import DatabaseRepository
 from app.services.audit_service import record_audit_event
 from app.services.event_bus import get_event_bus
+from app.services.holds import visible_department
 
 logger = logging.getLogger(__name__)
 
@@ -221,7 +222,7 @@ def sweep_open_grievances(
                 "sla_escalated",
                 {
                     "grievance_id": gid,
-                    "department_id": row["department_id"],
+                    "department_id": visible_department(row),
                     "taluka": row["broad_location_taluka"],
                     "sla_alert_status": target_status,
                     "previous_alert_status": current_status,

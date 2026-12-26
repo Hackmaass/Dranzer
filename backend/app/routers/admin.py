@@ -20,12 +20,13 @@ from app.schemas import (
     WorkOrderCreateRequest,
 )
 from app.security import AuthenticatedUser, generate_anon_alias, limit_ai_use, mask_contact, require_officer, scrub_pii
-from app.services.access import can_open, officer_case, require_supervisor
+from app.services.access import can_open, officer_case, require_mover, require_supervisor
 from app.services.audit_service import record_audit_event, verify_audit_chain
 from app.services.command_assistant import answer_command_query
 from app.services.embedding_service import EmbeddingService
 from app.services.event_bus import get_event_bus
 from app.services.gemini_service import GeminiService
+from app.services.holds import waits_for_supervisor
 from app.services.geo_service import TALUKA_CENTROIDS
 from app.services.notification_service import (
     build_autonomous_call_script,
@@ -565,6 +566,12 @@ def create_manual_work_order(
 ) -> dict:
     """Create a mock department work-order manually from the Officer Command Centre."""
     g = officer_case(repo, body.grievance_id, officer)
+    if waits_for_supervisor(g):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This case alleges bribery. Start it or give it to a department first.",
+        )
+    notes = scrub_pii(body.notes)
     other = _group_work_order(repo, g)
     if other:
         raise HTTPException(
@@ -572,6 +579,7 @@ def create_manual_work_order(
             detail=f"Work for this problem was already sent under {other}. Take this case out of the group if it is separate.",
         )
     dept_id = body.department_id or g["department_id"]
+    require_mover(officer, g, dept_id)
     dept = repo.get_department(dept_id)
     if not dept:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid department_id")
@@ -587,7 +595,7 @@ def create_manual_work_order(
         policy_gate_reason=g["policy_gate_reason"],
         sla_alert_status=g["sla_alert_status"],
         created_by="HUMAN_OFFICER",
-        notes=body.notes,
+        notes=notes,
     )
     record_audit_event(
         repo,
@@ -596,7 +604,7 @@ def create_manual_work_order(
         agent_or_user_name=officer.display_name,
         action="MANUAL_WORK_ORDER_DISPATCHED",
         policy_rule_applied="OFFICER_ACTION",
-        decision_summary=f"Dispatched work-order to {dept['mock_webhook_id']}: {body.notes}",
+        decision_summary=f"Dispatched work-order to {dept['mock_webhook_id']}: {notes}",
     )
     get_event_bus().publish(
         "work_order_created",

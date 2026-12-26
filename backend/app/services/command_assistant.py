@@ -30,6 +30,10 @@ _VALID_TABS = {
 }
 
 
+def _private(case: dict[str, Any]) -> bool:
+    return bool(case["sensitive"] or case["identity_hiding"] or any(word in case["policy_gate_reason"] for word in ("SAFETY_SCREEN_HOLD", "INTEGRITY_")))
+
+
 def _deterministic_answer(
     *,
     question: str,
@@ -224,7 +228,7 @@ def answer_command_query(
             "department": f"{g['department_id']} ({dept_map.get(g['department_id'], {}).get('department_name', '')})",
             "assigned_officer": g["assigned_officer"],
             "taluka": g["broad_location_taluka"],
-            "locality": g["broad_location_locality"],
+            "locality": None if _private(g) else g["broad_location_locality"],
             "location_precision": g["location_precision"],
             "priority": g["priority"],
             "status": g["status"],
@@ -233,8 +237,8 @@ def answer_command_query(
             "sla_days": g["sla_days"],
             "sla_alert_status": g["sla_alert_status"],
             "sla_risk": g["sla_risk_score"],
-            "summary": g["ai_summary"],
-            "dispute_reason": g.get("dispute_reason"),
+            "summary": None if _private(g) else g["ai_summary"],
+            "times_disputed": g.get("dispute_count") or 0,
             "policy_gate_reason": g["policy_gate_reason"],
         }
         for g in live[:60]
@@ -251,14 +255,18 @@ def answer_command_query(
             active_detail = {
                 "ticket": next((x for x in compact_live if x["grievance_id"] == active_grievance_id), None),
                 "historical_precedents": repo.get_historical_grievances_by_ids(refs),
-                "work_orders": repo.list_work_orders(grievance_id=active_grievance_id),
+                "work_orders": [
+                    {"department_id": w["department_id"], "status": w["dispatch_status"], "created_at": w["created_at"]}
+                    for w in repo.list_work_orders(grievance_id=active_grievance_id)
+                ],
                 "notifications_count": len(repo.list_notifications(grievance_id=active_grievance_id)),
                 "audit_logs": [
                     {
                         "actor": a["actor"],
                         "who": a["agent_or_user_name"],
                         "action": a["action"],
-                        "summary": a["decision_summary"],
+                        # What a citizen or officer wrote may quote the citizen.
+                        "summary": a["decision_summary"] if a["actor"] == "AI_SYSTEM" else None,
                     }
                     for a in repo.list_audit_logs(grievance_id=active_grievance_id, limit=15)
                 ],
