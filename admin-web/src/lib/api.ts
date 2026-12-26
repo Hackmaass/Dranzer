@@ -118,6 +118,14 @@ export interface FullPrecedentCase extends HistoricalGrievance {
   similarity?: number | null;
 }
 
+export interface SupervisorAlert {
+  alert_id: string;
+  grievance_id: string;
+  level: "ESCALATED" | "BREACHED";
+  created_at: string;
+  acknowledged_at: string | null;
+}
+
 export interface PriorityExplained {
   level: string;
   safety_rule: boolean;
@@ -489,9 +497,15 @@ export const api = {
     return request<HistoricalGrievance[]>(`/api/grievances/history${qs ? `?${qs}` : ""}`, token);
   },
 
-  getQueue: (token: string, params: Record<string, string> = {}) => {
-    const qs = new URLSearchParams(params).toString();
-    return request<Grievance[]>(`/api/admin/queue${qs ? `?${qs}` : ""}`, token);
+  /** Every case, most urgent first. The server sends at most 500 at a time. */
+  getQueue: async (token: string, params: Record<string, string> = {}) => {
+    const all = new Map<string, Grievance>();
+    for (let offset = 0; ; offset += 500) {
+      const qs = new URLSearchParams({ ...params, limit: "500", offset: String(offset) }).toString();
+      const page = await request<Grievance[]>(`/api/admin/queue?${qs}`, token);
+      page.forEach((g) => all.set(g.grievance_id, g));
+      if (page.length < 500) return [...all.values()];
+    }
   },
 
   assignGrievance: (
@@ -674,6 +688,18 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+
+  /** Only the district supervisor may read these; a department desk gets a 403. */
+  getSupervisorAlerts: (token: string) => request<SupervisorAlert[]>("/api/admin/supervisor-alerts", token),
+
+  acknowledgeAlert: (token: string, alertId: string) =>
+    request<SupervisorAlert>(`/api/admin/supervisor-alerts/${alertId}/acknowledge`, token, { method: "POST" }),
+
+  retryMessage: (token: string, id: string) =>
+    request<{ status: string }>(`/api/admin/notifications/${id}/retry`, token, { method: "POST" }),
+
+  retryWorkOrder: (token: string, id: string) =>
+    request<{ dispatch_status: string }>(`/api/admin/work-orders/${id}/retry`, token, { method: "POST" }),
 
   runSlaSweep: (token: string) =>
     request<SlaSweepResponse>("/api/admin/sla-sweep", token, {

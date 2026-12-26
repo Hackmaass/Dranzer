@@ -30,9 +30,16 @@ from app.services.geo_service import NANDED_TALUKA_CENTROIDS
 from app.services.notification_service import (
     build_autonomous_call_script,
     build_safe_notification_body,
+    retry_refused_message,
 )
 from app.services.sla_service import sweep_open_grievances
-from app.services.webhook_service import DELIVERED, PENDING, SIMULATED, dispatch_department_work_order
+from app.services.webhook_service import (
+    DELIVERED,
+    PENDING,
+    SIMULATED,
+    dispatch_department_work_order,
+    retry_failed_work_order,
+)
 
 router = APIRouter(prefix="/api", tags=["admin"])
 
@@ -53,6 +60,7 @@ def get_admin_queue(
     sensitive: bool | None = Query(default=None),
     sla_alert_status: str | None = Query(default=None),
     limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     officer: AuthenticatedUser = Depends(require_officer),
     repo: DatabaseRepository = Depends(get_repo),
 ) -> list[dict]:
@@ -64,6 +72,7 @@ def get_admin_queue(
         sensitive=sensitive,
         sla_alert_status=sla_alert_status,
         limit=limit,
+        offset=offset,
     )
     return _attach_aliases(repo, rows)
 
@@ -324,7 +333,7 @@ def get_sla_alerts(
     repo: DatabaseRepository = Depends(get_repo),
 ) -> dict:
     """Return proactive SLA breach/escalation alerts and historical dept/category baselines."""
-    all_live = _attach_aliases(repo, repo.list_grievances(department_id=officer.department_id, limit=500))
+    all_live = _attach_aliases(repo, repo.list_grievances(department_id=officer.department_id, limit=None))
     alerts = [
         g for g in all_live if g.get("sla_alert_status") in {"AT_RISK", "BREACHED", "ESCALATED"}
     ]
@@ -335,6 +344,79 @@ def get_sla_alerts(
     }
 
 
+@router.get("/admin/supervisor-alerts")
+def list_supervisor_alerts(
+    include_seen: bool = Query(default=False),
+    officer: AuthenticatedUser = Depends(require_officer),
+    repo: DatabaseRepository = Depends(get_repo),
+) -> list[dict]:
+    """Late cases that wait for the supervisor. They stay here until marked as seen."""
+    require_supervisor(officer)
+    return repo.list_supervisor_alerts(include_seen=include_seen)
+
+
+@router.post("/admin/supervisor-alerts/{alert_id}/acknowledge")
+def acknowledge_supervisor_alert(
+    alert_id: str,
+    officer: AuthenticatedUser = Depends(require_officer),
+    repo: DatabaseRepository = Depends(get_repo),
+) -> dict:
+    require_supervisor(officer)
+    alert = repo.acknowledge_supervisor_alert(alert_id, officer.display_name)
+    if not alert:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This alert was already seen.")
+    record_audit_event(
+        repo,
+        grievance_id=alert["grievance_id"],
+        actor="HUMAN_OFFICER",
+        agent_or_user_name=officer.display_name,
+        action="SUPERVISOR_ALERT_SEEN",
+        policy_rule_applied="PROACTIVE_SLA_WATCHDOG",
+        decision_summary=f"Supervisor saw the {alert['level']} alert.",
+    )
+    return alert
+
+
+@router.post("/admin/notifications/{notification_id}/retry")
+def retry_message(
+    notification_id: str,
+    officer: AuthenticatedUser = Depends(require_officer),
+    cfg: Settings = Depends(get_settings),
+    repo: DatabaseRepository = Depends(get_repo),
+) -> dict:
+    """Send a refused message again. One that may have arrived is never repeated."""
+    row = repo.get_notification(notification_id=notification_id)
+    if not row:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Message not found")
+    case = officer_case(repo, row["grievance_id"], officer)
+    vault = repo.get_citizen_vault(str(case["vault_id"])) if case.get("vault_id") else None
+    phone = vault.get("phone") if vault and not case["identity_hiding"] else None
+    outcome = retry_refused_message(repo, cfg, row, phone) if phone else None
+    if not outcome:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Only a message that was clearly refused can be sent again."
+        )
+    return {"id": notification_id, "status": outcome}
+
+
+@router.post("/admin/work-orders/{work_order_id}/retry")
+def retry_work_order(
+    work_order_id: str,
+    officer: AuthenticatedUser = Depends(require_officer),
+    cfg: Settings = Depends(get_settings),
+    repo: DatabaseRepository = Depends(get_repo),
+) -> dict:
+    """Send a failed work order again under the same number."""
+    row = repo.get_work_order(work_order_id)
+    if not row:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Work order not found")
+    officer_case(repo, row["grievance_id"], officer)
+    outcome = retry_failed_work_order(repo, cfg, row)
+    if not outcome:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Only a failed work order can be sent again.")
+    return {"work_order_id": work_order_id, "dispatch_status": outcome}
+
+
 @router.post("/admin/sla-sweep")
 def run_sla_sweep_now(
     officer: AuthenticatedUser = Depends(require_officer),
@@ -343,9 +425,10 @@ def run_sla_sweep_now(
     """Scan open grievances immediately for approaching or breached SLA deadlines."""
     result = sweep_open_grievances(repo)
     if officer.department_id:
-        result["escalated_ids"] = [
-            gid for gid in result["escalated_ids"] if can_open(officer, repo.get_grievance(gid) or {"department_id": ""})
-        ]
+        for name in ("escalated_ids", "failed_ids"):
+            result[name] = [
+                gid for gid in result[name] if can_open(officer, repo.get_grievance(gid) or {"department_id": ""})
+            ]
     return result
 
 
@@ -408,7 +491,7 @@ def get_gis_hotspots(
 ) -> list[dict]:
     """Return 16-taluka Nanded GIS aggregation (sensitive cases strictly taluka-level)."""
     historical = repo.list_historical_grievances(limit=1000, department_id=officer.department_id)
-    live = repo.list_grievances(department_id=officer.department_id, limit=500)
+    live = repo.list_grievances(department_id=officer.department_id, limit=None)
 
     buckets: dict[str, dict] = {
         taluka: {

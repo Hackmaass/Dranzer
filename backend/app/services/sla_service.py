@@ -4,11 +4,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+import logging
 from typing import Any
 
 from app.db import DatabaseRepository
 from app.services.audit_service import record_audit_event
 from app.services.event_bus import get_event_bus
+
+logger = logging.getLogger(__name__)
 
 _ALERT_SEVERITY_RANK = {
     "NONE": 0,
@@ -127,8 +130,12 @@ def sweep_open_grievances(
     breached_count = 0
     at_risk_count = 0
 
-    for row in open_rows:
-        gid = row["grievance_id"]
+    failed_ids: list[str] = []
+    told = {
+        (a["grievance_id"], a["level"], a["reopened_count"]) for a in repo.list_supervisor_alerts(include_seen=True)
+    }
+
+    def check(gid: str, row: dict[str, Any]) -> str | None:
         created_utc = _coerce_utc(row.get("created_at"), fallback=current_time)
         sla_days = max(1, int(row.get("sla_days") or 7))
         due_utc = _coerce_utc(row.get("due_at"), fallback=created_utc + timedelta(days=sla_days))
@@ -174,16 +181,29 @@ def sweep_open_grievances(
         should_escalate = target_rank > current_rank or (
             target_status == "BREACHED" and current_risk < 1.0
         )
+        level = target_status if target_rank > current_rank else current_status
+        if level in {"ESCALATED", "BREACHED"}:
+            reopened = int(row.get("dispute_count") or 0)
+            if (gid, level, reopened) not in told and repo.create_supervisor_alert(gid, level, reopened) and publish_events:
+                bus.publish("supervisor_alert", {"grievance_id": gid, "level": level, "message": f"{gid} needs the supervisor."})
         if not should_escalate:
-            continue
+            return None
 
-        repo.update_grievance(
+        # Only if nobody else changed the case since it was read: two checks never record it twice.
+        changed = repo.update_grievance(
             gid,
             {
                 "sla_alert_status": target_status,
                 "sla_risk_score": round(max(current_risk, target_risk), 3),
             },
+            only_if={
+                "status": row["status"],
+                "sla_alert_status": row.get("sla_alert_status"),
+                "sla_risk_score": row.get("sla_risk_score"),
+            },
         )
+        if not changed:
+            return None
         record_audit_event(
             repo,
             grievance_id=gid,
@@ -196,12 +216,6 @@ def sweep_open_grievances(
                 f"(due {due_utc.isoformat()}, risk={max(current_risk, target_risk):.2f})."
             ),
         )
-        escalated_ids.append(gid)
-        if target_status == "BREACHED":
-            breached_count += 1
-        elif target_status in {"AT_RISK", "ESCALATED"}:
-            at_risk_count += 1
-
         if publish_events:
             bus.publish(
                 "sla_escalated",
@@ -214,6 +228,22 @@ def sweep_open_grievances(
                     "message": f"SLA Watchdog escalated {gid} ({row['broad_location_taluka']}) to {target_status}.",
                 },
             )
+        return target_status
+
+    for row in open_rows:
+        gid = row["grievance_id"]
+        try:
+            raised_to = check(gid, row)
+        except Exception as exc:  # One bad record must not hide every other late case.
+            logger.error("Deadline check failed for %s (%s)", gid, type(exc).__name__)
+            failed_ids.append(gid)
+            continue
+        if raised_to:
+            escalated_ids.append(gid)
+            if raised_to == "BREACHED":
+                breached_count += 1
+            else:
+                at_risk_count += 1
 
     return {
         "checked_count": len(open_rows),
@@ -221,5 +251,6 @@ def sweep_open_grievances(
         "breached_count": breached_count,
         "at_risk_count": at_risk_count,
         "escalated_ids": escalated_ids,
+        "failed_ids": failed_ids,
         "swept_at": current_time.isoformat(),
     }

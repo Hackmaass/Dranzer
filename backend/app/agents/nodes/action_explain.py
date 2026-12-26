@@ -90,6 +90,7 @@ def make_action_explain_node(
                 },
                 vault_payload=state.get("vault_payload"),
                 attachment_id=state.get("attachment_id"),
+                submission_key=state.get("submission_key"),
             )
             persisted["anonymized_alias"] = state.get("anonymized_alias")
 

@@ -34,8 +34,12 @@ def confirm_fixed(
         raise LifecycleError("Only a case marked resolved can be confirmed as fixed.")
     grievance_id = case["grievance_id"]
     updated = repo.update_grievance(
-        grievance_id, {"status": "Closed", "resolved_at": datetime.now(timezone.utc)}
+        grievance_id,
+        {"status": "Closed", "resolved_at": datetime.now(timezone.utc)},
+        only_if={"status": case["status"]},
     )
+    if not updated:
+        raise LifecycleError("This case has just changed. Please open it again.")
     record_audit_event(
         repo,
         grievance_id=grievance_id,
@@ -45,11 +49,10 @@ def confirm_fixed(
         policy_rule_applied="CUSTOMER_CONFIRMATION_GATE",
         decision_summary=summary,
     )
-    if updated:
-        get_event_bus().publish_grievance_event(
-            "grievance_updated", updated, f"Citizen confirmed closure for {grievance_id}{via}."
-        )
-    return updated or case
+    get_event_bus().publish_grievance_event(
+        "grievance_updated", updated, f"Citizen confirmed closure for {grievance_id}{via}."
+    )
+    return updated
 
 
 def reopen_for_citizen(
@@ -57,6 +60,8 @@ def reopen_for_citizen(
 ) -> dict[str, Any]:
     """The citizen says it is not fixed. The same case goes back to a person, escalated."""
     grievance_id = case["grievance_id"]
+    if case["status"] == "Disputed" and case.get("dispute_reason") == reason:
+        return case  # The same request again, for example after a lost connection.
     count = int(case.get("dispute_count") or 0) + 1
     updated = repo.update_grievance(
         grievance_id,
@@ -68,7 +73,10 @@ def reopen_for_citizen(
             "dispute_count": count,
             "sla_alert_status": "ESCALATED",
         },
+        only_if={"status": case["status"], "dispute_count": case.get("dispute_count") or 0},
     )
+    if not updated:
+        raise LifecycleError("This case has just changed. Please open it again.")
     record_audit_event(
         repo,
         grievance_id=grievance_id,
@@ -78,10 +86,9 @@ def reopen_for_citizen(
         policy_rule_applied="DISPUTE_AUTO_REOPEN",
         decision_summary=f"Ticket reopened automatically after citizen dispute #{count}: {reason}",
     )
-    if updated:
-        get_event_bus().publish_grievance_event(
-            "grievance_disputed",
-            updated,
-            f"Citizen disputed {grievance_id}{via} (#{count}) — reopened & escalated.",
-        )
-    return updated or case
+    get_event_bus().publish_grievance_event(
+        "grievance_disputed",
+        updated,
+        f"Citizen disputed {grievance_id}{via} (#{count}) — reopened & escalated.",
+    )
+    return updated

@@ -11,6 +11,7 @@ class GrievanceAgentState(TypedDict, total=False):
     vault_id: str | None
     vault_payload: dict[str, Any] | None
     attachment_id: str | None
+    submission_key: tuple[str, str] | None
     anonymized_alias: str
     citizen_phone: str | None
     citizen_email: str | None

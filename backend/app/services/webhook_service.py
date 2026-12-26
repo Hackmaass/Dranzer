@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
 import json
@@ -81,6 +82,28 @@ def deliver_work_order(
     # Never step back from COMPLETED if the department answered before we recorded delivery.
     repo.update_work_order_status(work_order_id, result, only_from=PENDING)
     return result
+
+
+def resume_pending_work_orders(
+    repo: DatabaseRepository, settings: Settings, *, transport: httpx.BaseTransport | None = None
+) -> int:
+    """Finish deliveries that a restart cut off. The key stays the same, so the receiver sees one order."""
+    if not settings.has_work_order_webhook:
+        return 0
+    # Older than every normal retry, so an order that is still being sent is left alone.
+    stuck = repo.list_stuck_work_orders(PENDING, datetime.now(timezone.utc) - timedelta(minutes=2))
+    for work_order in stuck:
+        deliver_work_order(repo, work_order, settings, transport=transport, delays=(0.0,))
+    return len(stuck)
+
+
+def retry_failed_work_order(repo: DatabaseRepository, settings: Settings, work_order: dict[str, Any]) -> str | None:
+    """An officer sends a failed order again, with the same key. None when it is not a failed order."""
+    if not settings.has_work_order_webhook:
+        return None
+    if not repo.update_work_order_status(str(work_order["work_order_id"]), PENDING, only_from=FAILED):
+        return None
+    return deliver_work_order(repo, work_order, settings, delays=(0.0,))
 
 
 def dispatch_department_work_order(

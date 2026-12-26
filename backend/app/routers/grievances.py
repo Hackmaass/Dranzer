@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from datetime import datetime, timedelta, timezone
 import hmac
 import logging
@@ -293,7 +294,10 @@ def submit_confirmed_grievance(
     created: list[dict] = []
 
     def create() -> str:
-        created.append(_create_grievance(body, user, cfg, repo))
+        earlier = repo.find_submission(user.user_id, idempotency_key)  # Survives a server restart.
+        if earlier:
+            return earlier
+        created.append(_create_grievance(body, user, cfg, repo, submission_key=(user.user_id, idempotency_key)))
         return str(created[0]["grievance_id"])
 
     store: IdempotencyStore = request.app.state.submit_idempotency
@@ -311,6 +315,7 @@ def _create_grievance(
     user: AuthenticatedUser,
     cfg: Settings,
     repo: DatabaseRepository,
+    submission_key: tuple[str, str] | None = None,
 ) -> dict:
     """Confirm citizen draft, isolate PII in citizen_vault, and run LangGraph pipeline."""
     if not body.confirmed_by_citizen:
@@ -446,6 +451,7 @@ def _create_grievance(
                 "grievance_id": grievance_id,
                 "vault_id": vault_id,
                 "vault_payload": vault_payload,
+                "submission_key": submission_key,
                 "attachment_id": claimed_attachment["attachment_id"] if claimed_attachment else None,
                 "anonymized_alias": alias,
                 "citizen_phone": verified_phone,
@@ -758,7 +764,13 @@ def update_grievance_status(
             grievance_id,
             updates,
             after_attachment_id=claimed_after["attachment_id"] if claimed_after else None,
+            only_if={"status": existing["status"]},
         )
+        if not updated:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Someone else has just changed this case. Please open it again.",
+            )
     except Exception:
         if claimed_after:
             repo.release_media_attachment_claim(claimed_after["attachment_id"])
@@ -842,13 +854,16 @@ def confirm_or_dispute_resolution(
         except LifecycleError as exc:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
 
-    updated = reopen_for_citizen(
-        repo,
-        existing,
-        who=who,
-        action="CITIZEN_DISPUTED_REOPENED",
-        reason=scrub_pii(body.reason or "Issue remains unresolved per citizen feedback."),
-    )
+    try:
+        updated = reopen_for_citizen(
+            repo,
+            existing,
+            who=who,
+            action="CITIZEN_DISPUTED_REOPENED",
+            reason=scrub_pii(body.reason or "Issue remains unresolved per citizen feedback."),
+        )
+    except LifecycleError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     if vault:
         dept = repo.get_department(existing["department_id"])
         dispatch_citizen_notification(
@@ -875,12 +890,37 @@ def notify_citizen_custom(
 ) -> dict:
     """Trigger WhatsApp, Twilio SMS, Autonomous Voice Call, or Email outreach."""
     existing = officer_case(repo, grievance_id, officer)
+    # Pressing send twice, or a retry after a lost connection, is one message or call.
+    wording = f"{existing['status']}|{sorted(body.channels)}|{body.custom_message or ''}"
+    send_key = hashlib.sha256(wording.encode()).hexdigest()
+    sent: list[dict] = []
+    store: IdempotencyStore = request.app.state.outreach_idempotency
+    _, is_new = store.run(
+        grievance_id, send_key, lambda: sent.extend(_send_outreach(existing, body, request, cfg, repo)) or "sent"
+    )
+    if not is_new:
+        return {"grievance_id": grievance_id, "dispatched": [], "already_sent": True}
+    record_audit_event(
+        repo,
+        grievance_id=grievance_id,
+        actor="HUMAN_OFFICER",
+        agent_or_user_name=officer.display_name,
+        action="CITIZEN_OUTREACH_SENT",
+        policy_rule_applied="PRIVACY_SAFE_OUTREACH" if existing["identity_hiding"] else "OFFICER_OUTREACH",
+        decision_summary=f"Dispatched citizen update via {', '.join(body.channels)}.",
+    )
+    return {"grievance_id": grievance_id, "dispatched": sent, "already_sent": False}
 
+
+def _send_outreach(
+    existing: dict, body: CitizenNotifyRequest, request: Request, cfg: Settings, repo: DatabaseRepository
+) -> list[dict]:
+    grievance_id = existing["grievance_id"]
     dept = repo.get_department(existing["department_id"])
     vault = repo.get_citizen_vault(str(existing["vault_id"])) if existing.get("vault_id") else None
     base = cfg.public_base_url.strip() or str(request.base_url)
     gather_url = f"{base.rstrip('/')}/api/grievances/{grievance_id}/voice-gather"
-    sent = dispatch_custom_outreach(
+    return dispatch_custom_outreach(
         repo,
         cfg,
         grievance=existing,
@@ -891,16 +931,6 @@ def notify_citizen_custom(
         email=vault.get("email") if vault else None,
         gather_action_url=gather_url,
     )
-    record_audit_event(
-        repo,
-        grievance_id=grievance_id,
-        actor="HUMAN_OFFICER",
-        agent_or_user_name=officer.display_name,
-        action="CITIZEN_OUTREACH_SENT",
-        policy_rule_applied="PRIVACY_SAFE_OUTREACH" if existing["identity_hiding"] else "OFFICER_OUTREACH",
-        decision_summary=f"Dispatched citizen update via {', '.join(body.channels)}.",
-    )
-    return {"grievance_id": grievance_id, "dispatched": sent}
 
 
 async def verify_twilio_request(request: Request, cfg: Settings = Depends(get_settings)) -> None:
@@ -950,14 +980,17 @@ def handle_twilio_voice_gather(
         )
 
     if digit == "2":
-        reopen_for_citizen(
-            repo,
-            existing,
-            who="voice-ivr-caller",
-            action="CITIZEN_VOICE_DISPUTED",
-            reason="Citizen reported unresolved or urgent via automated voice call (pressed 2).",
-            via=" via Voice IVR",
-        )
+        try:
+            reopen_for_citizen(
+                repo,
+                existing,
+                who="voice-ivr-caller",
+                action="CITIZEN_VOICE_DISPUTED",
+                reason="Citizen reported unresolved or urgent via automated voice call (pressed 2).",
+                via=" via Voice IVR",
+            )
+        except LifecycleError:
+            logger.info("Case %s changed during the call", grievance_id)
         return Response(
             content=(
                 "<Response><Say language=\"en-IN\">We have reopened and escalated your grievance "

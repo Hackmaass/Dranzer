@@ -361,12 +361,15 @@ const DELIVERY: Record<string, string> = {
   SENT: "Sent",
   DELIVERED: "Delivered",
   FAILED: "Failed",
+  LIVE_SENT: "Sent",
+  UNKNOWN: "No answer, it may have arrived",
   COMPLETED: "Work done",
 };
 
 /** Work orders and messages: say plainly when nothing really left the building. */
 export function formatDelivery(status: string): string {
   if (DELIVERY[status]) return DELIVERY[status];
+  if (status.startsWith("LIVE_FALLBACK_4")) return "Refused, not delivered";
   if (/SIMULAT|MOCK/.test(status)) return "Test mode, not sent";
   const words = status.replace(/_/g, " ").toLowerCase();
   return words.charAt(0).toUpperCase() + words.slice(1);

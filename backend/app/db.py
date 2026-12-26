@@ -103,6 +103,8 @@ class DatabaseRepository:
         self._work_orders: list[dict[str, Any]] = []
         self._audit_logs: list[dict[str, Any]] = []
         self._notifications: list[dict[str, Any]] = []
+        self._submission_keys: dict[tuple[str, str], str] = {}
+        self._supervisor_alerts: dict[tuple[str, str, int], dict[str, Any]] = {}
         self._media_attachments: dict[str, dict[str, Any]] = {}
         self._grievance_counter = 0
 
@@ -453,7 +455,7 @@ class DatabaseRepository:
         else:
             hist_rows = list(self._historical)
 
-        live_rows = self.list_grievances(department_id=department_id, limit=500)
+        live_rows = self.list_grievances(department_id=department_id, limit=None)
         depts = self.get_departments()
         cats = self.get_categories()
         if department_id:
@@ -1283,6 +1285,7 @@ class DatabaseRepository:
         *,
         vault_payload: dict[str, Any] | None = None,
         attachment_id: str | None = None,
+        submission_key: tuple[str, str] | None = None,
     ) -> dict[str, Any]:
         normalized_att_id: str | None = None
         if attachment_id:
@@ -1362,6 +1365,12 @@ class DatabaseRepository:
                         ).fetchone()
                         if not linked:
                             raise RuntimeError("Failed to bind claimed attachment to grievance.")
+                    if submission_key:
+                        # Same transaction as the case: both exist, or neither does.
+                        conn.execute(
+                            "INSERT INTO submission_keys (owner, idempotency_key, grievance_id) VALUES (%s, %s, %s)",
+                            (*submission_key, record["grievance_id"]),
+                        )
             clean = _strip_embedding(row)
             assert clean is not None
             clean["before_media_version"] = normalized_att_id
@@ -1391,6 +1400,8 @@ class DatabaseRepository:
                 "resolved_at": now if record.get("ai_auto_closed") else None,
             }
             self._grievances[record["grievance_id"]] = stored
+            if submission_key:
+                self._submission_keys[submission_key] = record["grievance_id"]
             if att_row is not None:
                 att_row["grievance_id"] = record["grievance_id"]
                 att_row["media_kind"] = "before"
@@ -1425,7 +1436,8 @@ class DatabaseRepository:
         sensitive: bool | None = None,
         sla_alert_status: str | None = None,
         vault_id: str | None = None,
-        limit: int = 100,
+        limit: int | None = 100,
+        offset: int = 0,
     ) -> list[dict[str, Any]]:
         if self._pool is not None:
             clauses: list[str] = []
@@ -1449,8 +1461,8 @@ class DatabaseRepository:
                 clauses.append("vault_id = %s")
                 params.append(vault_id)
             where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-            params.append(limit)
-            sql = f"SELECT * FROM grievances {where} ORDER BY {_QUEUE_ORDER_SQL} LIMIT %s"
+            params.extend([limit, offset])
+            sql = f"SELECT * FROM grievances {where} ORDER BY {_QUEUE_ORDER_SQL}, grievance_id LIMIT %s OFFSET %s"
             with self._pool.connection() as conn:
                 rows = conn.execute(sql, params).fetchall()
                 return self._attach_media_versions([_strip_embedding(r) for r in rows if r is not None])
@@ -1468,8 +1480,9 @@ class DatabaseRepository:
             rows = [r for r in rows if r["sla_alert_status"] == sla_alert_status]
         if vault_id:
             rows = [r for r in rows if r.get("vault_id") == vault_id]
-        rows.sort(key=_queue_order)
-        return self._attach_media_versions([{k: v for k, v in r.items() if k != "embedding"} for r in rows[:limit]])
+        rows.sort(key=lambda r: (_queue_order(r), r["grievance_id"]))
+        rows = rows[offset : None if limit is None else offset + limit]
+        return self._attach_media_versions([{k: v for k, v in r.items() if k != "embedding"} for r in rows])
 
     def list_open_grievances(self, finished: set[str]) -> list[dict[str, Any]]:
         """Every unfinished case, however many there are, with only what the deadline check needs."""
@@ -1477,7 +1490,7 @@ class DatabaseRepository:
             with self._pool.connection() as conn:
                 return conn.execute(
                     "SELECT grievance_id, category_id, department_id, broad_location_taluka, status, priority, "
-                    "sensitive, sla_days, due_at, created_at, sla_alert_status, sla_risk_score "
+                    "sensitive, sla_days, due_at, created_at, sla_alert_status, sla_risk_score, dispute_count "
                     "FROM grievances WHERE status <> ALL(%s) ORDER BY due_at",
                     (sorted(finished),),
                 ).fetchall()
@@ -1494,7 +1507,9 @@ class DatabaseRepository:
         updates: dict[str, Any],
         *,
         after_attachment_id: str | None = None,
+        only_if: dict[str, Any] | None = None,
     ) -> dict[str, Any] | None:
+        """Change a case. With ``only_if``, returns None when someone else changed those fields first."""
         if not updates and not after_attachment_id:
             return self.get_grievance(grievance_id)
         normalized_after_id: str | None = None
@@ -1507,8 +1522,9 @@ class DatabaseRepository:
                     if updates:
                         set_parts = [f"{k} = %s" for k in updates]
                         set_parts.append("updated_at = NOW()")
-                        params = list(updates.values()) + [grievance_id]
-                        sql = f"UPDATE grievances SET {', '.join(set_parts)} WHERE grievance_id = %s RETURNING *"
+                        same = "".join(f" AND {k} IS NOT DISTINCT FROM %s" for k in only_if or {})
+                        params = [*updates.values(), grievance_id, *(only_if or {}).values()]
+                        sql = f"UPDATE grievances SET {', '.join(set_parts)} WHERE grievance_id = %s{same} RETURNING *"
                         row = conn.execute(sql, params).fetchone()
                     else:
                         row = conn.execute(
@@ -1543,7 +1559,7 @@ class DatabaseRepository:
 
         with self._lock:
             g = self._grievances.get(grievance_id)
-            if not g:
+            if not g or any(g.get(k) != v for k, v in (only_if or {}).items()):
                 return None
             after_row: dict[str, Any] | None = None
             if normalized_after_id is not None:
@@ -1756,21 +1772,26 @@ class DatabaseRepository:
         recipient_masked: str,
         message_body: str,
         status: str = "SIMULATED_SENT",
-    ) -> dict[str, Any]:
+        dedupe_key: str | None = None,
+    ) -> dict[str, Any] | None:
+        """Record a message. Returns None when this exact update was already recorded."""
         notif_id = str(uuid.uuid4())
         if self._pool is not None:
             with self._pool.connection() as conn:
                 return conn.execute(
                     """
                     INSERT INTO notifications_outbox (
-                        id, grievance_id, channel, recipient_masked, message_body, status
-                    ) VALUES (%s, %s, %s, %s, %s, %s)
+                        id, grievance_id, channel, recipient_masked, message_body, status, dedupe_key
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (dedupe_key) DO NOTHING
                     RETURNING *
                     """,
-                    (notif_id, grievance_id, channel, recipient_masked, message_body, status),
+                    (notif_id, grievance_id, channel, recipient_masked, message_body, status, dedupe_key),
                 ).fetchone()
 
         with self._lock:
+            if dedupe_key and any(n.get("dedupe_key") == dedupe_key for n in self._notifications):
+                return None
             row = {
                 "id": notif_id,
                 "grievance_id": grievance_id,
@@ -1778,10 +1799,115 @@ class DatabaseRepository:
                 "recipient_masked": recipient_masked,
                 "message_body": message_body,
                 "status": status,
+                "dedupe_key": dedupe_key,
                 "created_at": datetime.now(timezone.utc),
             }
             self._notifications.append(row)
-            return row
+            return dict(row)
+
+    def get_notification(self, *, notification_id: str | None = None, dedupe_key: str | None = None) -> dict[str, Any] | None:
+        if self._pool is not None:
+            with self._pool.connection() as conn:
+                return conn.execute(
+                    "SELECT * FROM notifications_outbox WHERE id::text = %s OR dedupe_key = %s",
+                    (notification_id, dedupe_key),
+                ).fetchone()
+        for row in self._notifications:
+            if row["id"] == notification_id or (dedupe_key and row.get("dedupe_key") == dedupe_key):
+                return dict(row)
+        return None
+
+    def update_notification_status(self, notification_id: str, new_status: str, *, only_from: str) -> bool:
+        if self._pool is not None:
+            with self._pool.connection() as conn:
+                done = conn.execute(
+                    "UPDATE notifications_outbox SET status = %s WHERE id::text = %s AND status = %s",
+                    (new_status, str(notification_id), only_from),
+                )
+                return done.rowcount == 1
+        with self._lock:
+            for row in self._notifications:
+                if row["id"] == notification_id and row["status"] == only_from:
+                    row["status"] = new_status
+                    return True
+        return False
+
+    # ------------------------------------------------------------------
+    # Submission keys, supervisor alerts and unfinished deliveries
+    # ------------------------------------------------------------------
+    def find_submission(self, owner: str, key: str) -> str | None:
+        if self._pool is not None:
+            with self._pool.connection() as conn:
+                row = conn.execute(
+                    "SELECT grievance_id FROM submission_keys WHERE owner = %s AND idempotency_key = %s", (owner, key)
+                ).fetchone()
+                return row["grievance_id"] if row else None
+        return self._submission_keys.get((owner, key))
+
+    def create_supervisor_alert(self, grievance_id: str, level: str, reopened_count: int) -> bool:
+        """Returns False when the supervisor was already told about this."""
+        if self._pool is not None:
+            with self._pool.connection() as conn:
+                done = conn.execute(
+                    """
+                    INSERT INTO supervisor_alerts (grievance_id, level, reopened_count) VALUES (%s, %s, %s)
+                    ON CONFLICT (grievance_id, level, reopened_count) DO NOTHING
+                    """,
+                    (grievance_id, level, reopened_count),
+                )
+                return done.rowcount == 1
+        with self._lock:
+            key = (grievance_id, level, reopened_count)
+            if key in self._supervisor_alerts:
+                return False
+            self._supervisor_alerts[key] = {
+                "alert_id": str(uuid.uuid4()),
+                "grievance_id": grievance_id,
+                "level": level,
+                "reopened_count": reopened_count,
+                "created_at": datetime.now(timezone.utc),
+                "acknowledged_at": None,
+                "acknowledged_by": None,
+            }
+            return True
+
+    def list_supervisor_alerts(self, *, include_seen: bool = False) -> list[dict[str, Any]]:
+        if self._pool is not None:
+            with self._pool.connection() as conn:
+                return conn.execute(
+                    "SELECT * FROM supervisor_alerts WHERE %s OR acknowledged_at IS NULL ORDER BY created_at DESC",
+                    (include_seen,),
+                ).fetchall()
+        with self._lock:
+            rows = [dict(a) for a in self._supervisor_alerts.values() if include_seen or not a["acknowledged_at"]]
+        return sorted(rows, key=lambda a: a["created_at"], reverse=True)
+
+    def acknowledge_supervisor_alert(self, alert_id: str, who: str) -> dict[str, Any] | None:
+        """Returns the alert, or None when it does not exist or was already seen."""
+        if self._pool is not None:
+            with self._pool.connection() as conn:
+                return conn.execute(
+                    """
+                    UPDATE supervisor_alerts SET acknowledged_at = NOW(), acknowledged_by = %s
+                    WHERE alert_id::text = %s AND acknowledged_at IS NULL RETURNING *
+                    """,
+                    (who, alert_id),
+                ).fetchone()
+        with self._lock:
+            for alert in self._supervisor_alerts.values():
+                if alert["alert_id"] == alert_id and not alert["acknowledged_at"]:
+                    alert.update(acknowledged_at=datetime.now(timezone.utc), acknowledged_by=who)
+                    return dict(alert)
+        return None
+
+    def list_stuck_work_orders(self, status: str, older_than: datetime) -> list[dict[str, Any]]:
+        if self._pool is not None:
+            with self._pool.connection() as conn:
+                return conn.execute(
+                    "SELECT * FROM work_orders WHERE dispatch_status = %s AND created_at < %s ORDER BY created_at",
+                    (status, older_than),
+                ).fetchall()
+        return [dict(w) for w in self._work_orders if w["dispatch_status"] == status and w["created_at"] < older_than]
 
     def list_notifications(
         self, grievance_id: str | None = None, department_id: str | None = None

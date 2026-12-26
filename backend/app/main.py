@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from contextlib import asynccontextmanager
 import uuid
 
@@ -39,6 +40,10 @@ from app.services.idempotency import IdempotencyStore
 from app.services.otp_service import CitizenOtpProvider, get_otp_provider
 from app.services.request_metrics import RequestLogMiddleware, RequestMetrics
 from app.services.sla_service import sweep_open_grievances
+from app.services.webhook_service import resume_pending_work_orders
+
+
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -61,9 +66,10 @@ async def lifespan(app: FastAPI):
                 wait_seconds = interval
                 try:
                     await asyncio.to_thread(sweep_open_grievances, repo)
-                except Exception:
-                    # Keep periodic watchdog alive even if a transient DB poll fails.
-                    pass
+                    await asyncio.to_thread(resume_pending_work_orders, repo, cfg)
+                except Exception as exc:
+                    # Keep the periodic check alive even if the database is briefly away.
+                    logger.error("Periodic check failed (%s)", type(exc).__name__)
                 try:
                     await asyncio.to_thread(
                         repo.purge_expired_media_attachments,
@@ -123,6 +129,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         lifespan=lifespan,
     )
     app.state.submit_idempotency = IdempotencyStore()
+    app.state.outreach_idempotency = IdempotencyStore(ttl_seconds=120)
     app.state.request_metrics = RequestMetrics()
     app.state.ai_user_limiter = OfficerLoginRateLimiter(
         max_attempts=settings.ai_requests_per_user,

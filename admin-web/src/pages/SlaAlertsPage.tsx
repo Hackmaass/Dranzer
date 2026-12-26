@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CaseRow, PageSkeleton } from "../components/ui";
-import { api, type Category, type Department, type Grievance, type NotificationOutboxItem, type WorkOrder } from "../lib/api";
+import { api, type Category, type Department, type Grievance, type NotificationOutboxItem, type SupervisorAlert, type WorkOrder } from "../lib/api";
 import { formatDelivery } from "../lib/plainEnglish";
 
 interface SlaAlertsPageProps {
@@ -18,6 +18,7 @@ interface DelayData {
   stats: Awaited<ReturnType<typeof api.getSlaAlerts>>["historical_category_stats"];
   workOrders: WorkOrder[];
   messages: NotificationOutboxItem[];
+  supervisor: SupervisorAlert[];
 }
 
 export function SlaAlertsPage({
@@ -38,12 +39,13 @@ export function SlaAlertsPage({
 
   const load = useCallback(async () => {
     try {
-      const [sla, workOrders, messages] = await Promise.all([
+      const [sla, workOrders, messages, supervisor] = await Promise.all([
         api.getSlaAlerts(token),
         api.getWorkOrders(token),
         api.getNotifications(token),
+        api.getSupervisorAlerts(token).catch(() => []), // A department desk has no supervisor list.
       ]);
-      setData({ alerts: sla.alerts, stats: sla.historical_category_stats, workOrders, messages });
+      setData({ alerts: sla.alerts, stats: sla.historical_category_stats, workOrders, messages, supervisor });
       setFailed(false);
     } catch {
       setFailed(true);
@@ -66,6 +68,16 @@ export function SlaAlertsPage({
     } finally {
       setChecking(false);
     }
+  };
+
+  const act = async (work: () => Promise<unknown>, done: string) => {
+    try {
+      await work();
+      notify(done);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "That did not work. Please try again.");
+    }
+    await load();
   };
 
   if (!data && !failed) return <PageSkeleton />;
@@ -97,6 +109,30 @@ export function SlaAlertsPage({
           {checking ? "Checking…" : "Check deadlines now"}
         </button>
       </header>
+
+      {data.supervisor.length > 0 && (
+        <section>
+          <h2 className="section-title">Waiting for the supervisor ({data.supervisor.length})</h2>
+          <ul className="panel mt-4 max-h-96 divide-y divide-slate-200 overflow-y-auto">
+            {data.supervisor.map((a) => (
+              <li key={a.alert_id} className="flex items-center justify-between gap-4 px-6 py-3 text-sm">
+                <span>
+                  <span className="font-medium">{a.grievance_id}</span>{" "}
+                  {a.level === "BREACHED" ? "is past its deadline" : "is close to its deadline or was reopened"}
+                </span>
+                <button
+                  type="button"
+                  className="btn"
+                  aria-label={`Mark the alert for ${a.grievance_id} as seen`}
+                  onClick={() => void act(() => api.acknowledgeAlert(token, a.alert_id), "Marked as seen.")}
+                >
+                  Seen
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {data.alerts.length === 0 ? (
         <div className="panel p-6">
@@ -146,6 +182,10 @@ export function SlaAlertsPage({
               title: deptMap.get(w.department_id)?.department_name || w.department_id,
               detail: w.grievance_id,
               state: formatDelivery(w.dispatch_status),
+              retry:
+                w.dispatch_status === "FAILED"
+                  ? () => void act(() => api.retryWorkOrder(token, String(w.work_order_id)), "Sent again.")
+                  : undefined,
             }))}
           />
         </details>
@@ -158,6 +198,9 @@ export function SlaAlertsPage({
               title: n.message_body,
               detail: `${n.grievance_id} · ${n.recipient_masked}`,
               state: formatDelivery(n.status),
+              retry: n.status.startsWith("LIVE_FALLBACK_4")
+                ? () => void act(() => api.retryMessage(token, String(n.id)), "Sent again.")
+                : undefined,
             }))}
           />
         </details>
@@ -170,7 +213,7 @@ function Records({
   rows,
   empty,
 }: {
-  rows: Array<{ key: string; title: string; detail: string; state: string }>;
+  rows: Array<{ key: string; title: string; detail: string; state: string; retry?: () => void }>;
   empty: string;
 }) {
   if (rows.length === 0) return <p className="border-t border-slate-200 px-6 py-4 text-sm text-slate-600">{empty}</p>;
@@ -182,7 +225,14 @@ function Records({
             <span className="block">{row.title}</span>
             <span className="block text-xs text-slate-600">{row.detail}</span>
           </span>
-          <span className="shrink-0 text-slate-700">{row.state}</span>
+          <span className="shrink-0 text-right text-slate-700">
+            {row.state}
+            {row.retry && (
+              <button type="button" className="btn ml-3" onClick={row.retry}>
+                Try again
+              </button>
+            )}
+          </span>
         </li>
       ))}
     </ul>

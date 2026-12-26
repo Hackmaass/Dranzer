@@ -15,7 +15,7 @@ Every backend item from GPT's plan ([GPT_HANDOFF.md](GPT_HANDOFF.md) sections 3 
 | 5 | Nothing is filed without an explicit confirmation | Done | `test_known_gaps.py::test_confirmation_is_never_assumed` |
 | 6 | Draft signed and tied to the citizen, text and category | Partial | `test_draft_token_cannot_be_reused_or_forged`. Without a valid draft the server reads the text again instead of refusing. Place, photo and anonymity are not in the signature |
 | 7 | Unclear complaint: one question, then a person | Done | `test_follow_up.py`: English, Marathi and Hindi; never asked twice; danger is never delayed |
-| 8 | Resubmitting never creates a second case | Partial | `test_parallel_retries_make_one_ticket`. Kept in memory, so a server restart forgets it |
+| 8 | Resubmitting never creates a second case | Done | `test_parallel_retries_make_one_ticket`, `test_resubmitting_after_a_restart_returns_the_same_case` |
 | 9 | Paid AI calls are limited | Done | `limit_ai_use` in `security.py` |
 | 10 | Automatic rejection never happens | Done | No code path rejects a complaint |
 | **Answers and speech** | | | |
@@ -37,10 +37,11 @@ Every backend item from GPT's plan ([GPT_HANDOFF.md](GPT_HANDOFF.md) sections 3 
 | 23 | Resolved needs a note | Done | `test_known_gaps.py::test_resolved_needs_a_note` |
 | 24 | Dispute reopens the same case | Done | `test_lifecycle.py`; one shared rule in `case_lifecycle.py` |
 | 25 | Dispute reviewed by a different officer | Missing | Step 6 or later |
-| 26 | Work orders signed, retried, failures visible | Partial | `test_delivery.py`. A restart loses a pending retry. Step 8 |
-| 27 | Citizen messages: failures visible, never sent twice | Missing | Step 8 |
+| 26 | Work orders signed, retried, failures visible | Done | `test_delivery.py`, `test_a_restart_does_not_lose_a_work_order`. A repeat carries the same number, so the department can ignore it. Only tried with a fake receiver |
+| 27 | Citizen messages: failures visible, never sent twice | Done | `test_reliability.py`: refused messages can be retried; one that may have arrived is never repeated. No real message was sent |
 | 28 | Deadline check reads every open case | Done | `test_known_gaps.py::test_deadline_check_reads_every_open_case` |
-| 29 | Alert reaches a supervisor and is acknowledged | Missing | Step 8 |
+| 29 | Alert reaches a supervisor and is acknowledged | Done | `test_a_late_case_reaches_the_supervisor_until_seen`. Shown in the dashboard; no phone message to the supervisor |
+| 29a | 500+ cases and simultaneous updates | Partial | `test_600_cases_*`, `test_confirm_and_dispute_together_keep_one_answer`, `test_two_deadline_checks_*`. Two identical reports sent in the same second may not be grouped |
 | 30 | Priority explained: severity, urgency, people, vulnerable people | Done | `test_priority.py`: reasons shown to officers and kept in the audit log; claims are marked "not checked" and can never make a case critical |
 | 31 | Officer correction stored with a reason | Done | `test_delivery.py::test_officer_corrects_routine_to_sensitive` |
 | **Traces and operations** | | | |
