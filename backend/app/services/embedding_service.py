@@ -78,7 +78,10 @@ class EmbeddingService:
                     output_dimensionality=self.settings.embedding_dimensions,
                 ),
             )
-            return list(resp.embeddings[0].values)
+            vector = [float(v) for v in resp.embeddings[0].values]
+            if len(vector) != self.settings.embedding_dimensions or not all(map(math.isfinite, vector)):
+                raise ValueError("The embedding has the wrong shape")
+            return vector
         except Exception:
             return _deterministic_fallback_embedding(
                 safe_text, dims=self.settings.embedding_dimensions

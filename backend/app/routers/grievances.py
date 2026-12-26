@@ -39,6 +39,7 @@ from app.security import (
     twilio_signature,
     to_auth_uuid,
 )
+from app.services.ai_client import time_budget
 from app.services.access import officer_case, require_mover
 from app.services.audit_service import record_audit_event
 from app.services.embedding_service import EmbeddingService
@@ -53,7 +54,7 @@ from app.services.case_lifecycle import (
 )
 from app.services.follow_up import follow_up_question
 from app.services.holds import INTEGRITY_HOLD, released_reason, visible_department, waits_for_supervisor
-from app.services.geo_service import find_taluka, resolve_location_with_privacy
+from app.services.geo_service import find_taluka, local_coordinates, resolve_location_with_privacy
 from app.services.idempotency import IdempotencyStore
 from app.services.media_service import ALLOWED_IMAGE_TYPES, decode_audio_payload
 from app.services.priority_service import explain_priority
@@ -309,6 +310,7 @@ def submit_confirmed_grievance(
     repo: DatabaseRepository = Depends(get_repo),
 ) -> dict:
     """Create one ticket. The same Idempotency-Key from the same citizen returns the same ticket."""
+    body.geo_lat, body.geo_lng = local_coordinates(body.geo_lat, body.geo_lng)
     if not idempotency_key:
         return _create_grievance(body, user, cfg, repo)
     created: list[dict] = []
@@ -330,7 +332,13 @@ def submit_confirmed_grievance(
     return existing
 
 
-def _create_grievance(
+def _create_grievance(*args: Any, **kwargs: Any) -> dict:
+    cfg: Settings = args[2]
+    with time_budget(cfg.ai_submission_seconds):
+        return _file_grievance(*args, **kwargs)
+
+
+def _file_grievance(
     body: GrievanceSubmitRequest,
     user: AuthenticatedUser,
     cfg: Settings,

@@ -3,13 +3,32 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, StringConstraints, model_validator
+
+# Longer than a one-minute recording or a full page. Without a limit one person can keep the server busy.
+ComplaintText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=5, max_length=10_000)]
+Latitude = Annotated[float, Field(ge=-90, le=90, allow_inf_nan=False)]
+Longitude = Annotated[float, Field(ge=-180, le=180, allow_inf_nan=False)]
 
 
-class DemoTokenRequest(BaseModel):
+class Incoming(BaseModel):
+    """Anything sent to us. Characters that no database can store are left out first."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _drop_broken_characters(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        return {
+            key: value.replace("\x00", "").encode("utf-8", "ignore").decode("utf-8") if isinstance(value, str) else value
+            for key, value in data.items()
+        }
+
+
+class DemoTokenRequest(Incoming):
     role: str = "citizen"
     user_id: str | None = None
     name: str | None = None
@@ -17,7 +36,7 @@ class DemoTokenRequest(BaseModel):
     department_id: str | None = None
 
 
-class CitizenOtpStartRequest(BaseModel):
+class CitizenOtpStartRequest(Incoming):
     phone: str = Field(min_length=8, max_length=32)
 
 
@@ -26,13 +45,13 @@ class CitizenOtpStartResponse(BaseModel):
     message: str
 
 
-class CitizenOtpVerifyRequest(BaseModel):
+class CitizenOtpVerifyRequest(Incoming):
     phone: str = Field(min_length=8, max_length=32)
     code: str = Field(min_length=4, max_length=12)
     name: str | None = Field(default=None, max_length=120)
 
 
-class OfficerLoginRequest(BaseModel):
+class OfficerLoginRequest(Incoming):
     passcode: str = Field(min_length=1, max_length=256)
 
 
@@ -107,13 +126,13 @@ class HistoricalGrievanceOut(BaseModel):
     ai_auto_closed: bool
 
 
-class IntakeDraftRequest(BaseModel):
-    complaint_text: str = ""
+class IntakeDraftRequest(Incoming):
+    complaint_text: Annotated[str, StringConstraints(strip_whitespace=True, max_length=5000)] = ""
     language: Literal["en", "mr", "hi", "auto"] = "auto"
-    taluka: str | None = None
-    locality: str | None = None
-    geo_lat: float | None = None
-    geo_lng: float | None = None
+    taluka: str | None = Field(default=None, max_length=100)
+    locality: str | None = Field(default=None, max_length=200)
+    geo_lat: Latitude | None = None
+    geo_lng: Longitude | None = None
     attachment_id: str | None = None
     image_url: str | None = None
     # A 60-second recording is about 1.5 MB of base64.
@@ -152,29 +171,29 @@ class IntakeDraftResponse(BaseModel):
     )
 
 
-class GrievanceSubmitRequest(BaseModel):
-    raw_complaint_text: str = Field(min_length=5)
-    english_complaint_text: str = Field(min_length=5)
-    original_language: str = "en"
+class GrievanceSubmitRequest(Incoming):
+    raw_complaint_text: ComplaintText
+    english_complaint_text: ComplaintText
+    original_language: str = Field(default="en", max_length=20)
     category_id: str
     # Never filled in for the citizen: a wrong place sends the case to the wrong team.
-    broad_location_taluka: str | None = None
-    broad_location_locality: str | None = None
-    geo_lat: float | None = None
-    geo_lng: float | None = None
+    broad_location_taluka: str | None = Field(default=None, max_length=100)
+    broad_location_locality: str | None = Field(default=None, max_length=200)
+    geo_lat: Latitude | None = None
+    geo_lng: Longitude | None = None
     attachment_id: str | None = None
     image_url: str | None = None
     ai_image_assessment: str | None = None
     # A 60-second recording is about 1.5 MB of base64.
     audio_base64: str | None = Field(default=None, max_length=8_000_000)
     audio_mime_type: str | None = None
-    sentiment: str = "Neutral"
+    sentiment: str = Field(default="Neutral", max_length=50)
     confidence_score: float = Field(default=0.85, ge=0.0, le=1.0)
     anonymous: bool = False
-    citizen_name: str | None = None
-    citizen_phone: str | None = None
-    citizen_email: str | None = None
-    precise_address: str | None = None
+    citizen_name: str | None = Field(default=None, max_length=120)
+    citizen_phone: str | None = Field(default=None, max_length=32)
+    citizen_email: str | None = Field(default=None, max_length=254)
+    precise_address: str | None = Field(default=None, max_length=500)
     draft_token: str | None = Field(default=None, max_length=2000)
     confirmed_by_citizen: bool = False
 
@@ -228,22 +247,22 @@ class GrievanceOut(BaseModel):
     resolved_at: datetime | None = None
 
 
-class AssignUpdateRequest(BaseModel):
+class AssignUpdateRequest(Incoming):
     department_id: str | None = None
-    assigned_officer: str = Field(min_length=2)
-    reason: str = "Reassigned by officer"
+    assigned_officer: str = Field(min_length=2, max_length=120)
+    reason: str = Field(default="Reassigned by officer", max_length=1000)
 
 
-class CategoryCorrectionRequest(BaseModel):
+class CategoryCorrectionRequest(Incoming):
     category_id: str = Field(min_length=1, max_length=20)
     reason: str = Field(min_length=3, max_length=500)
 
 
-class WorkOrderCompletionRequest(BaseModel):
+class WorkOrderCompletionRequest(Incoming):
     summary: str = Field(min_length=3, max_length=1000)
 
 
-class StatusUpdateRequest(BaseModel):
+class StatusUpdateRequest(Incoming):
     status: Literal[
         "Submitted",
         "In Review",
@@ -252,44 +271,44 @@ class StatusUpdateRequest(BaseModel):
         "Closed",
         "Escalated",
     ]
-    resolution_text: str | None = None
+    resolution_text: str | None = Field(default=None, max_length=2000)
     after_attachment_id: str | None = None
     after_image_url: str | None = None
 
 
-class DisputeRequest(BaseModel):
+class DisputeRequest(Incoming):
     action: Literal["confirm", "dispute"]
-    reason: str | None = None
+    reason: str | None = Field(default=None, max_length=1000)
 
 
-class WorkOrderCreateRequest(BaseModel):
+class WorkOrderCreateRequest(Incoming):
     grievance_id: str
     department_id: str | None = None
-    notes: str = "Dispatched from Admin Command Centre"
+    notes: str = Field(default="Dispatched from Admin Command Centre", max_length=1000)
 
 
-class DuplicateGroupUpdateRequest(BaseModel):
+class DuplicateGroupUpdateRequest(Incoming):
     status: Literal["CONFIRMED", "DISMISSED"]
 
 
-class TTSRequest(BaseModel):
+class TTSRequest(Incoming):
     text: str = Field(min_length=1, max_length=2000)
     language: Literal["en", "mr", "hi"] = "en"
 
 
-class CitizenNotifyRequest(BaseModel):
+class CitizenNotifyRequest(Incoming):
     channels: list[Literal["whatsapp", "sms", "voice_call", "email"]] = Field(
         default_factory=lambda: ["whatsapp"]
     )
     custom_message: str | None = Field(default=None, max_length=600)
 
 
-class AssistantTurn(BaseModel):
+class AssistantTurn(Incoming):
     role: Literal["user", "assistant"]
     content: str = Field(min_length=1, max_length=2000)
 
 
-class CommandAssistantRequest(BaseModel):
+class CommandAssistantRequest(Incoming):
     question: str = Field(min_length=2, max_length=1500)
     active_grievance_id: str | None = None
     history: list[AssistantTurn] = Field(default_factory=list, max_length=12)

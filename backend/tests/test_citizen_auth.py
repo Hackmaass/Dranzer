@@ -131,6 +131,7 @@ def test_twilio_verify_http_400_and_429_error_mapping(
         twilio_api_key_sid="SK" + "c" * 32,
         twilio_api_key_secret="super-secret-twilio-key-9999",
         twilio_verify_service_sid="VA" + "d" * 32,
+        database_url="postgresql://db.invalid/nivaran",
     )
     provider = TwilioVerifyProvider(cfg)
 
@@ -165,7 +166,7 @@ def test_twilio_verify_http_400_and_429_error_mapping(
     from app import config, db
     from app.services import otp_service
 
-    repo = DatabaseRepository(cfg)
+    repo = DatabaseRepository(cfg.model_copy(update={"database_url": ""}))
     app = create_app(settings_override=cfg)
     app.dependency_overrides[config.get_settings] = lambda: cfg
     app.dependency_overrides[db.get_repo] = lambda: repo
@@ -763,7 +764,9 @@ def test_dev_mock_otp_atomicity_expiry_and_single_consumer(
 
 
 def test_otp_rate_limiting_atomic_under_concurrent_ip_and_phone_flood() -> None:
-    cfg = _make_mock_settings(citizen_otp_max_attempts=2, trusted_proxy_ips="testclient")
+    cfg = _make_mock_settings(
+        citizen_otp_max_attempts=2, citizen_otp_network_max_attempts=2, trusted_proxy_ips="testclient"
+    )
     repo = DatabaseRepository(cfg)
     app = create_app(settings_override=cfg)
     from app import config, db

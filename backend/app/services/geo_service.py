@@ -62,6 +62,11 @@ def find_taluka(taluka: str | None, lat: float | None, lng: float | None) -> str
     return nearest if inside else None
 
 
+def local_coordinates(lat: float | None, lng: float | None) -> tuple[float | None, float | None]:
+    """A phone that reports a place far from the district is wrong or pretending. The named place is used instead."""
+    return (lat, lng) if find_taluka(None, lat, lng) else (None, None)
+
+
 def nearest_taluka(lat: float, lng: float) -> str:
     """Return the closest taluka centroid for a GPS coordinate pair."""
     best_name = ""

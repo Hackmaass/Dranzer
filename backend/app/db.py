@@ -12,6 +12,7 @@ from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
 from threading import RLock, local
+from time import monotonic
 from collections.abc import Callable, Iterator
 from typing import Any
 
@@ -197,12 +198,25 @@ class DatabaseRepository:
         def _configure(conn: Any) -> None:
             register_vector(conn)
 
+        used: dict[int, float] = {}
+
+        def _check(conn: Any) -> None:
+            """Replace a connection that a database restart cut. One used in the last second is trusted."""
+            now = monotonic()
+            if now - used.get(id(conn), 0.0) > 1.0:
+                ConnectionPool.check_connection(conn)
+            used[id(conn)] = now
+            if len(used) > 100:
+                used.clear()
+
         self._pool = ConnectionPool(
             conninfo=self.settings.database_url,
             min_size=1,
             max_size=8,
-            kwargs={"row_factory": dict_row},
+            timeout=5.0,  # The longest a request waits for a free or new connection.
+            kwargs={"row_factory": dict_row, "connect_timeout": 5},
             configure=_configure,
+            check=_check,
         )
 
     def _load_csv_fallback(self) -> None:

@@ -7,8 +7,11 @@ import logging
 from contextlib import asynccontextmanager
 import uuid
 
-from fastapi import Depends, FastAPI, HTTPException, Request, status
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+import psycopg
 
 from app.config import Settings, get_settings
 from app.db import DatabaseRepository, get_repo
@@ -103,7 +106,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         window_seconds=settings.officer_login_window_seconds,
     )
     citizen_otp_ip_limiter = OfficerLoginRateLimiter(
-        max_attempts=settings.citizen_otp_max_attempts,
+        max_attempts=settings.citizen_otp_network_max_attempts,
         window_seconds=settings.citizen_otp_window_seconds,
     )
     citizen_otp_phone_limiter = OfficerLoginRateLimiter(
@@ -115,7 +118,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         window_seconds=settings.anonymous_session_window_seconds,
     )
     media_upload_ip_limiter = OfficerLoginRateLimiter(
-        max_attempts=settings.media_upload_max_requests,
+        max_attempts=settings.media_upload_network_max_requests,
         window_seconds=settings.media_upload_window_seconds,
     )
     media_upload_user_limiter = OfficerLoginRateLimiter(
@@ -142,6 +145,27 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     app.state.media_upload_ip_limiter = media_upload_ip_limiter
     app.state.media_upload_user_limiter = media_upload_user_limiter
 
+    @app.exception_handler(RequestValidationError)
+    async def _refuse_input(_request: Request, exc: RequestValidationError) -> JSONResponse:
+        # Without the value itself: it may be private, and some values cannot be written as JSON.
+        return JSONResponse(
+            status_code=422,
+            content={"detail": [{"type": e["type"], "loc": list(e["loc"]), "msg": e["msg"]} for e in exc.errors()]},
+        )
+
+    @app.exception_handler(psycopg.DataError)
+    async def _refuse_value(_request: Request, _exc: psycopg.DataError) -> JSONResponse:
+        return JSONResponse(status_code=422, content={"detail": "One of the values is not valid."})
+
+    @app.exception_handler(psycopg.OperationalError)
+    async def _database_away(_request: Request, exc: psycopg.OperationalError) -> JSONResponse:
+        logger.error("Database unavailable (%s)", type(exc).__name__)
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "The service is not available right now. Nothing was saved. Please try again soon."},
+            headers={"Retry-After": "10"},
+        )
+
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.allowed_origins_list or ["*"],
@@ -161,12 +185,17 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
 
     @app.get("/api/health", tags=["system"])
     def health(
+        response: Response,
         cfg: Settings = Depends(get_settings),
         repo: DatabaseRepository = Depends(get_repo),
     ) -> dict:
-        db_status = repo.health_check()
+        try:
+            db_status = repo.health_check()
+        except psycopg.OperationalError:
+            db_status = {"backend": "unavailable"}
+            response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
         return {
-            "status": "ok",
+            "status": "ok" if response.status_code != 503 else "database unavailable",
             "app": cfg.app_name,
             "env": cfg.app_env,
             "database": db_status,

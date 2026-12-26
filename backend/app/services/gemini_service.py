@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 from typing import Any
 
 from google.genai import types
@@ -20,6 +21,35 @@ from app.services.routing_service import UNSURE, fallback_category_id, suggest_r
 logger = logging.getLogger(__name__)
 
 _LEVELS = {"LOW", "MEDIUM", "HIGH", "CRITICAL"}
+_LANGUAGES = {"en", "mr", "hi"}
+
+
+def _plain_reading(reply: Any, *, language: str, has_image: bool) -> dict[str, Any]:
+    """Only the fields we asked for, each of the type we asked for. A model may return anything."""
+    if not isinstance(reply, dict):
+        raise ValueError("The reply is not a reading")
+
+    def text(key: str) -> str:
+        value = reply.get(key)
+        return value.strip() if isinstance(value, str) else ""
+
+    confidence = reply.get("confidence_score")
+    usable = isinstance(confidence, (int, float)) and not isinstance(confidence, bool) and math.isfinite(confidence)
+    missing = reply.get("missing_details")
+    missing = [missing] if isinstance(missing, str) else missing if isinstance(missing, list) else []
+    spoken = text("detected_language")
+    if spoken not in _LANGUAGES:
+        written_in_devanagari = any("\u0900" <= letter <= "\u097f" for letter in text("transcript_text"))
+        spoken = language if language in _LANGUAGES else "mr" if written_in_devanagari else "en"
+    return {
+        "detected_language": spoken,
+        **{key: text(key) for key in ("transcript_text", "english_complaint_text", "suggested_category_id", "urgency")},
+        "sentiment": text("sentiment") or "Concerned",
+        "confidence_score": float(confidence) if usable else 0.0,
+        "missing_details": [item.strip() for item in missing if isinstance(item, str) and item.strip()][:10],
+        "ai_summary": text("ai_summary"),
+        "ai_image_assessment": (text("ai_image_assessment") or None) if has_image else None,
+    }
 
 
 class GeminiService:
@@ -197,13 +227,13 @@ Return strict JSON matching this schema:
                     temperature=0.1,
                 ),
             )
-            data = json.loads(resp.text)
+            data = _plain_reading(json.loads(resp.text), language=language, has_image=bool(image_bytes))
             data["transcript_text"] = scrub_pii(str(data.get("transcript_text") or scrubbed_input))
             data["english_complaint_text"] = scrub_pii(
                 str(data.get("english_complaint_text") or data["transcript_text"])
             )
             # Model output is untrusted: an unknown category goes to a human, never to a default department.
-            confidence = min(1.0, max(0.0, float(data.get("confidence_score") or 0.0)))
+            confidence = min(1.0, max(0.0, data["confidence_score"]))
             if data.get("suggested_category_id") not in {c["category_id"] for c in categories}:
                 data["suggested_category_id"] = fallback_category_id(categories)
                 confidence = min(confidence, UNSURE)

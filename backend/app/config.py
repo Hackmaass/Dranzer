@@ -39,9 +39,12 @@ class Settings(BaseSettings):
     officer_login_window_seconds: int = 300
     citizen_otp_max_attempts: int = 5
     citizen_otp_window_seconds: int = 300
-    anonymous_session_max_requests: int = 10
+    # Many people share one Wi-Fi or mobile address. The limit for one phone number above stays low.
+    citizen_otp_network_max_attempts: int = 30
+    anonymous_session_max_requests: int = 100
     anonymous_session_window_seconds: int = 300
     media_upload_max_requests: int = 20
+    media_upload_network_max_requests: int = 200
     media_upload_window_seconds: int = 300
     # Calls that spend Gemini, Sarvam or ElevenLabs credit. The network limit is higher because
     # many people can share one address (public Wi-Fi, mobile networks).
@@ -78,6 +81,8 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-3.5-flash-lite"
     gemini_embedding_model: str = "gemini-embedding-2"
     gemini_timeout_seconds: float = 20.0
+    # All AI calls for one submitted complaint together. When it is used up, the fixed rules take over.
+    ai_submission_seconds: float = 25.0
     tts_timeout_seconds: float = 10.0
     embedding_dimensions: int = 768
 
@@ -247,6 +252,10 @@ class Settings(BaseSettings):
                     f"{env_key}={workers} is unsupported in APP_ENV={env_label} with process-local "
                     "rate limiters; run a single worker (--workers 1) until a shared store is configured."
                 )
+        if not self.has_postgres:
+            raise RuntimeError(
+                f"Missing DATABASE_URL for APP_ENV={env_label}. Without it every complaint is lost on a restart."
+            )
 
 
 @lru_cache(maxsize=1)

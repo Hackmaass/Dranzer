@@ -169,6 +169,7 @@ def test_desk_passcodes_are_checked_on_a_live_server(settings):
             "app_env": "production",
             "citizen_otp_provider": "twilio",
             "demo_officer_passcode": "strong-supervisor-passcode-01",
+            "database_url": "postgresql://db.invalid/nivaran",
         }
     )
     live.model_copy(update={"department_officer_passcodes": PASSCODES}).validate_security_config()
