@@ -134,8 +134,19 @@ def get_full_ticket_dossier(
         "identity_protected": bool(g.get("identity_hiding") or g.get("sensitive")),
     }
 
+    audit_logs = repo.list_audit_logs(grievance_id=grievance_id, limit=100)
+    # The reasons as they were when the priority was set, not a fresh guess.
+    explained = next(
+        (
+            log["metadata"]["priority"]
+            for log in reversed(audit_logs)
+            if isinstance(log.get("metadata"), dict) and log["metadata"].get("priority")
+        ),
+        None,
+    )
     return {
         "grievance": g,
+        "priority_explained": explained,
         "category": cat,
         "department": dept,
         "vault_summary": vault_summary,
@@ -143,7 +154,7 @@ def get_full_ticket_dossier(
         "duplicate_cluster": duplicate_cluster,
         "work_orders": repo.list_work_orders(grievance_id=grievance_id),
         "notifications": repo.list_notifications(grievance_id=grievance_id),
-        "audit_logs": repo.list_audit_logs(grievance_id=grievance_id, limit=100),
+        "audit_logs": audit_logs,
         "category_historical_stats": sla_stats,
     }
 

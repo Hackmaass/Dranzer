@@ -53,6 +53,7 @@ from app.services.follow_up import follow_up_question
 from app.services.geo_service import find_taluka, resolve_location_with_privacy
 from app.services.idempotency import IdempotencyStore
 from app.services.media_service import ALLOWED_IMAGE_TYPES, decode_audio_payload
+from app.services.priority_service import explain_priority
 from app.services.routing_service import (
     alleges_corruption,
     authorize_route,
@@ -633,9 +634,11 @@ def correct_grievance_category(
     created = existing["created_at"]
     if isinstance(created, str):
         created = datetime.fromisoformat(created)
-    priority = str(cat["default_priority"])
-    if sensitive and priority not in {"HIGH", "CRITICAL"}:
-        priority = "HIGH"
+    explained = explain_priority(
+        category=cat,
+        text=f"{existing['raw_complaint_text']}\n{existing['english_complaint_text']}",
+        safety_hold=sensitive,
+    )
     geo = resolve_location_with_privacy(
         taluka=existing["broad_location_taluka"],
         locality=existing["broad_location_locality"],
@@ -649,7 +652,7 @@ def correct_grievance_category(
             "category_id": cat["category_id"],
             "department_id": cat["responsible_department_id"],
             "assigned_officer": cat["default_assignee"],
-            "priority": priority,
+            "priority": explained["level"],
             "sla_days": int(cat["sla_days"]),
             "due_at": created + timedelta(days=int(cat["sla_days"])),
             "sensitive": sensitive,
@@ -680,6 +683,7 @@ def correct_grievance_category(
             "from_category": existing["category_id"],
             "to_category": cat["category_id"],
             "ai_confidence": float(existing["confidence_score"]),
+            "priority": explained,
         },
     )
     if updated:

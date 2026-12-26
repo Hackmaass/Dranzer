@@ -41,7 +41,7 @@ Every backend item from GPT's plan ([GPT_HANDOFF.md](GPT_HANDOFF.md) sections 3 
 | 27 | Citizen messages: failures visible, never sent twice | Missing | Step 8 |
 | 28 | Deadline check reads every open case | Done | `test_known_gaps.py::test_deadline_check_reads_every_open_case` |
 | 29 | Alert reaches a supervisor and is acknowledged | Missing | Step 8 |
-| 30 | Priority explained: severity, urgency, people, vulnerable people | Missing | Step 5 |
+| 30 | Priority explained: severity, urgency, people, vulnerable people | Done | `test_priority.py`: reasons shown to officers and kept in the audit log; claims are marked "not checked" and can never make a case critical |
 | 31 | Officer correction stored with a reason | Done | `test_delivery.py::test_officer_corrects_routine_to_sensitive` |
 | **Traces and operations** | | | |
 | 32 | No citizen's words in a trace | Done | `test_known_gaps.py::test_private_words_stay_out_of_the_trace` |

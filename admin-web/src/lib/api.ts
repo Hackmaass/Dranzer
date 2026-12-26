@@ -118,8 +118,20 @@ export interface FullPrecedentCase extends HistoricalGrievance {
   similarity?: number | null;
 }
 
+export interface PriorityExplained {
+  level: string;
+  safety_rule: boolean;
+  factors: {
+    name: "severity" | "urgency" | "people_affected" | "vulnerable_people";
+    points: number;
+    verified: boolean;
+    reason: string;
+  }[];
+}
+
 export interface FullTicketDossier {
   grievance: Grievance;
+  priority_explained?: PriorityExplained | null;
   category: Category | null;
   department: Department | null;
   vault_summary: {

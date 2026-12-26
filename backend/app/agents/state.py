@@ -56,6 +56,7 @@ class GrievanceAgentState(TypedDict, total=False):
     ai_auto_closed: bool
     status: str
     priority: str
+    priority_explained: dict[str, Any]
     assigned_officer: str
     policy_gate_reason: str
     resolution_actor: str

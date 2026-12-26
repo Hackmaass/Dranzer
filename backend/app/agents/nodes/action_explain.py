@@ -138,6 +138,7 @@ def make_action_explain_node(
                     "mock_webhook_id": dept["mock_webhook_id"],
                     "retrieved_cases": [c["grievance_id"] for c in state.get("retrieved_case_ids", [])],
                     "duplicate_group_id": state.get("duplicate_group_id"),
+                    "priority": state.get("priority_explained"),
                 },
             )
 

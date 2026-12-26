@@ -8,6 +8,7 @@ from app.agents.state import GrievanceAgentState
 from app.config import Settings
 from app.services.geo_service import resolve_location_with_privacy
 from app.services.observability import TraceSession
+from app.services.priority_service import explain_priority
 
 
 def evaluate_policy_gate(
@@ -19,6 +20,7 @@ def evaluate_policy_gate(
     citizen_anonymous: bool,
     safety_hold_reason: str | None = None,
     official_answer: str | None = None,
+    complaint_text: str = "",
 ) -> dict[str, Any]:
     """Deterministic policy enforcement — never delegates safety gates to an LLM."""
     sensitive = bool(category_row["sensitive"])
@@ -26,13 +28,13 @@ def evaluate_policy_gate(
     auto_allowed = bool(category_row["auto_resolution_allowed"])
     effective_identity_hiding = cat_identity_hiding or citizen_anonymous
 
-    base_priority = str(category_row["default_priority"])
-    if sensitive and base_priority not in {"HIGH", "CRITICAL"}:
-        priority = "HIGH"
-    elif duplicate_cluster_size >= 3 and base_priority == "MEDIUM":
-        priority = "HIGH"
-    else:
-        priority = base_priority
+    explained = explain_priority(
+        category=category_row,
+        text=complaint_text,
+        linked_reports=duplicate_cluster_size,
+        safety_hold=bool(safety_hold_reason),
+    )
+    priority = explained["level"]
 
     if sensitive or cat_identity_hiding or not auto_allowed or safety_hold_reason:
         return {
@@ -43,6 +45,7 @@ def evaluate_policy_gate(
             "ai_auto_closed": False,
             "status": "In Review",
             "priority": priority,
+            "priority_explained": explained,
             "resolution_actor": "NOT_RESOLVED",
             "resolution_text": None,
             "policy_gate_reason": (
@@ -87,6 +90,7 @@ def evaluate_policy_gate(
             "ai_auto_closed": False,
             "status": "In Review",
             "priority": priority,
+            "priority_explained": explained,
             "resolution_actor": "NOT_RESOLVED",
             "resolution_text": None,
             "policy_gate_reason": (
@@ -104,6 +108,7 @@ def evaluate_policy_gate(
             "ai_auto_closed": False,
             "status": "In Review",
             "priority": priority,
+            "priority_explained": explained,
             "resolution_actor": "NOT_RESOLVED",
             "resolution_text": None,
             "policy_gate_reason": (
@@ -121,6 +126,7 @@ def evaluate_policy_gate(
         "ai_auto_closed": False,
         "status": "In Progress",
         "priority": priority,
+        "priority_explained": explained,
         "resolution_actor": "NOT_RESOLVED",
         "resolution_text": None,
         "policy_gate_reason": (
@@ -156,6 +162,7 @@ def make_policy_gate_node(settings: Settings, tracer: TraceSession):
                 citizen_anonymous=bool(state.get("anonymous", False)),
                 safety_hold_reason=state.get("safety_hold_reason"),
                 official_answer=state.get("official_answer"),
+                complaint_text=f"{state['raw_complaint_text']}\n{state['english_complaint_text']}",
             )
 
             geo = resolve_location_with_privacy(

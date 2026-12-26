@@ -310,6 +310,17 @@ export function CaseDetailPage({
                 <p className="prose-line mt-1">{g.english_complaint_text}</p>
               </div>
             )}
+            {dossier?.priority_explained && (
+              <div className="mt-4 border-t border-slate-200 pt-4">
+                <h3 className="text-sm font-semibold text-slate-600">Why this is {priorityLabel(g.priority)}</h3>
+                <ul className="mt-1 list-disc space-y-1 pl-5">
+                  {dossier.priority_explained.safety_rule && <li>A safety rule keeps this case at high priority or above.</li>}
+                  {dossier.priority_explained.factors.map((f) => (
+                    <li key={f.name}>{f.reason}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {g.dispute_reason && (
               <div className="mt-4 rounded-lg bg-amber-50 p-4 text-amber-900">
                 <h3 className="text-sm font-semibold">
