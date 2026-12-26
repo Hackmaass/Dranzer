@@ -1,0 +1,4 @@
+# Datasets, the locked test set and trained models stay on this machine.
+data/
+models/
+__pycache__/

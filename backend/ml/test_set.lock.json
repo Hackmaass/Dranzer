@@ -1,0 +1,27 @@
+{
+  "file": "data/test/locked_test_set.jsonl",
+  "sha256": "f1c12d48cc3996d7ec80a93de27fffdab009a14e748c30942d96353420a53a24",
+  "rows": 1000,
+  "slices": {
+    "marathi": 200,
+    "hindi": 200,
+    "english": 200,
+    "mixed": 150,
+    "sensitive": 150,
+    "unclear": 100
+  },
+  "sources": {
+    "written": 777,
+    "civicassist": 223
+  },
+  "sensitive_by_category": {
+    "C010": 32,
+    "C017": 34,
+    "C017/C026": 3,
+    "C018": 28,
+    "C018/C026": 1,
+    "C026": 28,
+    "C030": 24
+  },
+  "locked_on": "2026-12-26"
+}
