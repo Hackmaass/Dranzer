@@ -285,6 +285,7 @@ export const citizenApi = {
       attachment_id?: string | null;
       audio_base64?: string | null;
       audio_mime_type?: string | null;
+      audio_seconds?: number;
       follow_up_answer?: string;
       anonymous: boolean;
     }

@@ -34,6 +34,16 @@ def main() -> int:
             ),
         ),
         (
+            "Sarvam speech",
+            cfg.sarvam_api_key,
+            lambda: httpx.post(
+                "https://api.sarvam.ai/text-to-speech",
+                headers={"api-subscription-key": cfg.sarvam_api_key.strip()},
+                json={"text": "नमस्कार", "language_code": "mr-IN", "model": "bulbul:v4-flash"},
+                timeout=20,
+            ),
+        ),
+        (
             "ElevenLabs speech",
             cfg.elevenlabs_api_key,
             lambda: httpx.post(

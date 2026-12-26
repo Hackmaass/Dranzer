@@ -108,6 +108,7 @@ export function ChatIntakeScreen({ active, language, categories, onSubmitted, on
         attachment_id: photo ? uploaded.current?.id : null,
         audio_base64: answer === undefined ? clip?.base64 : undefined,
         audio_mime_type: answer === undefined ? clip?.mimeType : undefined,
+        audio_seconds: answer === undefined ? clip?.seconds : undefined,
         anonymous,
       });
       if (!isSessionCurrent(session)) return;

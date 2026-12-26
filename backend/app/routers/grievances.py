@@ -52,7 +52,7 @@ from app.services.case_lifecycle import (
 from app.services.follow_up import follow_up_question
 from app.services.geo_service import find_taluka, resolve_location_with_privacy
 from app.services.idempotency import IdempotencyStore
-from app.services.media_service import ALLOWED_IMAGE_TYPES
+from app.services.media_service import ALLOWED_IMAGE_TYPES, decode_audio_payload
 from app.services.routing_service import (
     alleges_corruption,
     authorize_route,
@@ -66,6 +66,7 @@ from app.services.notification_service import (
     dispatch_custom_outreach,
 )
 
+from app.services.sarvam_service import transcribe
 from app.services.webhook_service import dispatch_department_work_order
 
 logger = logging.getLogger(__name__)
@@ -159,14 +160,21 @@ def create_intake_draft(
         img_mime = str(attachment["content_type"])
 
     answer = (body.follow_up_answer or "").strip()
-    complaint_text = f"{body.complaint_text}\n{answer}".strip()
+    # Sarvam listens first. If it cannot, the recording goes to Gemini with the rest of the draft.
+    audio_base64 = body.audio_base64
+    clip = decode_audio_payload(audio_base64, body.audio_mime_type)
+    heard = transcribe(cfg, *clip, body.language, seconds=body.audio_seconds) if clip else None
+    if heard:
+        audio_base64 = None
+    spoken = heard.text if heard else ""
+    complaint_text = "\n".join(part for part in (spoken, body.complaint_text.strip(), answer) if part)
     analysis = gemini.analyze_intake(
         complaint_text=complaint_text,
         categories=categories,
         taluka=body.taluka,
         locality=body.locality,
-        language=body.language,
-        audio_base64=body.audio_base64,
+        language=heard.language if heard and heard.language and body.language == "auto" else body.language,
+        audio_base64=audio_base64,
         audio_mime_type=body.audio_mime_type,
         image_bytes=img_bytes,
         image_mime_type=img_mime,

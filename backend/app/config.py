@@ -43,7 +43,7 @@ class Settings(BaseSettings):
     anonymous_session_window_seconds: int = 300
     media_upload_max_requests: int = 20
     media_upload_window_seconds: int = 300
-    # Calls that spend Gemini or ElevenLabs credit. The network limit is higher because
+    # Calls that spend Gemini, Sarvam or ElevenLabs credit. The network limit is higher because
     # many people can share one address (public Wi-Fi, mobile networks).
     ai_requests_per_user: int = 30
     ai_requests_per_network: int = 300
@@ -80,6 +80,10 @@ class Settings(BaseSettings):
     gemini_timeout_seconds: float = 20.0
     tts_timeout_seconds: float = 10.0
     embedding_dimensions: int = 768
+
+    # Sarvam speech in and out (Marathi, Hindi, English)
+    sarvam_api_key: str = ""
+    sarvam_timeout_seconds: float = 12.0
 
     # ElevenLabs TTS
     elevenlabs_api_key: str = ""
@@ -132,6 +136,10 @@ class Settings(BaseSettings):
     @property
     def has_gemini(self) -> bool:
         return bool(self.gemini_api_key.strip())
+
+    @property
+    def has_sarvam(self) -> bool:
+        return bool(self.sarvam_api_key.strip()) and not is_placeholder_secret(self.sarvam_api_key)
 
     @property
     def has_elevenlabs(self) -> bool:

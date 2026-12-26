@@ -168,6 +168,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
                 "postgres": cfg.has_postgres,
                 "remote_storage": cfg.has_remote_storage,
                 "gemini": cfg.has_gemini,
+                "sarvam": cfg.has_sarvam,
                 "elevenlabs": cfg.has_elevenlabs,
                 "langfuse": cfg.has_langfuse,
                 "modal": cfg.has_modal,

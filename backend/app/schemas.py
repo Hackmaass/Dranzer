@@ -119,6 +119,7 @@ class IntakeDraftRequest(BaseModel):
     # A 60-second recording is about 1.5 MB of base64.
     audio_base64: str | None = Field(default=None, max_length=8_000_000)
     audio_mime_type: str | None = None
+    audio_seconds: float | None = Field(default=None, ge=0, le=120)
     # Sent once, with the answer to follow_up_question. After that no question is asked again.
     follow_up_answer: str | None = Field(default=None, max_length=1000)
     anonymous: bool = False

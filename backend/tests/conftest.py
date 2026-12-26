@@ -24,6 +24,7 @@ def settings() -> Settings:
         dev_citizen_mock_otp="123456",
         database_url="",
         gemini_api_key="",
+        sarvam_api_key="",
         elevenlabs_api_key="",
         langfuse_public_key="",
         langfuse_secret_key="",
