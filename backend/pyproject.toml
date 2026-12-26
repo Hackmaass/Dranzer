@@ -30,3 +30,4 @@ dev = [
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
+markers = ["memory_only: looks inside the in-memory store, so it is skipped on PostgreSQL"]

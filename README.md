@@ -85,6 +85,8 @@ gives each department its own passcode, and that desk sees only its own cases.
 
 ```bash
 cd backend && uv run pytest -q                                      # no network or keys needed
+# the same tests on a real, empty PostgreSQL with pgvector on this computer; never use the real database
+cd backend && TEST_POSTGRES_URL=postgresql://postgres@127.0.0.1:5432/postgres TEST_POSTGRES_DISPOSABLE=1 uv run pytest -q
 cd backend && uv run python evals/eval_suite.py --strict            # safety, routing and privacy measurements
 cd backend && uv run python scripts/verify_demo_scenarios.py --local # the three demo stories; needs a Gemini key
 cd backend && uv run python scripts/check_keys.py                   # which keys work, without showing them

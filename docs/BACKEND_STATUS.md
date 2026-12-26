@@ -47,7 +47,7 @@ Every backend item from GPT's plan ([GPT_HANDOFF.md](GPT_HANDOFF.md) sections 3 
 | **Traces and operations** | | | |
 | 32 | No citizen's words in a trace | Done | `test_traces.py`: only listed fields are sent, everything else is withheld |
 | 33 | Trace shows Intake, RAG, Policy, Decision, Action | Partial | `test_traces.py` records everything that would leave the server. Private cases get no public link and no topic. Not checked with real Langfuse keys |
-| 34 | Real PostgreSQL and pgvector run | Missing | Step 12 |
+| 34 | Real PostgreSQL and pgvector run | Done | The whole test suite passes on a throwaway PostgreSQL with pgvector (6 tests that look inside memory are skipped), plus `test_postgres_live.py`: upgrade from migration 003, restart, same tables from both SQL files. It found and fixed a freeze when more than eight requests came at once. Not run on Supabase itself |
 | 35 | District names and coordinates in one settings file | Partial | `data/district.json`, `test_district.py`; the app and dashboard read it through `GET /api/district`. The phone call script still says "Nanded" (friend's part), and so do the demo stories |
 | 36 | Redis cache, self-training, MCP server, state-wide rollout | Not planned | Owner's decision |
 | 37 | Several departments on one incident | Not started | Ask the owner first |

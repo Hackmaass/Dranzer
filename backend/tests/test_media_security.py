@@ -425,6 +425,7 @@ def test_attachment_ownership_tampering_and_anonymous_lifecycle(
     assert client.get(f"/api/grievances/{anon_gid}/media/before", headers=citizen_headers).status_code == 403
 
 
+@pytest.mark.memory_only
 def test_after_repair_evidence_and_supabase_storage_path(
     client: TestClient,
     citizen_headers: dict[str, str],
@@ -562,6 +563,7 @@ def test_after_repair_evidence_and_supabase_storage_path(
     assert len(media_service.validate_object_key(before_att["object_key"])) > 0
 
 
+@pytest.mark.memory_only
 def test_legacy_evidence_backfill_dry_run_apply_idempotency_and_auth(
     client: TestClient,
     citizen_headers: dict[str, str],

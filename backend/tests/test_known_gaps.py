@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 
+import pytest
+
 from app.agents import graph
 from app.services.sla_service import sweep_open_grievances
 
@@ -72,6 +74,7 @@ def test_missing_department_is_not_replaced(client, repo, citizen_headers, monke
     assert res.status_code >= 400 or res.json()["department_id"] != "D001"
 
 
+@pytest.mark.memory_only
 def test_safety_survives_new_category_ids(client, repo, citizen_headers):
     renamed = {f"X{cid}": {**row, "category_id": f"X{cid}"} for cid, row in repo._categories.items()}
     repo._categories = renamed
@@ -90,6 +93,7 @@ def test_private_cases_are_not_clustered(client, citizen_headers):
     assert second["duplicate_group_id"] is None
 
 
+@pytest.mark.memory_only
 def test_deadline_check_reads_every_open_case(client, repo, citizen_headers):
     case = submit(client, citizen_headers, "Large pothole on main road", "C001").json()
     stored = repo._grievances[case["grievance_id"]]

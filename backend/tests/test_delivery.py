@@ -92,7 +92,7 @@ def test_sensitive_case_is_held_and_never_resolved_by_a_callback(
 def test_work_order_is_signed_and_retried(client, citizen_headers, settings, repo) -> None:
     case = _routine(client, citizen_headers, settings)
     order = repo.list_work_orders(case["grievance_id"])[0]
-    order["dispatch_status"] = "PENDING"
+    assert repo.update_work_order_status(str(order["work_order_id"]), "PENDING", only_from="SIMULATED_SENT")
     live = settings.model_copy(
         update={"work_order_webhook_url": "https://dept.example/hook", "work_order_webhook_secret": SECRET}
     )
@@ -157,20 +157,23 @@ def test_parallel_retries_make_one_ticket(client, citizen_headers, repo) -> None
     with ThreadPoolExecutor(10) as pool:
         answers = list(pool.map(lambda _: client.post("/api/grievances", headers=headers, json=body), range(10)))
     assert {a.status_code for a in answers} == {201}
-    assert len({a.json()["grievance_id"] for a in answers}) == 1 == len(repo._grievances)
+    assert len({a.json()["grievance_id"] for a in answers}) == 1 == len(repo.list_grievances(limit=None))
 
 
-def test_audit_chain_survives_parallel_writes(repo: DatabaseRepository) -> None:
+def test_audit_chain_survives_parallel_writes(client, citizen_headers, repo: DatabaseRepository) -> None:
+    gid = _submit(client, citizen_headers, "Pothole near bus stand.", "C001")["grievance_id"]
+    before = len(repo.list_audit_logs(gid))
+
     def write(n: int) -> None:
         record_audit_event(
-            repo, grievance_id="GRV-X", actor="AI_SYSTEM", agent_or_user_name="t",
+            repo, grievance_id=gid, actor="AI_SYSTEM", agent_or_user_name="t",
             action=f"A{n}", policy_rule_applied="-", decision_summary="-",
         )
 
     with ThreadPoolExecutor(16) as pool:
         list(pool.map(write, range(200)))
-    hashes = [e["prev_hash"] for e in repo._audit_logs]
-    assert len(set(hashes)) == len(hashes) == 200
+    hashes = [e["prev_hash"] for e in repo.list_audit_logs(gid, limit=1000)]
+    assert len(set(hashes)) == len(hashes) == before + 200
 
 
 def test_queue_reads_aliases_once(client, citizen_headers, officer_headers, repo, monkeypatch) -> None:

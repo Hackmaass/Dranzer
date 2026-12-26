@@ -1070,7 +1070,7 @@ class DatabaseRepository:
                     """,
                     (auth_user_id,),
                 ).fetchall()
-                return self._attach_media_versions([_strip_embedding(r) for r in rows if r is not None])
+            return self._attach_media_versions([_strip_embedding(r) for r in rows if r is not None])
 
         matching_vaults = {
             vid: v["anonymized_alias"]
@@ -1419,8 +1419,9 @@ class DatabaseRepository:
                 row = conn.execute(
                     "SELECT * FROM grievances WHERE grievance_id = %s", (grievance_id,)
                 ).fetchone()
-                clean = _strip_embedding(row)
-                return self._attach_media_versions([clean])[0] if clean else None
+            # After the block: asking for a second connection while holding one can freeze every request.
+            clean = _strip_embedding(row)
+            return self._attach_media_versions([clean])[0] if clean else None
         g = self._grievances.get(grievance_id)
         if not g:
             return None
@@ -1465,7 +1466,7 @@ class DatabaseRepository:
             sql = f"SELECT * FROM grievances {where} ORDER BY {_QUEUE_ORDER_SQL}, grievance_id LIMIT %s OFFSET %s"
             with self._pool.connection() as conn:
                 rows = conn.execute(sql, params).fetchall()
-                return self._attach_media_versions([_strip_embedding(r) for r in rows if r is not None])
+            return self._attach_media_versions([_strip_embedding(r) for r in rows if r is not None])
 
         rows = list(self._grievances.values())
         if department_id:
@@ -1637,7 +1638,7 @@ class DatabaseRepository:
 
     def get_work_order(self, work_order_id: str) -> dict[str, Any] | None:
         try:
-            wo_id = str(uuid.UUID(work_order_id))
+            wo_id = str(uuid.UUID(str(work_order_id)))
         except ValueError:
             return None
         if self._pool is not None:

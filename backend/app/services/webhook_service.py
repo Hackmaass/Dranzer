@@ -85,13 +85,17 @@ def deliver_work_order(
 
 
 def resume_pending_work_orders(
-    repo: DatabaseRepository, settings: Settings, *, transport: httpx.BaseTransport | None = None
+    repo: DatabaseRepository,
+    settings: Settings,
+    *,
+    transport: httpx.BaseTransport | None = None,
+    older_than_seconds: int = 120,
 ) -> int:
     """Finish deliveries that a restart cut off. The key stays the same, so the receiver sees one order."""
     if not settings.has_work_order_webhook:
         return 0
-    # Older than every normal retry, so an order that is still being sent is left alone.
-    stuck = repo.list_stuck_work_orders(PENDING, datetime.now(timezone.utc) - timedelta(minutes=2))
+    # Two minutes is longer than every normal retry, so an order that is still being sent is left alone.
+    stuck = repo.list_stuck_work_orders(PENDING, datetime.now(timezone.utc) - timedelta(seconds=older_than_seconds))
     for work_order in stuck:
         deliver_work_order(repo, work_order, settings, transport=transport, delays=(0.0,))
     return len(stuck)

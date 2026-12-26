@@ -17,7 +17,8 @@ def case(client, headers, text, category="C003", **extra):
 
 
 def group_of(repo, ticket) -> str | None:
-    return repo.get_grievance(ticket["grievance_id"])["duplicate_group_id"]
+    group = repo.get_grievance(ticket["grievance_id"])["duplicate_group_id"]
+    return str(group) if group else None
 
 
 @pytest.mark.parametrize(

@@ -177,7 +177,7 @@ def test_live_postgres_citizen_accounts_and_rls_integration() -> None:
     """Real PostgreSQL + non-BYPASSRLS RLS + concurrency suite in an isolated disposable schema."""
     import psycopg
     from psycopg import sql as pg_sql
-    from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
+    from urllib.parse import parse_qsl, quote, urlencode, urlparse, urlunparse
 
     base_url = os.environ["TEST_POSTGRES_URL"]
     temp_schema = f"wp01b_it_{uuid.uuid4().hex[:12]}"
@@ -187,7 +187,7 @@ def test_live_postgres_citizen_accounts_and_rls_integration() -> None:
     parsed = urlparse(base_url)
     qs = dict(parse_qsl(parsed.query))
     qs["options"] = f"-c search_path={temp_schema},public"
-    scoped_url = urlunparse(parsed._replace(query=urlencode(qs)))
+    scoped_url = urlunparse(parsed._replace(query=urlencode(qs, quote_via=quote)))
 
     cfg = Settings(
         app_env="development",

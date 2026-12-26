@@ -62,7 +62,7 @@ def test_a_refused_message_stays_visible_and_can_be_retried(client, officer_head
     reply["code"] = 400
     row = tell(repo, settings, ticket)[0]
     shown = {n["id"]: n["status"] for n in client.get("/api/admin/notifications", headers=officer_headers).json()}
-    assert shown[row["id"]] == "LIVE_FALLBACK_400"
+    assert shown[str(row["id"])] == "LIVE_FALLBACK_400"
     reply["code"] = 200
     path = f"/api/admin/notifications/{row['id']}/retry"
     assert client.post(path, headers=officer_headers).json()["status"] == "LIVE_SENT"
@@ -106,9 +106,9 @@ def test_a_restart_does_not_lose_a_work_order(repo, settings, ticket, monkeypatc
 
     transport = httpx.MockTransport(receive)
     assert webhook_service.resume_pending_work_orders(repo, settings, transport=transport) == 0, "still being sent"
-    row["created_at"] = datetime.now(timezone.utc) - timedelta(minutes=5)
-    assert webhook_service.resume_pending_work_orders(repo, settings, transport=transport) == 1
-    assert webhook_service.resume_pending_work_orders(repo, settings, transport=transport) == 0
+    time.sleep(0.05)
+    assert webhook_service.resume_pending_work_orders(repo, settings, transport=transport, older_than_seconds=0) == 1
+    assert webhook_service.resume_pending_work_orders(repo, settings, transport=transport, older_than_seconds=0) == 0
     assert keys == [str(row["work_order_id"])], "the receiver can recognise a repeat by this key"
 
 
@@ -153,6 +153,14 @@ def test_two_deadline_checks_together_record_one_alert(repo, ticket):
     assert len([a for a in repo.list_supervisor_alerts() if a["grievance_id"] == gid]) == 1
 
 
+def test_many_people_reading_at_once_never_wait_for_each_other_forever(client, citizen_headers, ticket):
+    path = f"/api/grievances/{ticket['grievance_id']}"
+    started = time.perf_counter()
+    with ThreadPoolExecutor(24) as pool:
+        codes = list(pool.map(lambda _: client.get(path, headers=citizen_headers).status_code, range(96)))
+    assert set(codes) == {200} and time.perf_counter() - started < 20
+
+
 # ------------------------------------------------------------------ supervisor alerts
 def test_a_late_case_reaches_the_supervisor_until_seen(client, citizen_headers, officer_headers, settings, repo, ticket):
     gid = ticket["grievance_id"]
@@ -181,11 +189,19 @@ def test_a_late_case_reaches_the_supervisor_until_seen(client, citizen_headers, 
     assert len(client.get("/api/admin/supervisor-alerts", headers=officer_headers).json()) == 1
 
 
-def test_one_bad_case_does_not_stop_the_deadline_check(client, citizen_headers, repo, ticket):
+def test_one_bad_case_does_not_stop_the_deadline_check(client, citizen_headers, repo, ticket, monkeypatch):
     other = submit(client, citizen_headers, "Streetlight not working", "C009").json()
     late = datetime.now(timezone.utc) - timedelta(days=1)
-    repo.update_grievance(ticket["grievance_id"], {"due_at": "not a date"})
-    repo.update_grievance(other["grievance_id"], {"due_at": late, "sla_alert_status": "NONE"})
+    for case in (ticket, other):
+        repo.update_grievance(case["grievance_id"], {"due_at": late, "sla_alert_status": "NONE"})
+    save = repo.update_grievance
+
+    def broken_for_one(gid, *args, **kwargs):
+        if gid == ticket["grievance_id"]:
+            raise RuntimeError("cannot save")
+        return save(gid, *args, **kwargs)
+
+    monkeypatch.setattr(repo, "update_grievance", broken_for_one)
     result = sweep_open_grievances(repo)
     assert result["failed_ids"] == [ticket["grievance_id"]]
     assert repo.get_grievance(other["grievance_id"])["sla_alert_status"] == "BREACHED"
@@ -197,7 +213,7 @@ def test_600_cases_are_all_checked_listed_and_counted(client, officer_headers, r
     late = datetime.now(timezone.utc) - timedelta(days=1)
     for i in range(599):
         repo.create_grievance(
-            {**base, "grievance_id": f"GRV-LOAD-{i:04d}", "due_at": late, "sla_alert_status": "NONE",
+            {**base, "grievance_id": f"GRV-LOAD-{i:04d}", "embedding": None, "due_at": late, "sla_alert_status": "NONE",
              "priority": "CRITICAL" if i == 598 else "LOW"}
         )
     started = time.perf_counter()

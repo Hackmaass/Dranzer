@@ -363,6 +363,7 @@ def test_concurrent_citizen_account_creation_returns_single_uuid(
     assert len(set(results)) == 1
 
 
+@pytest.mark.memory_only
 def test_verified_otp_reclaims_legacy_citizen_vault_only_after_phone_verification(
     settings: Settings, repo: DatabaseRepository
 ) -> None:
@@ -450,6 +451,7 @@ def test_verified_otp_reclaims_legacy_citizen_vault_only_after_phone_verificatio
     assert [g["grievance_id"] for g in my_items] == ["GRV-LEGACY-01"]
 
 
+@pytest.mark.memory_only
 def test_vault_phones_match_rejects_empty_and_null_only_legacy_rows(
     settings: Settings, repo: DatabaseRepository
 ) -> None:
@@ -965,10 +967,7 @@ def test_identity_hiding_enforces_zero_pii_persistence_across_category_registere
         assert "asha@example.com" not in ticket["english_complaint_text"], label
 
         # Outbox notifications for this grievance must be safety-locked with zero contact details
-        with repo._lock:
-            outbox_rows = [
-                n for n in repo._notifications if n["grievance_id"] == ticket["grievance_id"]
-            ]
+        outbox_rows = repo.list_notifications(ticket["grievance_id"])
         assert len(outbox_rows) >= 1, label
         for notif in outbox_rows:
             assert notif["status"] == "WITHHELD_SAFETY_LOCK", label
