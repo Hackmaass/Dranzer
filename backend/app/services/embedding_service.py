@@ -6,11 +6,11 @@ import hashlib
 import math
 from typing import Any
 
-from google import genai
 from google.genai import types
 
 from app.config import Settings
 from app.security import scrub_pii
+from app.services.ai_client import gemini_client
 from app.services.media_service import decode_audio_payload
 
 
@@ -34,9 +34,7 @@ class EmbeddingService:
 
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
-        self._client = (
-            genai.Client(api_key=settings.gemini_api_key) if settings.has_gemini else None
-        )
+        self._client = gemini_client(settings)
 
     def embed_complaint(
         self,
@@ -80,7 +78,10 @@ class EmbeddingService:
                     output_dimensionality=self.settings.embedding_dimensions,
                 ),
             )
-            return list(resp.embeddings[0].values)
+            vector = [float(v) for v in resp.embeddings[0].values]
+            if len(vector) != self.settings.embedding_dimensions or not all(map(math.isfinite, vector)):
+                raise ValueError("The embedding has the wrong shape")
+            return vector
         except Exception:
             return _deterministic_fallback_embedding(
                 safe_text, dims=self.settings.embedding_dimensions

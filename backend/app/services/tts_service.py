@@ -2,18 +2,19 @@
 
 from __future__ import annotations
 
-from io import BytesIO
+import logging
 import re
-import struct
 from typing import Any
-import wave
 
 from elevenlabs.client import ElevenLabs
-from google import genai
 from google.genai import types
 
 from app.config import Settings
 from app.security import scrub_pii
+from app.services import sarvam_service
+from app.services.ai_client import gemini_client, guarded
+
+logger = logging.getLogger(__name__)
 
 _STATUS_TRANSLATIONS: dict[str, dict[str, str]] = {
     "mr": {
@@ -39,16 +40,13 @@ _STATUS_TRANSLATIONS: dict[str, dict[str, str]] = {
 }
 
 
-def _silent_wav_bytes(duration_ms: int = 250, sample_rate: int = 16000) -> bytes:
-    """Return a tiny valid WAV buffer for offline dev/test when ElevenLabs key is absent."""
-    n_frames = int(sample_rate * duration_ms / 1000)
-    buf = BytesIO()
-    with wave.open(buf, "wb") as wf:
-        wf.setnchannels(1)
-        wf.setsampwidth(2)
-        wf.setframerate(sample_rate)
-        wf.writeframes(struct.pack("<" + "h" * n_frames, *([0] * n_frames)))
-    return buf.getvalue()
+class SpeechUnavailable(RuntimeError):
+    """No audio could be made. Carries the text so the phone can speak it with its own voice."""
+
+    def __init__(self, text: str, language: str) -> None:
+        super().__init__("Speech service unavailable")
+        self.text = text
+        self.language = language
 
 
 def _offline_localize_template(clean_text: str, language: str) -> str:
@@ -91,7 +89,7 @@ def localize_tts_text(
     language: str = "en",
     *,
     gemini_client: Any = None,
-    gemini_model: str = "gemini-2.5-flash",
+    gemini_model: str = "gemini-3.5-flash-lite",
 ) -> str:
     """Prepare PII-scrubbed, language-appropriate text for speech synthesis."""
     clean_text = scrub_pii(text).strip()
@@ -137,32 +135,47 @@ class TTSService:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self._client = (
-            ElevenLabs(api_key=settings.elevenlabs_api_key) if settings.has_elevenlabs else None
+            ElevenLabs(api_key=settings.elevenlabs_api_key, timeout=settings.tts_timeout_seconds)
+            if settings.has_elevenlabs
+            else None
         )
-        self._gemini = (
-            genai.Client(api_key=settings.gemini_api_key) if settings.has_gemini else None
-        )
+        self._gemini = gemini_client(settings)
 
     def synthesize(self, *, text: str, language: str = "en") -> tuple[bytes, str, str]:
-        """Return (audio_bytes, media_type, provider_name)."""
-        localized_text = localize_tts_text(
+        """Return (audio_bytes, media_type, provider_name), or raise SpeechUnavailable."""
+        localized = localize_tts_text(
             text,
             language=language,
             gemini_client=self._gemini,
             gemini_model=self.settings.gemini_model,
         )
-
-        if self._client is None:
-            return _silent_wav_bytes(), "audio/wav", "fallback_silent"
+        # Without a translation the text is still English, so it must not be read in a Marathi voice.
+        english = localize_tts_text(text)
+        spoken, spoken_language = localized, language
+        if language != "en" and localized != english and localized.endswith(english):
+            spoken, spoken_language = english, "en"
+        audio = sarvam_service.speak(self.settings, spoken, spoken_language)
+        if audio:
+            return audio, "audio/mpeg", "sarvam"
+        # ElevenLabs does not list Marathi, so the phone's own voice is the better reader.
+        if self._client is None or spoken_language == "mr":
+            raise SpeechUnavailable(spoken, spoken_language)
 
         try:
-            chunks = self._client.text_to_speech.convert(
-                voice_id=self.settings.elevenlabs_voice_id,
-                text=localized_text,
-                model_id=self.settings.elevenlabs_model_id,
-                output_format="mp3_44100_128",
+            audio = guarded(
+                "elevenlabs",
+                lambda: b"".join(
+                    self._client.text_to_speech.convert(
+                        voice_id=self.settings.elevenlabs_voice_id,
+                        text=spoken,
+                        model_id=self.settings.elevenlabs_model_id,
+                        output_format="mp3_44100_128",
+                    )
+                ),
             )
-            audio_bytes = b"".join(chunks)
-            return audio_bytes, "audio/mpeg", "elevenlabs"
-        except Exception:
-            return _silent_wav_bytes(), "audio/wav", "fallback_silent"
+        except Exception as exc:
+            logger.warning("ElevenLabs speech failed (%s)", type(exc).__name__)
+            raise SpeechUnavailable(spoken, spoken_language) from exc
+        if not audio:
+            raise SpeechUnavailable(spoken, spoken_language)
+        return audio, "audio/mpeg", "elevenlabs"

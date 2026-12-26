@@ -58,9 +58,11 @@ def test_high_confidence_routine_category_allows_auto_workflow(repo: DatabaseRep
         citizen_anonymous=False,
     )
     assert decision["human_review_required"] is False
-    assert decision["ai_auto_closed"] is True
-    assert decision["status"] == "Auto-Resolved"
-    assert decision["resolution_actor"] == "AI_SYSTEM"
+    # Dispatching work is not the same as fixing the problem.
+    assert decision["ai_auto_closed"] is False
+    assert decision["status"] == "In Progress"
+    assert decision["resolution_actor"] == "NOT_RESOLVED"
+    assert decision["policy_gate_reason"].startswith("AUTO_WORKFLOW_APPROVED")
 
 
 def test_dynamic_category_flag_change_overrides_behavior(repo: DatabaseRepository) -> None:

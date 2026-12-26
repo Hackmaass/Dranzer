@@ -1,10 +1,12 @@
-import { citizenBodyFont } from "../theme";
 import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from "expo-audio";
+import * as Speech from "expo-speech";
 import React, { useEffect, useRef, useState } from "react";
-import { Platform, StyleSheet, Text, TouchableOpacity, View } from "react-native";
-import { citizenApi } from "../api/client";
+import { Platform, Text, View } from "react-native";
+import { citizenApi, SpeechUnavailableError } from "../api/client";
 import { useCitizenAuth } from "../context/CitizenAuthContext";
-import { TRANSLATIONS, type AppLanguage } from "../i18n/translations";
+import { errorText, TRANSLATIONS, type AppLanguage } from "../i18n/translations";
+import { color, ui } from "../theme";
+import { Button } from "./ui";
 
 function arrayBufferToBase64(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
@@ -32,7 +34,7 @@ export function TtsPlayButton({
   text: string;
   language: AppLanguage;
 }) {
-  const { baseUrl, token } = useCitizenAuth();
+  const { baseUrl, token, getSessionId, isSessionCurrent, getActiveToken } = useCitizenAuth();
   const t = TRANSLATIONS[language];
   const [loading, setLoading] = useState(false);
   const [playing, setPlaying] = useState(false);
@@ -43,9 +45,7 @@ export function TtsPlayButton({
   const nativePlayerRef = useRef<AudioPlayer | null>(null);
 
   const stopPlayback = async () => {
-    if (Platform.OS === "web" && typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-    }
+    void Speech.stop();
     if (webAudioRef.current) {
       webAudioRef.current.pause();
       webAudioRef.current = null;
@@ -72,42 +72,46 @@ export function TtsPlayButton({
     };
   }, []);
 
+  /** Marathi and Hindi share a script, so either voice can read the other. */
+  const speakOnDevice = async (words: string) => {
+    const voices = await Speech.getAvailableVoicesAsync().catch(() => []);
+    const wanted = language === "mr" ? ["mr", "hi"] : language === "hi" ? ["hi", "mr"] : ["en"];
+    const code = voices.length === 0 ? wanted[0] : wanted.find((l) => voices.some((v) => v.language.startsWith(l)));
+    if (!code) {
+      setError(t.noVoice);
+      return;
+    }
+    setPlaying(true);
+    Speech.speak(words, {
+      language: `${code}-IN`,
+      onDone: () => setPlaying(false),
+      onStopped: () => setPlaying(false),
+      onError: () => {
+        setPlaying(false);
+        setError(t.noVoice);
+      },
+    });
+  };
+
   const handlePress = async () => {
     if (playing) {
       await stopPlayback();
       return;
     }
-    if (!token || !text.trim()) return;
+    const reqSession = getSessionId();
+    const activeToken = getActiveToken();
+    if (!activeToken || !token || !text.trim()) return;
 
     setLoading(true);
     setError(null);
     try {
-      const { bytes, contentType, provider } = await citizenApi.synthesizeTts(
+      const { bytes, contentType } = await citizenApi.synthesizeTts(
         baseUrl,
-        token,
+        activeToken,
         { text, language }
       );
-      if (provider === "fallback_silent") {
-        if (Platform.OS === "web" && typeof window !== "undefined" && "speechSynthesis" in window) {
-          const utter = new window.SpeechSynthesisUtterance(text);
-          utter.lang = language === "mr" ? "mr-IN" : language === "hi" ? "hi-IN" : "en-IN";
-          utter.onend = () => setPlaying(false);
-          utter.onerror = () => {
-            setPlaying(false);
-            setError("Browser speech synthesis unavailable.");
-          };
-          window.speechSynthesis.cancel();
-          window.speechSynthesis.speak(utter);
-          setPlaying(true);
-          return;
-        }
-        setError("ElevenLabs TTS audio offline — please read the written summary above.");
-        return;
-      }
-      if (bytes.byteLength === 0) {
-        setError("TTS returned empty audio (check ELEVENLABS_API_KEY).");
-        return;
-      }
+      if (!isSessionCurrent(reqSession)) return;
+      if (bytes.byteLength === 0) throw new SpeechUnavailableError(text);
 
       if (Platform.OS === "web") {
         const blob = new Blob([bytes], { type: contentType || "audio/mpeg" });
@@ -119,16 +123,23 @@ export function TtsPlayButton({
           void stopPlayback();
         };
         audioEl.onerror = () => {
-          setError("Unable to play synthesized audio in browser.");
+          if (isSessionCurrent(reqSession)) {
+            setError(t.noVoice);
+          }
           void stopPlayback();
         };
         await audioEl.play();
+        if (!isSessionCurrent(reqSession)) {
+          await stopPlayback();
+          return;
+        }
         setPlaying(true);
       } else {
         await setAudioModeAsync({
           allowsRecording: false,
           playsInSilentMode: true,
         });
+        if (!isSessionCurrent(reqSession)) return;
         const dataUri = `data:${contentType || "audio/mpeg"};base64,${arrayBufferToBase64(bytes)}`;
         const player = createAudioPlayer(dataUri);
         nativePlayerRef.current = player;
@@ -141,44 +152,25 @@ export function TtsPlayButton({
         setPlaying(true);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "TTS unavailable");
+      if (!isSessionCurrent(reqSession)) return;
+      if (err instanceof SpeechUnavailableError) await speakOnDevice(err.text);
+      else setError(errorText(err, language));
     } finally {
-      setLoading(false);
+      if (isSessionCurrent(reqSession)) {
+        setLoading(false);
+      }
     }
   };
 
   return (
     <View>
-      <TouchableOpacity
-        disabled={loading}
+      <Button
+        label={loading ? t.loadingVoice : playing ? t.stopPlay : t.listen}
+        busy={loading}
         onPress={() => void handlePress()}
-        style={[styles.btn, playing && styles.btnPlaying]}
-      >
-        <Text style={[styles.btnText, playing && styles.btnTextPlaying]}>
-          {loading ? "Generating audio..." : playing ? "Stop Audio" : `🔊 ${t.listenBtn}`}
-        </Text>
-      </TouchableOpacity>
-      {error ? <Text style={styles.error}>{error}</Text> : null}
+        style={{ alignSelf: "flex-start" }}
+      />
+      {error ? <Text style={[ui.small, { color: color.amber, marginTop: 8 }]}>{error}</Text> : null}
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  btn: {
-    alignSelf: "flex-start",
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: "#bfdbfe",
-    backgroundColor: "#eff6ff",
-    marginVertical: 4,
-  },
-  btnPlaying: {
-    backgroundColor: "#2563eb",
-    borderColor: "#2563eb",
-  },
-  btnText: { fontFamily: citizenBodyFont, fontSize: 15, fontWeight: "700", color: "#1d4ed8" },
-  btnTextPlaying: { color: "#ffffff" },
-  error: { fontFamily: citizenBodyFont, fontSize: 14, color: "#b45309", marginTop: 2 },
-});

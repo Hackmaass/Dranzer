@@ -1,30 +1,18 @@
-"""Nanded 16-taluka geospatial resolver and privacy-tiered coordinate coarsener."""
+"""Taluka resolver and privacy-tiered coordinate coarsener."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 import math
+import re
 
-NANDED_TALUKA_CENTROIDS: dict[str, tuple[float, float]] = {
-    "Nanded": (19.1383, 77.3210),
-    "Ardhapur": (19.2886, 77.3819),
-    "Mudkhed": (19.1674, 77.5150),
-    "Bhokar": (19.2175, 77.6744),
-    "Biloli": (18.7717, 77.7279),
-    "Degloor": (18.5484, 77.5734),
-    "Kandhar": (18.8806, 77.1945),
-    "Loha": (18.9531, 77.1101),
-    "Naigaon": (18.8592, 77.5030),
-    "Hadgaon": (19.4937, 77.6650),
-    "Kinwat": (19.6317, 78.2036),
-    "Mahur": (19.8325, 77.9163),
-    "Dharmabad": (18.8981, 77.8481),
-    "Umri": (19.0487, 77.6908),
-    "Himayatnagar": (19.3738, 77.9598),
-    "Mukhed": (18.7042, 77.3672),
-}
+from app.services.district import DISTRICT
 
-_CANONICAL_BY_LOWER = {k.lower(): k for k in NANDED_TALUKA_CENTROIDS}
+TALUKA_CENTROIDS = DISTRICT.centroids
+NANDED_TALUKA_CENTROIDS = TALUKA_CENTROIDS  # Older name, still used by scripts and tests.
+MAX_KM_FROM_TALUKA = DISTRICT.max_km_from_taluka
+
+_CANONICAL_BY_LOWER = {k.lower(): k for k in TALUKA_CENTROIDS}
 
 
 @dataclass(frozen=True)
@@ -35,7 +23,7 @@ class ResolvedGeo:
     locality: str
     geo_lat: float | None
     geo_lng: float | None
-    location_precision: str  # "EXACT_CIVIC" or "TALUKA_CENTROID"
+    location_precision: str  # "EXACT_CIVIC", "TALUKA_CENTROID" or "UNKNOWN"
 
 
 def haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
@@ -50,23 +38,40 @@ def haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
 
 
 def normalize_taluka(taluka: str | None) -> str | None:
-    """Match a taluka name case-insensitively against the 16 Nanded talukas."""
+    """Match a taluka name case-insensitively against the district's talukas."""
     if not taluka:
         return None
     cleaned = taluka.strip().lower()
     if cleaned in _CANONICAL_BY_LOWER:
         return _CANONICAL_BY_LOWER[cleaned]
     for lower_name, canonical in _CANONICAL_BY_LOWER.items():
-        if lower_name in cleaned:
+        # Whole words only: "Umrikhed" is another town, not Umri.
+        if re.search(rf"\b{re.escape(lower_name)}\b", cleaned):
             return canonical
     return None
 
 
+def find_taluka(taluka: str | None, lat: float | None, lng: float | None) -> str | None:
+    """The named taluka, or the nearest one when only GPS is given. None means: ask the citizen."""
+    if taluka and taluka.strip():
+        return normalize_taluka(taluka)
+    if lat is None or lng is None:
+        return None
+    nearest = nearest_taluka(lat, lng)
+    inside = haversine_km(lat, lng, *TALUKA_CENTROIDS[nearest]) <= MAX_KM_FROM_TALUKA
+    return nearest if inside else None
+
+
+def local_coordinates(lat: float | None, lng: float | None) -> tuple[float | None, float | None]:
+    """A phone that reports a place far from the district is wrong or pretending. The named place is used instead."""
+    return (lat, lng) if find_taluka(None, lat, lng) else (None, None)
+
+
 def nearest_taluka(lat: float, lng: float) -> str:
-    """Return the closest Nanded taluka centroid for a GPS coordinate pair."""
-    best_name = "Nanded"
+    """Return the closest taluka centroid for a GPS coordinate pair."""
+    best_name = ""
     best_dist = float("inf")
-    for name, (clat, clng) in NANDED_TALUKA_CENTROIDS.items():
+    for name, (clat, clng) in TALUKA_CENTROIDS.items():
         d = haversine_km(lat, lng, clat, clng)
         if d < best_dist:
             best_dist = d
@@ -83,14 +88,13 @@ def resolve_location_with_privacy(
     hide_identity: bool,
 ) -> ResolvedGeo:
     """Resolve taluka/locality and coarsen exact GPS when identity_hiding is enabled."""
-    canonical_taluka = normalize_taluka(taluka)
-    if not canonical_taluka and geo_lat is not None and geo_lng is not None:
-        canonical_taluka = nearest_taluka(geo_lat, geo_lng)
+    canonical_taluka = find_taluka(taluka, geo_lat, geo_lng)
     if not canonical_taluka:
-        canonical_taluka = "Nanded"
+        # Never guess a place. The citizen is asked for it before the complaint can be sent.
+        return ResolvedGeo("", (locality or "").strip(), None, None, "UNKNOWN")
 
     clean_locality = (locality or "").strip() or f"{canonical_taluka} Town"
-    centroid_lat, centroid_lng = NANDED_TALUKA_CENTROIDS[canonical_taluka]
+    centroid_lat, centroid_lng = TALUKA_CENTROIDS[canonical_taluka]
 
     if hide_identity:
         # Privacy invariant: never publish precise complainant GPS for sensitive/anonymous reports

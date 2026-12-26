@@ -26,52 +26,71 @@ export function formatActorPlain(actor: string | null | undefined): string {
   }
 }
 
-export function formatStatusBadge(status: string): {
-  label: string;
-  className: string;
-} {
+/** Routed and dispatched by policy without an officer. The repair itself may still be pending. */
+export function isAutoRouted(g: Grievance): boolean {
+  return (
+    g.ai_auto_closed ||
+    g.status === "Auto-Resolved" ||
+    (g.policy_gate_reason || "").startsWith("AUTO_WORKFLOW_APPROVED")
+  );
+}
+
+/** Colour only where someone has to act: amber for reopened, red for escalated. */
+export function formatStatusBadge(status: string): { label: string; className: string } {
   switch (status) {
     case "In Review":
-      return {
-        label: "Needs Human Review",
-        className: "bg-amber-100 text-amber-900 border-amber-300",
-      };
+      return { label: "Waiting for you", className: "bg-slate-100 text-slate-800" };
     case "In Progress":
-      return {
-        label: "Officer Working On It",
-        className: "bg-sky-100 text-sky-900 border-sky-300",
-      };
+      return { label: "Work started", className: "bg-brand-100 text-brand-700" };
     case "Auto-Resolved":
-      return {
-        label: "Auto-Resolved (Routine)",
-        className: "bg-sky-100 text-blue-900 border-blue-300",
-      };
+      return { label: "Question answered, citizen to accept", className: "bg-brand-100 text-brand-700" };
     case "Resolved":
-      return {
-        label: "Marked Fixed by Officer",
-        className: "bg-sky-100 text-blue-900 border-blue-300",
-      };
+      return { label: "Fixed, citizen to confirm", className: "bg-brand-100 text-brand-700" };
     case "Closed":
-      return {
-        label: "Confirmed & Closed",
-        className: "bg-slate-200 text-slate-800 border-slate-300",
-      };
+      return { label: "Closed", className: "bg-slate-100 text-slate-600" };
     case "Disputed":
-      return {
-        label: "Reopened by Citizen Dispute",
-        className: "bg-purple-100 text-purple-900 border-purple-300",
-      };
+      return { label: "Reopened by citizen", className: "bg-amber-50 text-amber-700" };
     case "Escalated":
-      return {
-        label: "Escalated for Urgent Attention",
-        className: "bg-rose-100 text-rose-900 border-rose-300",
-      };
+      return { label: "Escalated", className: "bg-rose-50 text-rose-700" };
     default:
-      return {
-        label: status || "Submitted",
-        className: "bg-slate-100 text-slate-800 border-slate-200",
-      };
+      return { label: status || "Submitted", className: "bg-slate-100 text-slate-800" };
   }
+}
+
+/** Short deadline for lists. Red once missed, amber in the last day. */
+export function formatTimeLeft(g: Grievance): { text: string; className: string; open: boolean } {
+  if (["Resolved", "Closed", "Auto-Resolved"].includes(g.status)) {
+    return { text: "Done", className: "text-slate-600", open: false };
+  }
+  const hours = (new Date(g.due_at).getTime() - Date.now()) / 3_600_000;
+  const size = Math.abs(hours);
+  const amount =
+    size < 48
+      ? `${Math.max(1, Math.round(size))} hour${Math.round(size) > 1 ? "s" : ""}`
+      : `${Math.round(size / 24)} days`;
+  if (hours < 0) return { text: `${amount} overdue`, className: "text-rose-700", open: true };
+  return {
+    text: `${amount} left`,
+    className: hours <= 24 ? "text-amber-700" : "text-slate-900",
+    open: true,
+  };
+}
+
+/** One sentence: why did the system stop and ask a person? */
+export function whyHeld(g: Grievance): string {
+  const reason = g.policy_gate_reason || "";
+  if (g.status === "Disputed") return "The citizen says the problem is not fixed.";
+  if (reason.includes("OFFICER_CORRECTED_CATEGORY")) return "An officer changed the category. Start the work when ready.";
+  if (reason.includes("SAFETY_SCREEN_HOLD"))
+    return "The complaint mentions possible danger, so an officer must decide.";
+  if (reason.includes("INTEGRITY_HOLD"))
+    return "The complaint mentions a bribe or corruption. Read it before the department receives it.";
+  if (g.sensitive) return "This is a sensitive complaint, so an officer must decide.";
+  if (g.identity_hiding) return "The person asked to stay anonymous, so an officer must decide.";
+  if (reason.includes("LOW_CONFIDENCE_HOLD")) return "The AI was not sure of the category. Please check it.";
+  if (reason.includes("DUPLICATE_CLUSTER_ALERT")) return "Similar reports exist nearby. Check whether they are the same problem.";
+  if (isAutoRouted(g)) return "Routine case. It was sent to the department automatically.";
+  return "An officer needs to check this case.";
 }
 
 export function formatLocationPlain(g: Grievance): {
@@ -136,7 +155,7 @@ export function formatSlaPlain(g: Grievance): {
   return {
     headline: "On Track",
     detail: `${timeText} · Low delay risk (${riskPct})`,
-    toneClass: "bg-blue-50 text-blue-800 border border-blue-200",
+    toneClass: "bg-brand-50 text-brand-800 border border-brand-200",
   };
 }
 
@@ -206,7 +225,7 @@ export function buildTicketStory(
     statusNote =
       `Linked to a duplicate incident group with individual IDs preserved. Pending ${deptName} review.`;
   } else if (g.status === "Auto-Resolved") {
-    statusNote = `Routine work-order issued to ${deptName}; awaiting citizen confirmation.`;
+    statusNote = "Simple question answered from the department directory; the citizen can accept or dispute it.";
   } else if (g.status === "Resolved" || g.status === "Closed") {
     statusNote = `Updated as ${g.status} by ${deptName}.`;
   }
@@ -264,15 +283,23 @@ export function buildTeamDirectory(
   });
 }
 
+/** The department has finished. The citizen may still have to confirm. */
+export function isDone(g: Grievance): boolean {
+  return ["Resolved", "Closed", "Auto-Resolved"].includes(g.status);
+}
+
+/** Late or likely to be late. A finished case keeps its old alert, but nobody has to act on it. */
+export function isLate(g: Grievance): boolean {
+  return !isDone(g) && g.sla_alert_status !== "NONE";
+}
+
 export function needsOfficerDecision(g: Grievance): boolean {
   return (
+    isLate(g) ||
     g.status === "In Review" ||
     g.status === "Disputed" ||
     g.status === "Escalated" ||
-    g.status === "Submitted" ||
-    g.sla_alert_status === "AT_RISK" ||
-    g.sla_alert_status === "ESCALATED" ||
-    g.sla_alert_status === "BREACHED"
+    g.status === "Submitted"
   );
 }
 
@@ -281,7 +308,8 @@ export function exportQueueBriefCsv(
   catMap: Map<string, Category>,
   deptMap: Map<string, Department>
 ): void {
-  const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  // A citizen's words must never run as a spreadsheet formula, so those cells start with an apostrophe.
+  const esc = (v: unknown) => `"${String(v ?? "").replace(/^(?=[=+\-@\t\r])/, "'").replace(/"/g, '""')}"`;
   const headers = [
     "Ticket ID",
     "Reporter Alias",
@@ -321,11 +349,48 @@ export function exportQueueBriefCsv(
       .join(",");
   });
   const csv = [headers.join(","), ...rows].join("\n");
-  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const blob = new Blob(["\uFEFF" + csv], // The mark tells Excel to read Marathi and Hindi correctly.
+    { type: "text/csv;charset=utf-8;" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
   a.download = `nivaran-command-brief-${new Date().toISOString().slice(0, 10)}.csv`;
   a.click();
   URL.revokeObjectURL(url);
+}
+
+const DELIVERY: Record<string, string> = {
+  SIMULATED_SENT: "Test mode, not sent",
+  SIMULATED: "Test mode, not sent",
+  HELD_FOR_OFFICER: "Waiting for an officer",
+  WITHHELD_SAFETY_LOCK: "Kept private",
+  SKIPPED_ANONYMOUS: "Kept private",
+  SKIPPED_NO_PHONE: "No phone number",
+  SKIPPED_NO_EMAIL: "No email address",
+  PENDING: "Sending",
+  SENT: "Sent",
+  DELIVERED: "Delivered",
+  FAILED: "Failed",
+  LIVE_SENT: "Sent",
+  UNKNOWN: "No answer, it may have arrived",
+  COMPLETED: "Work done",
+};
+
+/** The server stores SMS and calls under one code; the message text says which it was. */
+export function formatChannel(channel: string, body = ""): string {
+  if (body.startsWith("[SMS")) return "SMS";
+  if (body.startsWith("[Twilio Voice Call]")) return "Phone call";
+  if (channel.startsWith("WHATSAPP")) return "WhatsApp";
+  if (channel.startsWith("EMAIL")) return "Email";
+  return "App";
+}
+
+/** Work orders and messages: say plainly when nothing really left the building. */
+export function formatDelivery(status: string): string {
+  if (DELIVERY[status]) return DELIVERY[status];
+  if (status.startsWith("LIVE_FALLBACK_4")) return "Refused, not delivered";
+  if (status.startsWith("LIVE_FALLBACK")) return "No clear answer, it may have arrived";
+  if (/SIMULAT|MOCK/.test(status)) return "Test mode, not sent";
+  const words = status.replace(/_/g, " ").toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }

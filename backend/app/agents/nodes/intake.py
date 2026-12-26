@@ -15,7 +15,7 @@ def make_intake_node(repo: DatabaseRepository, tracer: TraceSession):
 
     def intake_node(state: GrievanceAgentState) -> dict[str, Any]:
         with tracer.span(
-            name="node_1_intake_and_normalization",
+            name="1 Intake",
             as_type="chain",
             input_data={
                 "grievance_id": state["grievance_id"],
@@ -29,17 +29,16 @@ def make_intake_node(repo: DatabaseRepository, tracer: TraceSession):
 
             category_row = repo.get_category(state["category_id"])
             if not category_row:
-                categories = repo.get_categories()
-                category_row = categories[0]
+                raise ValueError(f"Unknown category_id: {state['category_id']}")
 
             dept_row = repo.get_department(category_row["responsible_department_id"])
             if not dept_row:
-                dept_row = repo.get_departments()[0]
+                raise ValueError(f"No department in the directory for {category_row['category_id']}")
 
             summary = state.get("ai_summary") or (
                 f"{category_row['subcategory']} reported in "
-                f"{state.get('broad_location_locality', 'Nanded')}, "
-                f"{state.get('broad_location_taluka', 'Nanded')}."
+                f"{state['broad_location_locality']}, "
+                f"{state['broad_location_taluka']}."
             )
 
             out = {
@@ -54,7 +53,7 @@ def make_intake_node(repo: DatabaseRepository, tracer: TraceSession):
                 {
                     "category_id": category_row["category_id"],
                     "department_id": dept_row["department_id"],
-                    "ai_summary": out["ai_summary"],
+                    "service": category_row["subcategory"],
                 }
             )
             return out

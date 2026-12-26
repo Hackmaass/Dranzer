@@ -1,4 +1,7 @@
-"""Execute all 3 mandatory HackFusion 4.0 scenarios end-to-end against live Supabase, Gemini, ElevenLabs & Langfuse."""
+"""Execute all 3 mandatory HackFusion 4.0 scenarios end-to-end against live Supabase, Gemini, ElevenLabs & Langfuse.
+
+``--local`` needs only a Gemini key: it uses the in-memory store and lists every check it skipped.
+"""
 
 from __future__ import annotations
 
@@ -15,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.config import get_settings  # noqa: E402
 from app.main import create_app  # noqa: E402
+from app.security import create_access_token  # noqa: E402
 from app.services.geo_service import NANDED_TALUKA_CENTROIDS  # noqa: E402
 
 
@@ -34,8 +38,15 @@ def _make_jpeg_with_gps(lat: float = 19.2189, lng: float = 77.6760) -> bytes:
 
 
 def main() -> int:
+    local = "--local" in sys.argv[1:]
     s = get_settings()
-    if not (s.has_postgres and s.has_gemini and s.has_elevenlabs and s.has_langfuse):
+    if local and not s.has_gemini:
+        print("ERROR: GEMINI_API_KEY must be set in .env.")
+        return 1
+    if local and s.has_postgres:
+        print("ERROR: --local would write to the configured database. Clear DATABASE_URL first.")
+        return 1
+    if not local and not (s.has_postgres and s.has_gemini and s.has_elevenlabs and s.has_langfuse):
         print("ERROR: All live keys (Supabase, Gemini, ElevenLabs, Langfuse) must be set in .env.")
         return 1
     if not s.demo_officer_passcode.strip():
@@ -46,18 +57,41 @@ def main() -> int:
     traces: list[tuple[str, str]] = []
 
     with TestClient(app) as client:
-        # Tokens
-        citizen_resp = client.post(
-            "/api/auth/demo-token",
-            json={
-                "role": "citizen",
-                "user_id": str(uuid.uuid4()),
-                "name": "Priya Deshmukh",
-                "phone": "+919988776655",
-            },
-        )
-        assert citizen_resp.status_code == 200, citizen_resp.text
-        cit_headers = {"Authorization": f"Bearer {citizen_resp.json()['access_token']}"}
+        # Anonymous citizen session endpoint sanity check
+        anon_resp = client.post("/api/auth/citizen/anonymous")
+        assert anon_resp.status_code == 200, anon_resp.text
+        assert anon_resp.json()["is_anonymous"] is True
+
+        # Use verified OTP endpoint when dev mock OTP is enabled; otherwise mint an explicit test-script registered JWT.
+        if (
+            s.is_development_env()
+            and s.citizen_otp_provider.strip().lower() == "mock"
+            and s.dev_citizen_mock_otp.strip()
+        ):
+            assert (
+                client.post("/api/auth/citizen/otp/start", json={"phone": "+919988776655"}).status_code
+                == 200
+            )
+            citizen_resp = client.post(
+                "/api/auth/citizen/otp/verify",
+                json={
+                    "phone": "+919988776655",
+                    "code": s.dev_citizen_mock_otp.strip(),
+                    "name": "Priya Deshmukh",
+                },
+            )
+            assert citizen_resp.status_code == 200, citizen_resp.text
+            cit_token = citizen_resp.json()["access_token"]
+        else:
+            cit_token = create_access_token(
+                user_id=str(uuid.uuid4()),
+                role="citizen",
+                auth_type="registered",
+                display_name="Priya Deshmukh",
+                phone="+919988776655",
+                settings=s,
+            )
+        cit_headers = {"Authorization": f"Bearer {cit_token}"}
 
         officer_resp = client.post(
             "/api/auth/officer-login",
@@ -70,9 +104,34 @@ def main() -> int:
         assert client.get("/api/admin/queue", headers=cit_headers).status_code == 403
 
         # ------------------------------------------------------------------
-        # SCENARIO 1: Routine Civic Case (Marathi Intake + RAG + Auto-Resolve + TTS + Dispute)
+        # SCENARIO 1: a simple question answered automatically, then a routine repair sent to its department
         # ------------------------------------------------------------------
-        print("\n[Scenario 1] Marathi Routine Case + Confirmation Gate + RAG + TTS + Dispute")
+        print("\n[Scenario 1a] Simple question: answered automatically, closed by the citizen")
+        question = "खड्डे दुरुस्तीचे काम कोणता विभाग पाहतो?"
+        q_resp = client.post(
+            "/api/grievances",
+            headers=cit_headers,
+            json={
+                "raw_complaint_text": question,
+                "english_complaint_text": "Which department handles pothole repairs?",
+                "original_language": "mr",
+                "category_id": "C001",
+                "broad_location_taluka": "Nanded",
+                "broad_location_locality": "Vazirabad",
+                "confirmed_by_citizen": True,
+            },
+        )
+        assert q_resp.status_code == 201, q_resp.text
+        answered = q_resp.json()
+        assert answered["status"] == "Auto-Resolved" and answered["ai_auto_closed"] is True, answered
+        assert answered["resolution_text"], answered
+        accepted = client.post(
+            f"/api/grievances/{answered['grievance_id']}/dispute", headers=cit_headers, json={"action": "confirm"}
+        )
+        assert accepted.status_code == 200 and accepted.json()["status"] == "Closed", accepted.text
+        print(f"  PASSED: {answered['grievance_id']} answered from the official directory; the citizen closed it.")
+
+        print("\n[Scenario 1b] Marathi Routine Case + Confirmation Gate + RAG + TTS + Dispute")
         draft1_resp = client.post(
             "/api/grievances/intake-draft",
             headers=cit_headers,
@@ -105,6 +164,7 @@ def main() -> int:
                 "geo_lat": 19.1462,
                 "geo_lng": 77.3195,
                 "sentiment": draft1["sentiment"],
+                "draft_token": draft1["draft_token"],
                 "confidence_score": 0.94,
                 "anonymous": False,
                 "confirmed_by_citizen": False,
@@ -125,6 +185,7 @@ def main() -> int:
                 "geo_lat": 19.1462,
                 "geo_lng": 77.3195,
                 "sentiment": draft1["sentiment"],
+                "draft_token": draft1["draft_token"],
                 "confidence_score": 0.94,
                 "anonymous": False,
                 "confirmed_by_citizen": True,
@@ -132,11 +193,11 @@ def main() -> int:
         )
         assert s1_resp.status_code == 201, s1_resp.text
         s1 = s1_resp.json()
-        assert s1["status"] == "Auto-Resolved", s1
-        assert s1["ai_auto_closed"] is True
+        assert s1["status"] == "In Progress", s1
+        assert s1["policy_gate_reason"].startswith("AUTO_WORKFLOW_APPROVED")
         assert s1["location_precision"] == "EXACT_CIVIC"
         assert len(s1["retrieved_case_ids"]) > 0, "Expected RAG historical matches"
-        assert s1["langfuse_trace_url"], "Expected public Langfuse trace URL"
+        assert s1["langfuse_trace_url"] or not s.has_langfuse, "Expected public Langfuse trace URL"
         traces.append(("Scenario 1 (Routine C001)", s1["langfuse_trace_url"]))
 
         # Live ElevenLabs TTS check
@@ -145,9 +206,14 @@ def main() -> int:
             headers=cit_headers,
             json={"text": s1["ai_summary"], "language": "mr"},
         )
-        assert tts_resp.status_code == 200
-        assert tts_resp.headers.get("x-tts-provider") == "elevenlabs"
-        assert len(tts_resp.content) > 1000
+        if s.has_elevenlabs:
+            assert tts_resp.status_code == 200
+            assert tts_resp.headers.get("x-tts-provider") == "elevenlabs"
+            assert len(tts_resp.content) > 1000
+            speech = f"ElevenLabs MP3={len(tts_resp.content)}B"
+        else:
+            assert tts_resp.status_code == 503  # The phone reads the text itself.
+            speech = "speech left to the phone"
 
         # Dispute auto-reopens ticket
         disp_resp = client.post(
@@ -160,8 +226,8 @@ def main() -> int:
         assert disputed["status"] == "Disputed"
         assert disputed["ai_auto_closed"] is False
         print(
-            f"  PASSED: {s1['grievance_id']} auto-resolved with {len(s1['retrieved_case_ids'])} RAG cases, "
-            f"ElevenLabs MP3={len(tts_resp.content)}B, reopened cleanly on dispute."
+            f"  PASSED: {s1['grievance_id']} auto-routed with {len(s1['retrieved_case_ids'])} RAG cases, "
+            f"{speech}, reopened cleanly on dispute."
         )
 
         # ------------------------------------------------------------------
@@ -177,7 +243,7 @@ def main() -> int:
         assert upload_resp.status_code == 200, upload_resp.text
         uploaded = upload_resp.json()
         assert uploaded["exif_stripped"] is True
-        assert uploaded["image_url"].startswith("supabase://"), uploaded
+        assert uploaded["attachment_id"], uploaded
 
         draft2_resp = client.post(
             "/api/grievances/intake-draft",
@@ -189,7 +255,7 @@ def main() -> int:
                 "locality": "Bhokar Bus Stand",
                 "geo_lat": 19.2189,
                 "geo_lng": 77.6760,
-                "image_url": uploaded["image_url"],
+                "attachment_id": uploaded["attachment_id"],
                 "anonymous": True,
             },
         )
@@ -210,7 +276,7 @@ def main() -> int:
                 "broad_location_locality": "Bhokar Bus Stand",
                 "geo_lat": 19.2189,
                 "geo_lng": 77.6760,
-                "image_url": uploaded["image_url"],
+                "attachment_id": uploaded["attachment_id"],
                 "ai_image_assessment": draft2["ai_image_assessment"],
                 "sentiment": draft2["sentiment"],
                 "confidence_score": 0.96,
@@ -237,11 +303,16 @@ def main() -> int:
             assert "Priya Deshmukh" not in val, f"PII leaked in {field}"
             assert "+919988776655" not in val, f"Phone leaked in {field}"
 
-        assert s2["langfuse_trace_url"]
-        traces.append(("Scenario 2 (Sensitive C017)", s2["langfuse_trace_url"]))
+        assert not s2["langfuse_trace_url"], "A private case must not have a public trace link"
+        media_unauth = client.get(f"/api/grievances/{s2['grievance_id']}/media/before")
+        assert media_unauth.status_code == 401, media_unauth.status_code
+        media_auth = client.get(
+            f"/api/grievances/{s2['grievance_id']}/media/before", headers=cit_headers
+        )
+        assert media_auth.status_code == 200, media_auth.text
         print(
             f"  PASSED: {s2['grievance_id']} blocked auto-close (In Review), EXIF stripped, "
-            f"stored on Supabase Storage, snapped to TALUKA_CENTROID, zero PII."
+            f"stored in {'Supabase Storage' if s.has_remote_storage else 'local storage'}, snapped to TALUKA_CENTROID, zero PII."
         )
 
         # ------------------------------------------------------------------
@@ -322,10 +393,24 @@ def main() -> int:
             f"(alerts_active={len(sla['alerts'])}); audit hash chain valid ({audit_verify['count']} entries)."
         )
 
-    print("\n=== PUBLIC LANGFUSE TRACE URLS ===")
-    for label, url in traces:
-        print(f"  {label}: {url}")
-    print("\nALL 3 MANDATORY DEMO SCENARIOS VERIFIED LIVE!")
+    if s.has_langfuse:
+        print("\n=== PUBLIC LANGFUSE TRACE URLS ===")
+        for label, url in traces:
+            print(f"  {label}: {url}")
+    skipped = [
+        name
+        for name, ready in (
+            ("Supabase database", s.has_postgres),
+            ("Supabase photo storage", s.has_remote_storage),
+            ("ElevenLabs speech", s.has_elevenlabs),
+            ("Langfuse traces", s.has_langfuse),
+        )
+        if not ready
+    ]
+    if skipped:
+        print(f"\nAll 3 scenarios passed with live Gemini. NOT CHECKED: {', '.join(skipped)}.")
+    else:
+        print("\nALL 3 MANDATORY DEMO SCENARIOS VERIFIED LIVE!")
     return 0
 
 

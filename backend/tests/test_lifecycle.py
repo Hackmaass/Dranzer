@@ -55,10 +55,11 @@ def test_dispute_automatically_reopens_ticket_and_preserves_audit_chain(
     assert created.status_code == 201
     ticket = created.json()
     gid = ticket["grievance_id"]
-    assert ticket["status"] == "Auto-Resolved"
-    assert ticket["ai_auto_closed"] is True
+    # No server-signed reading: held for an officer, whatever confidence the app claimed.
+    assert ticket["status"] == "In Review"
+    assert ticket["ai_auto_closed"] is False
 
-    # Citizen disputes auto-resolution -> must reopen for human review & escalate
+    # Citizen disputes the handling -> must reopen for human review & escalate
     dispute = client.post(
         f"/api/grievances/{gid}/dispute",
         headers=citizen_headers,
@@ -133,7 +134,7 @@ def test_rbac_blocks_citizen_from_admin_queue_and_hotspot_masks_sensitive(
     assert kandhar["civic_pins"] == []
 
 
-def test_tts_endpoint_returns_playable_audio(
+def test_tts_without_a_provider_returns_text_for_the_phone_to_speak(
     client: TestClient,
     citizen_headers: dict[str, str],
 ) -> None:
@@ -142,9 +143,12 @@ def test_tts_endpoint_returns_playable_audio(
         headers=citizen_headers,
         json={"text": "Your grievance has been routed to Public Works Department.", "language": "en"},
     )
-    assert res.status_code == 200
-    assert res.headers["content-type"] in ("audio/wav", "audio/mpeg")
-    assert len(res.content) > 44
+    assert res.status_code == 503
+    assert res.json()["detail"] == {
+        "code": "SPEECH_UNAVAILABLE",
+        "text": "Your grievance has been routed to Public Works Department.",
+        "language": "en",
+    }
 
 
 def test_full_dossier_custom_outreach_and_command_assistant(

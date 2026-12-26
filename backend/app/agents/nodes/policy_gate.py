@@ -2,12 +2,22 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from app.agents.state import GrievanceAgentState
 from app.config import Settings
 from app.services.geo_service import resolve_location_with_privacy
 from app.services.observability import TraceSession
+from app.services.priority_service import explain_priority
+
+
+RULES_VERSION = "2026-12"  # Change this whenever a rule here or in priority_service changes.
+
+
+def policy_rule(reason: str) -> str:
+    """The name of the rule alone; the sentence after it can hint at what the citizen said."""
+    return re.split(r"[\s(:]", reason, maxsplit=1)[0]
 
 
 def evaluate_policy_gate(
@@ -17,6 +27,9 @@ def evaluate_policy_gate(
     confidence_threshold: float,
     duplicate_cluster_size: int,
     citizen_anonymous: bool,
+    safety_hold_reason: str | None = None,
+    official_answer: str | None = None,
+    complaint_text: str = "",
 ) -> dict[str, Any]:
     """Deterministic policy enforcement — never delegates safety gates to an LLM."""
     sensitive = bool(category_row["sensitive"])
@@ -24,15 +37,15 @@ def evaluate_policy_gate(
     auto_allowed = bool(category_row["auto_resolution_allowed"])
     effective_identity_hiding = cat_identity_hiding or citizen_anonymous
 
-    base_priority = str(category_row["default_priority"])
-    if sensitive and base_priority not in {"HIGH", "CRITICAL"}:
-        priority = "HIGH"
-    elif duplicate_cluster_size >= 3 and base_priority == "MEDIUM":
-        priority = "HIGH"
-    else:
-        priority = base_priority
+    explained = explain_priority(
+        category=category_row,
+        text=complaint_text,
+        linked_reports=duplicate_cluster_size,
+        safety_hold=bool(safety_hold_reason),
+    )
+    priority = explained["level"]
 
-    if sensitive or cat_identity_hiding or not auto_allowed:
+    if sensitive or cat_identity_hiding or not auto_allowed or safety_hold_reason:
         return {
             "sensitive": sensitive,
             "identity_hiding": effective_identity_hiding,
@@ -41,11 +54,39 @@ def evaluate_policy_gate(
             "ai_auto_closed": False,
             "status": "In Review",
             "priority": priority,
+            "priority_explained": explained,
             "resolution_actor": "NOT_RESOLVED",
             "resolution_text": None,
             "policy_gate_reason": (
                 f"MANDATORY_HUMAN_REVIEW ({category_row['category_id']}): "
-                "Sensitive or identity-hiding category; auto-resolution strictly disabled."
+                + " ".join(
+                    part
+                    for part in (
+                        "Sensitive or identity-hiding category; auto-resolution strictly disabled."
+                        if sensitive or cat_identity_hiding or not auto_allowed
+                        else None,
+                        safety_hold_reason,
+                    )
+                    if part
+                )
+            ),
+        }
+
+    if official_answer:
+        # A question, not a repair. The words came from official records, so model confidence is not used.
+        return {
+            "sensitive": False,
+            "identity_hiding": effective_identity_hiding,
+            "auto_resolution_allowed": True,
+            "human_review_required": False,
+            "ai_auto_closed": True,
+            "status": "Auto-Resolved",
+            "priority": "LOW",
+            "resolution_actor": "AI_SYSTEM",
+            "resolution_text": official_answer,
+            "policy_gate_reason": (
+                f"INFORMATION_ANSWERED ({category_row['category_id']}): Simple question answered from the "
+                "department directory; the citizen can accept or dispute it."
             ),
         }
 
@@ -58,6 +99,7 @@ def evaluate_policy_gate(
             "ai_auto_closed": False,
             "status": "In Review",
             "priority": priority,
+            "priority_explained": explained,
             "resolution_actor": "NOT_RESOLVED",
             "resolution_text": None,
             "policy_gate_reason": (
@@ -75,6 +117,7 @@ def evaluate_policy_gate(
             "ai_auto_closed": False,
             "status": "In Review",
             "priority": priority,
+            "priority_explained": explained,
             "resolution_actor": "NOT_RESOLVED",
             "resolution_text": None,
             "policy_gate_reason": (
@@ -88,14 +131,13 @@ def evaluate_policy_gate(
         "identity_hiding": effective_identity_hiding,
         "auto_resolution_allowed": True,
         "human_review_required": False,
-        "ai_auto_closed": True,
-        "status": "Auto-Resolved",
+        # The AI routed and dispatched the work; the problem itself is not fixed yet.
+        "ai_auto_closed": False,
+        "status": "In Progress",
         "priority": priority,
-        "resolution_actor": "AI_SYSTEM",
-        "resolution_text": (
-            f"Routine {category_row['subcategory']} work-order dispatched automatically "
-            f"to {category_row['responsible_department']}; pending citizen confirmation or dispute."
-        ),
+        "priority_explained": explained,
+        "resolution_actor": "NOT_RESOLVED",
+        "resolution_text": None,
         "policy_gate_reason": (
             f"AUTO_WORKFLOW_APPROVED ({category_row['category_id']}): Non-sensitive category, "
             f"confidence {confidence_score:.2f} >= {confidence_threshold:.2f}, no duplicate conflict."
@@ -109,7 +151,7 @@ def make_policy_gate_node(settings: Settings, tracer: TraceSession):
     def policy_gate_node(state: GrievanceAgentState) -> dict[str, Any]:
         cat = state["category_row"]
         with tracer.span(
-            name="node_3_deterministic_policy_gate",
+            name="3 Policy",
             as_type="guardrail",
             input_data={
                 "grievance_id": state["grievance_id"],
@@ -127,6 +169,9 @@ def make_policy_gate_node(settings: Settings, tracer: TraceSession):
                 confidence_threshold=settings.auto_resolve_confidence_threshold,
                 duplicate_cluster_size=int(state.get("duplicate_cluster_size", 1)),
                 citizen_anonymous=bool(state.get("anonymous", False)),
+                safety_hold_reason=state.get("safety_hold_reason"),
+                official_answer=state.get("official_answer"),
+                complaint_text=f"{state['raw_complaint_text']}\n{state['english_complaint_text']}",
             )
 
             geo = resolve_location_with_privacy(
@@ -152,7 +197,8 @@ def make_policy_gate_node(settings: Settings, tracer: TraceSession):
                     "ai_auto_closed": out["ai_auto_closed"],
                     "status": out["status"],
                     "location_precision": out["location_precision"],
-                    "policy_gate_reason": out["policy_gate_reason"],
+                    "policy_rule": policy_rule(out["policy_gate_reason"]),
+                    "rules_version": RULES_VERSION,
                 }
             )
             return out

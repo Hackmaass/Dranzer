@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 import threading
 
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from jose import jwt
 import pytest
@@ -14,9 +15,12 @@ from app import config, db
 from app.config import DEFAULT_DEV_JWT_SECRET, Settings
 from app.db import DatabaseRepository
 from app.main import create_app
+from app.schemas import DemoTokenResponse
 from app.security import (
     ALGORITHM,
+    AuthenticatedUser,
     OfficerLoginRateLimiter,
+    create_access_token,
     decode_access_token,
     extract_client_ip,
 )
@@ -53,6 +57,9 @@ def test_citizen_demo_token_preserves_isolated_citizen_role(
     assert res.status_code == 200
     claims = decode_access_token(res.json()["access_token"], settings=settings)
     assert claims.role == "citizen"
+    assert claims.auth_type == "anonymous"
+    assert claims.is_anonymous is True
+    assert claims.user_id != "citizen-iso-01"
     assert claims.department_id is None
     assert client.get(
         "/api/admin/queue",
@@ -229,11 +236,13 @@ def test_officer_login_unconfigured_passcode_fails_closed() -> None:
         app_env="production",
         jwt_secret="prod-random-secret-at-least-32-chars-0001",
         demo_officer_passcode="",
-        database_url="",
+        citizen_identity_pepper="prod-random-pepper-at-least-32-chars-0001",
+        database_url="postgresql://db.invalid/nivaran",
     )
+    repo = DatabaseRepository(test_cfg.model_copy(update={"database_url": ""}))
     app = create_app(settings_override=test_cfg)
     app.dependency_overrides[config.get_settings] = lambda: test_cfg
-    app.dependency_overrides[db.get_repo] = lambda: DatabaseRepository(test_cfg)
+    app.dependency_overrides[db.get_repo] = lambda: repo
     with TestClient(app) as prod_client:
         res = prod_client.post("/api/auth/officer-login", json={"passcode": "anything"})
         assert res.status_code == 503
@@ -303,11 +312,47 @@ def test_valid_explicit_environments_boot_cleanly(env_value: str) -> None:
         app_env=env_value,
         jwt_secret="secure-deployed-secret-minimum-32-chars-99",
         demo_officer_passcode="strong-demo-officer-passcode-16plus",
-        database_url="",
+        citizen_identity_pepper="secure-deployed-pepper-minimum-32-chars-99",
+        database_url="postgresql://db.invalid/nivaran",
     )
     safe_cfg.validate_security_config()
     app = create_app(settings_override=safe_cfg)
     assert app is not None
+
+
+@pytest.mark.parametrize("env_value", ["", "test", "staging", "production"])
+def test_deployed_environments_reject_unsafe_pepper_or_mock_otp(env_value: str) -> None:
+    missing_pepper = Settings(
+        app_env=env_value,
+        jwt_secret="secure-deployed-secret-minimum-32-chars-99",
+        demo_officer_passcode="strong-demo-officer-passcode-16plus",
+        citizen_identity_pepper="",
+        database_url="",
+    )
+    with pytest.raises(RuntimeError, match="CITIZEN_IDENTITY_PEPPER"):
+        missing_pepper.validate_security_config()
+
+    equal_pepper = Settings(
+        app_env=env_value,
+        jwt_secret="secure-deployed-secret-minimum-32-chars-99",
+        demo_officer_passcode="strong-demo-officer-passcode-16plus",
+        citizen_identity_pepper="secure-deployed-secret-minimum-32-chars-99",
+        database_url="",
+    )
+    with pytest.raises(RuntimeError, match="distinct from JWT_SECRET"):
+        equal_pepper.validate_security_config()
+
+    mock_otp_cfg = Settings(
+        app_env=env_value,
+        jwt_secret="secure-deployed-secret-minimum-32-chars-99",
+        demo_officer_passcode="strong-demo-officer-passcode-16plus",
+        citizen_identity_pepper="secure-deployed-pepper-minimum-32-chars-99",
+        citizen_otp_provider="mock",
+        dev_citizen_mock_otp="123456",
+        database_url="",
+    )
+    with pytest.raises(RuntimeError, match="Mock citizen OTP provider is forbidden"):
+        mock_otp_cfg.validate_security_config()
 
 
 def test_default_create_app_lifespan_validates_without_override(
@@ -384,3 +429,127 @@ def test_rbac_enforcement_for_missing_citizen_and_officer_tokens(
 
     mine = client.get("/api/grievances/my", headers=citizen_headers)
     assert mine.status_code == 200
+
+
+@pytest.mark.parametrize("workers_var", ["WEB_CONCURRENCY", "UVICORN_WORKERS"])
+def test_deployed_environments_reject_multi_worker_process_local_limiter(
+    monkeypatch: pytest.MonkeyPatch, workers_var: str
+) -> None:
+    cfg = Settings(
+        app_env="production",
+        jwt_secret="secure-deployed-secret-minimum-32-chars-99",
+        demo_officer_passcode="strong-demo-officer-passcode-16plus",
+        citizen_identity_pepper="secure-deployed-pepper-minimum-32-chars-99",
+        database_url="postgresql://db.invalid/nivaran",
+    )
+    monkeypatch.setenv(workers_var, "2")
+    with pytest.raises(RuntimeError, match=workers_var):
+        cfg.validate_security_config()
+
+    monkeypatch.setenv(workers_var, "1")
+    cfg.validate_security_config()
+
+
+def test_authenticated_user_and_token_response_enforce_strict_invariants(
+    settings: Settings,
+) -> None:
+    # AuthenticatedUser rejects missing citizen auth_type and mismatched claims
+    with pytest.raises(ValueError, match="auth_type"):
+        AuthenticatedUser(user_id="cit-1", role="citizen", display_name="Asha")
+    with pytest.raises(ValueError, match="Officer"):
+        AuthenticatedUser(
+            user_id="off-1",
+            role="officer",
+            display_name="Duty",
+            auth_type="anonymous",
+            is_anonymous=False,
+        )
+    with pytest.raises(ValueError, match="Anonymous"):
+        AuthenticatedUser(
+            user_id="cit-anon",
+            role="citizen",
+            display_name="Anon",
+            auth_type="anonymous",
+            is_anonymous=True,
+            phone="+919876543210",
+        )
+
+    officer = AuthenticatedUser(user_id="off-1", role="officer", display_name="Duty Officer")
+    assert officer.auth_type == "officer" and officer.is_anonymous is False
+
+    # DemoTokenResponse rejects inconsistent role/auth_type/is_anonymous combinations
+    with pytest.raises(ValueError):
+        DemoTokenResponse(
+            access_token="tok",
+            role="officer",
+            display_name="Duty",
+            auth_type="registered",
+            is_anonymous=False,
+        )
+    with pytest.raises(ValueError):
+        DemoTokenResponse(
+            access_token="tok",
+            role="citizen",
+            display_name="Citizen",
+            auth_type="anonymous",
+            is_anonymous=False,
+        )
+
+    # create_access_token enforces role/auth_type and verified phone for registered citizens
+    with pytest.raises(ValueError):
+        create_access_token(
+            user_id="off-1",
+            role="officer",
+            display_name="Duty",
+            auth_type="registered",
+            settings=settings,
+        )
+    with pytest.raises(ValueError):
+        create_access_token(
+            user_id="cit-1",
+            role="citizen",
+            display_name="Asha",
+            auth_type="registered",
+            phone=None,
+            settings=settings,
+        )
+
+    # decode_access_token rejects inconsistent or missing claims across all roles
+    now = datetime.now(timezone.utc)
+    bad_payloads = [
+        {"sub": "off-1", "role": "officer", "auth_type": "registered", "is_anonymous": False},
+        {"sub": "off-1", "role": "officer", "auth_type": "officer"},  # half-present claims
+        {"sub": "off-1", "role": "officer", "auth_type": "officer", "is_anonymous": True},
+        {"sub": "cit-1", "role": "citizen", "is_anonymous": True},  # missing auth_type
+        {"sub": "cit-1", "role": "citizen", "auth_type": "anonymous", "is_anonymous": False},
+        {"sub": "cit-1", "role": "citizen", "auth_type": "anonymous", "is_anonymous": True, "phone": "+919876543210"},
+        {"sub": "cit-1", "role": "citizen", "auth_type": "registered", "is_anonymous": False},  # missing phone
+    ]
+    for extra in bad_payloads:
+        bad_tok = jwt.encode(
+            {
+                **extra,
+                "iat": int(now.timestamp()),
+                "exp": int((now + timedelta(hours=1)).timestamp()),
+            },
+            settings.jwt_secret,
+            algorithm=ALGORITHM,
+        )
+        with pytest.raises(HTTPException) as exc:
+            decode_access_token(bad_tok, settings=settings)
+        assert exc.value.status_code == 401
+
+    # Registered citizen JWT preserves explicit verified phone and claims
+    reg_tok = create_access_token(
+        user_id="cit-uuid-1",
+        role="citizen",
+        display_name="Asha",
+        auth_type="registered",
+        phone="+919876543210",
+        settings=settings,
+    )
+    reg_user = decode_access_token(reg_tok, settings=settings)
+    assert reg_user.role == "citizen"
+    assert reg_user.auth_type == "registered"
+    assert reg_user.is_anonymous is False
+    assert reg_user.phone == "+919876543210"

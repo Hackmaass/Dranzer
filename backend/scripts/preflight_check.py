@@ -18,6 +18,8 @@ def verify_preflight() -> None:
         raise RuntimeError("Expected at least one SQL migration file.")
 
     # 1. Production mode must fail closed on default JWT_SECRET
+    # Check the code, not whichever .env this machine has.
+    Settings.model_config["env_file"] = None
     unsafe = Settings(app_env="production", jwt_secret=DEFAULT_DEV_JWT_SECRET, database_url="")
     try:
         unsafe.validate_security_config()
@@ -30,10 +32,11 @@ def verify_preflight() -> None:
     missing_storage = Settings(
         app_env="production",
         jwt_secret="ci-preflight-secret-key-at-least-32-characters",
+        citizen_identity_pepper="ci-preflight-identity-pepper-at-least-32-chars",
         require_remote_storage=True,
         supabase_url="",
         supabase_service_role_key="",
-        database_url="",
+        database_url="postgresql://preflight.invalid/nivaran",
     )
     try:
         missing_storage.validate_security_config()
@@ -46,8 +49,9 @@ def verify_preflight() -> None:
     valid = Settings(
         app_env="production",
         jwt_secret="ci-preflight-secret-key-at-least-32-characters",
+        citizen_identity_pepper="ci-preflight-identity-pepper-at-least-32-chars",
         demo_officer_passcode="ci-preflight-passcode-16plus",
-        database_url="",
+        database_url="postgresql://preflight.invalid/nivaran",
     )
     app = create_app(settings_override=valid)
     openapi_paths = set(app.openapi().get("paths", {}).keys())

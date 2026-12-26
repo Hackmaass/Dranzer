@@ -75,8 +75,10 @@ export interface Grievance {
   raw_complaint_text: string;
   english_complaint_text: string;
   image_url: string | null;
+  before_media_version: string | null;
   ai_image_assessment: string | null;
   after_image_url: string | null;
+  after_media_version: string | null;
   ai_verification_assessment: string | null;
   category_id: string;
   department_id: string;
@@ -116,8 +118,34 @@ export interface FullPrecedentCase extends HistoricalGrievance {
   similarity?: number | null;
 }
 
+export interface District {
+  name: { en: string; mr: string; hi: string };
+  map_center: [number, number];
+  talukas: { name: string; local_name: string; lat: number; lng: number }[];
+}
+
+export interface SupervisorAlert {
+  alert_id: string;
+  grievance_id: string;
+  level: "ESCALATED" | "BREACHED";
+  created_at: string;
+  acknowledged_at: string | null;
+}
+
+export interface PriorityExplained {
+  level: string;
+  safety_rule: boolean;
+  factors: {
+    name: "severity" | "urgency" | "people_affected" | "vulnerable_people";
+    points: number;
+    verified: boolean;
+    reason: string;
+  }[];
+}
+
 export interface FullTicketDossier {
   grievance: Grievance;
+  priority_explained?: PriorityExplained | null;
   category: Category | null;
   department: Department | null;
   vault_summary: {
@@ -425,7 +453,10 @@ async function fetchWithAuthRetry(
   if (token) {
     headers.Authorization = `Bearer ${token}`;
   }
-  const res = await fetch(`${API_BASE_URL}${path}`, { ...init, headers });
+  const res = await fetch(`${API_BASE_URL}${path}`, { ...init, headers }).catch((err: unknown) => {
+    if (err instanceof DOMException && err.name === "AbortError") throw err;
+    throw new Error("Could not reach the server. Check your connection and try again.");
+  });
   if (res.status === 401 && requiresSessionTracking && originBridge && authBridge === originBridge) {
     originBridge.onUnauthorized(originSessionId);
   }
@@ -433,16 +464,12 @@ async function fetchWithAuthRetry(
 }
 
 async function parseErrorMessage(res: Response): Promise<string> {
-  const text = await res.text();
-  try {
-    const parsed = JSON.parse(text) as { detail?: unknown };
-    if (typeof parsed.detail === "string" && parsed.detail.trim()) {
-      return parsed.detail;
-    }
-  } catch {
-    // Fallback to plain response text when error body is non-JSON
-  }
-  return text || `HTTP ${res.status}`;
+  const body = (await res.json().catch(() => null)) as { detail?: unknown } | null;
+  if (typeof body?.detail === "string" && body.detail.trim()) return body.detail;
+  // Never show raw JSON or a proxy's HTML page to an officer.
+  if (res.status === 422) return "Something in the form is not valid. Check it and try again.";
+  if (res.status >= 500) return "The server had a problem. Please try again.";
+  return `That did not work (error ${res.status}). Please try again.`;
 }
 
 async function request<T>(
@@ -465,6 +492,7 @@ export const api = {
       { method: "POST", body: JSON.stringify({ passcode }) }
     ),
 
+  getDistrict: () => request<District>("/api/district", null),
   getCategories: (token: string) => request<Category[]>("/api/categories", token),
   getDepartments: (token: string) => request<Department[]>("/api/departments", token),
   getHistory: (token: string, params: Record<string, string> = {}) => {
@@ -472,9 +500,15 @@ export const api = {
     return request<HistoricalGrievance[]>(`/api/grievances/history${qs ? `?${qs}` : ""}`, token);
   },
 
-  getQueue: (token: string, params: Record<string, string> = {}) => {
-    const qs = new URLSearchParams(params).toString();
-    return request<Grievance[]>(`/api/admin/queue${qs ? `?${qs}` : ""}`, token);
+  /** Every case, most urgent first. The server sends at most 500 at a time. */
+  getQueue: async (token: string, params: Record<string, string> = {}) => {
+    const all = new Map<string, Grievance>();
+    for (let offset = 0; ; offset += 500) {
+      const qs = new URLSearchParams({ ...params, limit: "500", offset: String(offset) }).toString();
+      const page = await request<Grievance[]>(`/api/admin/queue?${qs}`, token);
+      page.forEach((g) => all.set(g.grievance_id, g));
+      if (page.length < 500) return [...all.values()];
+    }
   },
 
   assignGrievance: (
@@ -487,10 +521,21 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  correctCategory: (token: string, id: string, payload: { category_id: string; reason: string }) =>
+    request<Grievance>(`/api/grievances/${id}/category`, token, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
   updateStatus: (
     token: string,
     id: string,
-    payload: { status: string; resolution_text?: string; after_image_url?: string }
+    payload: {
+      status: string;
+      resolution_text?: string;
+      after_attachment_id?: string;
+      after_image_url?: string;
+    }
   ) =>
     request<Grievance>(`/api/grievances/${id}/status`, token, {
       method: "PATCH",
@@ -501,11 +546,36 @@ export const api = {
     const form = new FormData();
     form.append("file", file);
     form.append("hide_identity", String(hideIdentity));
-    return request<{ image_url: string; exif_stripped: boolean }>(
+    return request<{
+      attachment_id: string;
+      content_type: string;
+      byte_size: number;
+      exif_stripped: boolean;
+    }>(
       "/api/media/upload",
       token,
       { method: "POST", body: form }
     );
+  },
+
+  fetchGrievanceMediaBlob: async (
+    token: string,
+    grievanceId: string,
+    kind: "before" | "after",
+    signal?: AbortSignal
+  ): Promise<Blob | null> => {
+    const res = await fetchWithAuthRetry(
+      `/api/grievances/${encodeURIComponent(grievanceId)}/media/${kind}`,
+      token,
+      { method: "GET", signal }
+    );
+    if (res.status === 404) {
+      return null;
+    }
+    if (!res.ok) {
+      throw new Error(await parseErrorMessage(res));
+    }
+    return await res.blob();
   },
 
   createWorkOrder: (
@@ -525,6 +595,10 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify({ status }),
     }),
+
+  /** The case stays as it is; it only leaves the group. */
+  removeFromGroup: (token: string, groupId: string, grievanceId: string) =>
+    request<Grievance>(`/api/admin/duplicates/${groupId}/cases/${grievanceId}`, token, { method: "DELETE" }),
 
   getSlaAlerts: (token: string) =>
     request<{
@@ -572,7 +646,7 @@ export const api = {
       custom_message?: string;
     }
   ) =>
-    request<{ grievance_id: string; dispatched: NotificationOutboxItem[] }>(
+    request<{ grievance_id: string; dispatched: NotificationOutboxItem[]; already_sent?: boolean }>(
       `/api/grievances/${grievanceId}/notify`,
       token,
       { method: "POST", body: JSON.stringify(payload) }
@@ -600,7 +674,7 @@ export const api = {
       body: JSON.stringify({ text: payload.text, language: payload.language || "en" }),
     });
     if (!res.ok) {
-      throw new Error((await res.text()) || `TTS HTTP ${res.status}`);
+      throw new Error("Voice is not available right now. You can still read the script.");
     }
     return await res.blob();
   },
@@ -617,6 +691,18 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+
+  /** Only the district supervisor may read these; a department desk gets a 403. */
+  getSupervisorAlerts: (token: string) => request<SupervisorAlert[]>("/api/admin/supervisor-alerts", token),
+
+  acknowledgeAlert: (token: string, alertId: string) =>
+    request<SupervisorAlert>(`/api/admin/supervisor-alerts/${alertId}/acknowledge`, token, { method: "POST" }),
+
+  retryMessage: (token: string, id: string) =>
+    request<{ status: string }>(`/api/admin/notifications/${id}/retry`, token, { method: "POST" }),
+
+  retryWorkOrder: (token: string, id: string) =>
+    request<{ dispatch_status: string }>(`/api/admin/work-orders/${id}/retry`, token, { method: "POST" }),
 
   runSlaSweep: (token: string) =>
     request<SlaSweepResponse>("/api/admin/sla-sweep", token, {

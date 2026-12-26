@@ -9,6 +9,9 @@ class GrievanceAgentState(TypedDict, total=False):
     # Identifiers & Privacy Metadata
     grievance_id: str
     vault_id: str | None
+    vault_payload: dict[str, Any] | None
+    attachment_id: str | None
+    submission_key: tuple[str, str] | None
     anonymized_alias: str
     citizen_phone: str | None
     citizen_email: str | None
@@ -30,6 +33,8 @@ class GrievanceAgentState(TypedDict, total=False):
     audio_mime_type: str | None
     sentiment: str
     confidence_score: float
+    safety_hold_reason: str | None
+    official_answer: str | None
 
     # Intake Node Output
     ai_summary: str
@@ -52,6 +57,7 @@ class GrievanceAgentState(TypedDict, total=False):
     ai_auto_closed: bool
     status: str
     priority: str
+    priority_explained: dict[str, Any]
     assigned_officer: str
     policy_gate_reason: str
     resolution_actor: str

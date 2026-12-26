@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 import hashlib
 import json
 from typing import Any
@@ -52,36 +53,40 @@ def record_audit_event(
     metadata: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Append a hash-chained audit event under AI_SYSTEM, HUMAN_OFFICER, or CITIZEN."""
-    prev_hash = repo.get_latest_audit_hash()
-    meta = metadata or {}
-    entry_hash = compute_entry_hash(
-        prev_hash=prev_hash,
-        grievance_id=grievance_id,
-        actor=actor,
-        agent_or_user_name=agent_or_user_name,
-        action=action,
-        policy_rule_applied=policy_rule_applied,
-        decision_summary=decision_summary,
-        metadata=meta,
-    )
-    return repo.append_audit_log(
-        {
-            "grievance_id": grievance_id,
-            "actor": actor,
-            "agent_or_user_name": agent_or_user_name,
-            "model_name": model_name,
-            "confidence_score": confidence_score,
-            "action": action,
-            "policy_rule_applied": policy_rule_applied,
-            "decision_summary": decision_summary,
-            "metadata": meta,
-            "prev_hash": prev_hash,
-            "entry_hash": entry_hash,
-        }
-    )
+    # Read-last-hash and append must be one step, or two writers fork the chain. A transaction keeps this lock
+    # until it is saved.
+    # ponytail: process lock is enough for the enforced single worker; use a PostgreSQL advisory lock with more.
+    with repo.write_lock:
+        prev_hash = repo.get_latest_audit_hash()
+        meta = metadata or {}
+        entry_hash = compute_entry_hash(
+            prev_hash=prev_hash,
+            grievance_id=grievance_id,
+            actor=actor,
+            agent_or_user_name=agent_or_user_name,
+            action=action,
+            policy_rule_applied=policy_rule_applied,
+            decision_summary=decision_summary,
+            metadata=meta,
+        )
+        return repo.append_audit_log(
+            {
+                "grievance_id": grievance_id,
+                "actor": actor,
+                "agent_or_user_name": agent_or_user_name,
+                "model_name": model_name,
+                "confidence_score": confidence_score,
+                "action": action,
+                "policy_rule_applied": policy_rule_applied,
+                "decision_summary": decision_summary,
+                "metadata": meta,
+                "prev_hash": prev_hash,
+                "entry_hash": entry_hash,
+            }
+        )
 
 
-def verify_audit_chain(entries_asc: list[dict[str, Any]]) -> bool:
+def verify_audit_chain(entries_asc: Iterable[dict[str, Any]]) -> bool:
     """Verify hash-chain continuity across chronological audit entries."""
     expected_prev = "GENESIS"
     for row in entries_asc:

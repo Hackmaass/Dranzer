@@ -7,8 +7,15 @@ from fastapi import APIRouter, Depends, Query
 from app.db import DatabaseRepository, get_repo
 from app.schemas import CategoryOut, DepartmentOut, HistoricalGrievanceOut
 from app.security import AuthenticatedUser, require_officer
+from app.services.district import DISTRICT, District
 
 router = APIRouter(prefix="/api", tags=["reference"])
+
+
+@router.get("/district")
+def get_district() -> District:
+    """Names, talukas and coordinates for the app and the dashboard."""
+    return DISTRICT
 
 
 @router.get("/categories", response_model=list[CategoryOut])
@@ -31,7 +38,7 @@ def list_historical_grievances(
     q: str | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=800),
     offset: int = Query(default=0, ge=0),
-    _officer: AuthenticatedUser = Depends(require_officer),
+    officer: AuthenticatedUser = Depends(require_officer),
     repo: DatabaseRepository = Depends(get_repo),
 ) -> list[dict]:
     """Query the 800 seeded historical grievance records (officer access)."""
@@ -42,4 +49,5 @@ def list_historical_grievances(
         q=q,
         limit=limit,
         offset=offset,
+        department_id=officer.department_id,
     )

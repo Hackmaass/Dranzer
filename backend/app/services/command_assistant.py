@@ -7,12 +7,13 @@ import json
 import re
 from typing import Any
 
-from google import genai
 from google.genai import types
 
 from app.config import Settings
 from app.db import DatabaseRepository
 from app.security import scrub_pii
+from app.services.district import DISTRICT
+from app.services.ai_client import GeminiClient
 
 _VALID_TABS = {
     "overview",
@@ -29,6 +30,37 @@ _VALID_TABS = {
 }
 
 
+_FINISHED = {"Closed", "Resolved", "Auto-Resolved"}
+_WORST_FIRST = ("BREACHED", "ESCALATED", "AT_RISK")
+
+
+def _urgent(live: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The cases an officer must look at, the most pressing first. Decided here, never by the model."""
+    waiting = [
+        g
+        for g in live
+        if g["status"] in {"In Review", "Disputed", "Escalated", "Submitted"}
+        or (g["sla_alert_status"] in _WORST_FIRST and g["status"] not in _FINISHED)
+    ]
+    levels = ("CRITICAL", "HIGH", "MEDIUM", "LOW")
+    return sorted(
+        waiting,
+        key=lambda g: (
+            _WORST_FIRST.index(g["sla_alert_status"]) if g["sla_alert_status"] in _WORST_FIRST else 3,
+            g["status"] not in {"Disputed", "Escalated"},
+            levels.index(g["priority"]) if g["priority"] in levels else 4,
+        ),
+    )
+
+
+def _register_facts(live: list[dict[str, Any]], urgent: list[dict[str, Any]]) -> str:
+    """Counted from the records and shown with every AI answer, so a wrong answer cannot hide a case."""
+    if not urgent:
+        return f"From the register: {len(live)} cases, none waiting for an officer."
+    ids = ", ".join(g["grievance_id"] for g in urgent[:5])
+    return f"From the register: {len(live)} cases, {len(urgent)} waiting for an officer. Most urgent: {ids}."
+
+
 def _deterministic_answer(
     *,
     question: str,
@@ -43,12 +75,7 @@ def _deterministic_answer(
     cat_map = {c["category_id"]: c for c in categories}
     dept_map = {d["department_id"]: d for d in departments}
 
-    urgent = [
-        g
-        for g in live
-        if g["status"] in {"In Review", "Disputed", "Escalated", "Submitted"}
-        or g["sla_alert_status"] in {"AT_RISK", "ESCALATED", "BREACHED"}
-    ]
+    urgent = _urgent(live)
     sensitive = [g for g in live if g.get("sensitive") or g.get("identity_hiding")]
     disputed = [g for g in live if g["status"] == "Disputed"]
 
@@ -65,7 +92,7 @@ def _deterministic_answer(
         )
         return {
             "answer": (
-                f"Highest-load Nanded talukas: {area_str or 'No taluka data'}. "
+                f"Highest-load talukas: {area_str or 'No taluka data'}. "
                 f"Departments needing immediate attention: {dept_str or 'All steady'}."
             ),
             "referenced_grievance_ids": [g["grievance_id"] for g in urgent[:4]],
@@ -186,18 +213,17 @@ def answer_command_query(
     *,
     question: str,
     active_grievance_id: str | None = None,
+    department_id: str | None = None,
     history: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
     """Answer an officer's natural-language question using live DB & official datasets."""
     clean_q = scrub_pii(question.strip())
-    live = repo.list_grievances(limit=250)
+    live = repo.list_grievances(department_id=department_id, limit=None)
     categories = repo.get_categories()
     departments = repo.get_departments()
-    duplicates = repo.list_duplicate_groups()
+    duplicates = repo.list_duplicate_groups(department_id)
     sla_stats = repo.get_historical_sla_stats()
-    analytics = repo.get_command_analytics()
-    work_orders = repo.list_work_orders()
-    notifications = repo.list_notifications()
+    analytics = repo.get_command_analytics(department_id)
 
     if not settings.has_gemini:
         return _deterministic_answer(
@@ -213,7 +239,14 @@ def answer_command_query(
     cat_map = {c["category_id"]: c for c in categories}
     dept_map = {d["department_id"]: d for d in departments}
 
-    # Build a crisp, PII-free snapshot of live grievances + datasets
+    urgent = _urgent(live)
+    urgent_ids = {g["grievance_id"] for g in urgent}
+    shown = [*urgent, *(g for g in live if g["grievance_id"] not in urgent_ids)][:60]
+    if active_grievance_id and active_grievance_id not in {g["grievance_id"] for g in shown}:
+        shown += [g for g in live if g["grievance_id"] == active_grievance_id]
+
+    # Nothing here is written by a citizen: no summary, place name, dispute reason or group title.
+    # A complaint could otherwise tell the assistant what to say.
     compact_live = [
         {
             "grievance_id": g["grievance_id"],
@@ -222,7 +255,6 @@ def answer_command_query(
             "department": f"{g['department_id']} ({dept_map.get(g['department_id'], {}).get('department_name', '')})",
             "assigned_officer": g["assigned_officer"],
             "taluka": g["broad_location_taluka"],
-            "locality": g["broad_location_locality"],
             "location_precision": g["location_precision"],
             "priority": g["priority"],
             "status": g["status"],
@@ -231,11 +263,10 @@ def answer_command_query(
             "sla_days": g["sla_days"],
             "sla_alert_status": g["sla_alert_status"],
             "sla_risk": g["sla_risk_score"],
-            "summary": g["ai_summary"],
-            "dispute_reason": g.get("dispute_reason"),
+            "times_disputed": g.get("dispute_count") or 0,
             "policy_gate_reason": g["policy_gate_reason"],
         }
-        for g in live[:60]
+        for g in shown
     ]
 
     active_detail: dict[str, Any] | None = None
@@ -249,14 +280,18 @@ def answer_command_query(
             active_detail = {
                 "ticket": next((x for x in compact_live if x["grievance_id"] == active_grievance_id), None),
                 "historical_precedents": repo.get_historical_grievances_by_ids(refs),
-                "work_orders": repo.list_work_orders(grievance_id=active_grievance_id),
+                "work_orders": [
+                    {"department_id": w["department_id"], "status": w["dispatch_status"], "created_at": w["created_at"]}
+                    for w in repo.list_work_orders(grievance_id=active_grievance_id)
+                ],
                 "notifications_count": len(repo.list_notifications(grievance_id=active_grievance_id)),
                 "audit_logs": [
                     {
                         "actor": a["actor"],
-                        "who": a["agent_or_user_name"],
+                        "who": None if a["actor"] == "CITIZEN" else a["agent_or_user_name"],
                         "action": a["action"],
-                        "summary": a["decision_summary"],
+                        # What a citizen or officer wrote may quote the citizen.
+                        "summary": a["decision_summary"] if a["actor"] == "AI_SYSTEM" else None,
                     }
                     for a in repo.list_audit_logs(grievance_id=active_grievance_id, limit=15)
                 ],
@@ -264,7 +299,7 @@ def answer_command_query(
 
     # Include matching historical rows if user mentions specific words or talukas
     words = [w for w in re.findall(r"[a-zA-Z]{4,}", clean_q) if w.lower() not in {"what", "which", "show", "about", "cases", "ticket", "grievance", "happened", "status", "department"}][:3]
-    hist_hits = repo.list_historical_grievances(q=words[0], limit=8) if words else []
+    hist_hits = repo.list_historical_grievances(q=words[0], limit=8, department_id=department_id) if words else []
 
     top_sla = sorted(
         (
@@ -279,20 +314,20 @@ def answer_command_query(
         reverse=True,
     )[:10]
 
+    auto_brief = analytics.get("auto_closed_brief") or {}
     context_blob = {
         "counts": {
             "live_total": len(live),
             "duplicate_clusters": len(duplicates),
-            "work_orders_dispatched": len(work_orders),
-            "notifications_logged": len(notifications),
+            "waiting_for_an_officer": len(urgent),
+            "by_status": Counter(g["status"] for g in live),
             "historical_corpus_size": 800,
         },
-        "live_grievances": compact_live,
+        "live_grievances_most_urgent_first": compact_live,
         "active_focused_ticket": active_detail,
         "duplicate_clusters": [
             {
                 "group_id": d["group_id"],
-                "title": d["title"],
                 "status": d["status"],
                 "taluka": d["broad_location_taluka"],
                 "ticket_ids": [t["grievance_id"] for t in d.get("tickets", [])],
@@ -324,9 +359,17 @@ def answer_command_query(
         ],
         "top_historical_delay_categories": top_sla,
         "department_focus_ranking": analytics.get("departments", [])[:8],
-        "taluka_area_focus_ranking": analytics.get("talukas", [])[:8],
+        "taluka_area_focus_ranking": [
+            {key: value for key, value in t.items() if key != "top_localities"} for t in analytics.get("talukas", [])[:8]
+        ],
         "focus_highlights": analytics.get("focus_highlights"),
-        "auto_closed_brief": analytics.get("auto_closed_brief"),
+        "auto_closed_brief": {
+            **auto_brief,
+            "live_cases": [
+                {key: c[key] for key in ("grievance_id", "category_id", "taluka", "status", "policy_gate_reason")}
+                for c in auto_brief.get("live_cases", [])[:20]
+            ],
+        },
         "keyword_matched_historical_cases": [
             {
                 "grievance_id": h["grievance_id"],
@@ -347,7 +390,7 @@ def answer_command_query(
     ]
 
     prompt = f"""
-You are the Operations Briefing Assistant inside the Nivaran District Grievance Command Centre (Nanded District).
+You are the Operations Briefing Assistant inside the Nivaran District Grievance Command Centre ({DISTRICT.english_name} district).
 Answer the supervising officer's question clearly and directly using ONLY the verified database/dataset facts below.
 
 Style rules (IMPORTANT):
@@ -373,7 +416,7 @@ Live & Dataset Context:
 """
 
     try:
-        client = genai.Client(api_key=settings.gemini_api_key)
+        client = GeminiClient(settings)
         resp = client.models.generate_content(
             model=settings.gemini_model,
             contents=prompt,
@@ -384,16 +427,16 @@ Live & Dataset Context:
         )
         parsed = json.loads(resp.text)
         live_ids = {g["grievance_id"] for g in live}
-        refs = [
-            str(gid)
-            for gid in (parsed.get("referenced_grievance_ids") or [])
-            if str(gid) in live_ids
-        ][:6]
+        named = parsed.get("referenced_grievance_ids")
+        refs = [gid for gid in named if isinstance(gid, str) and gid in live_ids] if isinstance(named, list) else []
+        refs = (refs or [g["grievance_id"] for g in urgent])[:6]
         tab = parsed.get("suggested_tab")
-        if tab not in _VALID_TABS:
+        if not isinstance(tab, str) or tab not in _VALID_TABS:
             tab = None
+        words = parsed.get("answer")
+        words = scrub_pii(words).strip() if isinstance(words, str) else ""
         return {
-            "answer": scrub_pii(str(parsed.get("answer") or "")).strip() or "No matching records found.",
+            "answer": "\n\n".join(part for part in (words, _register_facts(live, urgent)) if part),
             "referenced_grievance_ids": refs,
             "suggested_tab": tab,
             "mode": "gemini",

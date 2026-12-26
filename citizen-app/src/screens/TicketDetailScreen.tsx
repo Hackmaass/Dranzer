@@ -1,322 +1,208 @@
-import { citizenHeadingFont, citizenBodyFont } from "../theme";
 import React, { useState } from "react";
-import {
-  Linking,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from "react-native";
-import { citizenApi, type CitizenGrievance } from "../api/client";
+import { Linking, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { citizenApi, type CategoryItem, type CitizenGrievance } from "../api/client";
+import { AuthenticatedTicketImage } from "../components/AuthenticatedTicketImage";
 import { TtsPlayButton } from "../components/TtsPlayButton";
+import { Button, Notice } from "../components/ui";
 import { useCitizenAuth } from "../context/CitizenAuthContext";
-import { TRANSLATIONS, type AppLanguage } from "../i18n/translations";
+import {
+  categoryName,
+  departmentName,
+  errorText,
+  formatDate,
+  stageOf,
+  stageText,
+  talukaName,
+  TRANSLATIONS,
+  type AppLanguage,
+} from "../i18n/translations";
+import { color, ui } from "../theme";
 
 interface TicketDetailScreenProps {
   ticket: CitizenGrievance;
   language: AppLanguage;
+  categories: CategoryItem[];
   onBack: () => void;
-  onTicketUpdated?: (updated: CitizenGrievance) => void;
-  renderTtsButton?: (text: string, lang: AppLanguage) => React.ReactNode;
+  onChanged: (updated: CitizenGrievance) => void;
 }
 
-export function TicketDetailScreen({
-  ticket,
-  language,
-  onBack,
-  onTicketUpdated,
-  renderTtsButton,
-}: TicketDetailScreenProps) {
-  const { baseUrl, token } = useCitizenAuth();
+export function TicketDetailScreen({ ticket, language, categories, onBack, onChanged }: TicketDetailScreenProps) {
+  const { baseUrl, getSessionId, isSessionCurrent, getActiveToken } = useCitizenAuth();
   const t = TRANSLATIONS[language];
-  const [disputeReason, setDisputeReason] = useState("");
-  const [actionBusy, setActionBusy] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
-  const [actionNote, setActionNote] = useState<string | null>(null);
+  const [reopening, setReopening] = useState(false);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<"needReason" | Error | null>(null);
+  const [done, setDone] = useState<"thanks" | "reopened" | null>(null);
 
-  const submitResolutionAction = async (action: "confirm" | "dispute") => {
+  const stage = stageOf(ticket.status);
+  const answered = ticket.resolution_actor === "AI_SYSTEM";
+  const status = stageText(stage, t, answered);
+  const category = categories.find((c) => c.category_id === ticket.category_id);
+  const name = categoryName(ticket.category_id, language, category?.subcategory);
+  const department = departmentName(
+    ticket.department_id,
+    language,
+    categories.find((c) => c.responsible_department_id === ticket.department_id)?.responsible_department
+  );
+  const open = stage !== "closed" && stage !== "fixed";
+  const late = open && new Date(ticket.due_at).getTime() < Date.now();
+  const reached = stage === "closed" ? 4 : stage === "fixed" ? 3 : stage === "working" ? 2 : 1;
+
+  const answer = async (action: "confirm" | "dispute") => {
+    const session = getSessionId();
+    const token = getActiveToken();
     if (!token) return;
-    if (action === "dispute" && !disputeReason.trim()) {
-      setActionError("Please enter a short reason before disputing.");
+    if (action === "dispute" && reason.trim().length < 3) {
+      setError("needReason");
       return;
     }
-    setActionBusy(true);
-    setActionError(null);
-    setActionNote(null);
+    setBusy(true);
+    setError(null);
     try {
-      const updated = await citizenApi.disputeOrConfirm(
-        baseUrl,
-        token,
-        ticket.grievance_id,
-        {
-          action,
-          reason: action === "dispute" ? disputeReason.trim() : undefined,
-        }
-      );
-      setDisputeReason("");
-      setActionNote(
-        action === "confirm"
-          ? "Resolution confirmed. Thank you!"
-          : `Ticket reopened (${updated.status}). Auto-close disabled.`
-      );
-      onTicketUpdated?.(updated);
+      const updated = await citizenApi.disputeOrConfirm(baseUrl, token, ticket.grievance_id, {
+        action,
+        reason: action === "dispute" ? reason.trim() : undefined,
+      });
+      if (!isSessionCurrent(session)) return;
+      setReason("");
+      setReopening(false);
+      setDone(action === "confirm" ? "thanks" : "reopened");
+      onChanged(updated);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : "Action failed");
+      if (isSessionCurrent(session)) setError(err as Error);
     } finally {
-      setActionBusy(false);
+      if (isSessionCurrent(session)) setBusy(false);
     }
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
-      <TouchableOpacity onPress={onBack} style={styles.backBtn}>
-        <Text style={styles.backText}>← {t.myTicketsTitle}</Text>
-      </TouchableOpacity>
+    <ScrollView contentContainerStyle={ui.page} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+      <View>
+        <Button kind="quiet" label={t.back} onPress={onBack} style={styles.back} />
+        <Text accessibilityRole="header" style={ui.h1}>
+          {name}
+        </Text>
+        <Text style={ui.small}>
+          {ticket.broad_location_locality}, {talukaName(ticket.broad_location_taluka, language)} · {ticket.grievance_id}
+        </Text>
+      </View>
 
-      <View style={styles.card}>
-        <View style={styles.headerRow}>
-          <Text style={styles.ticketId}>{ticket.grievance_id}</Text>
-          <View style={styles.statusBadge}>
-            <Text style={styles.statusText}>{ticket.status}</Text>
+      <View style={[ui.card, { gap: 16 }]}>
+        <View>
+          <Text style={ui.h2}>{status.label}</Text>
+          <Text style={ui.body}>{status.sentence}</Text>
+        </View>
+        <View style={styles.bars} accessible accessibilityLabel={status.label}>
+          {[1, 2, 3, 4].map((n) => (
+            <View key={n} style={[styles.bar, n <= reached && { backgroundColor: color.brand }]} />
+          ))}
+        </View>
+        {(done === "thanks" && stage === "closed") || (done === "reopened" && stage === "reopened") ? <Notice tone="info">{t[done]}</Notice> : null}
+        {late ? <Notice tone="attention">{t.late}</Notice> : null}
+
+        {stage === "fixed" && !reopening ? (
+          <View style={{ gap: 8 }}>
+            <Button kind="primary" label={answered ? t.yesAnswered : t.yesFixed} busy={busy} onPress={() => void answer("confirm")} />
+            <Button label={answered ? t.notAnswered : t.notFixed} disabled={busy} onPress={() => setReopening(true)} />
           </View>
-        </View>
-
-        <View style={styles.chipRow}>
-          <Text style={styles.chip}>Priority: {ticket.priority}</Text>
-          <Text style={styles.chip}>Category: {ticket.category_id}</Text>
-          <Text style={styles.chip}>Dept: {ticket.department_id}</Text>
-          {ticket.anonymized_alias ? (
-            <Text style={[styles.chip, styles.anonChip]}>
-              {ticket.anonymized_alias}
-            </Text>
-          ) : null}
-          {ticket.sensitive ? (
-            <Text style={[styles.chip, styles.sensitiveChip]}>
-              Sensitive (Human Review)
-            </Text>
-          ) : null}
-        </View>
-
-        <Text style={styles.sectionLabel}>AI Summary</Text>
-        <Text style={styles.bodyText}>{ticket.ai_summary}</Text>
-        <View style={styles.ttsWrap}>
-          {renderTtsButton ? (
-            renderTtsButton(ticket.ai_summary, language)
-          ) : (
-            <TtsPlayButton text={ticket.ai_summary} language={language} />
-          )}
-        </View>
-
-        <Text style={styles.sectionLabel}>Location & Privacy Precision</Text>
-        <Text style={styles.metaText}>
-          {ticket.broad_location_taluka} · {ticket.broad_location_locality} (
-          {ticket.location_precision})
-        </Text>
-
-        <Text style={styles.sectionLabel}>Policy Gate</Text>
-        <Text style={styles.metaText}>{ticket.policy_gate_reason}</Text>
-
-        <Text style={styles.sectionLabel}>SLA & Escalation</Text>
-        <Text style={styles.metaText}>
-          SLA: {ticket.sla_days}d · Alert: {ticket.sla_alert_status} · Due:{" "}
-          {new Date(ticket.due_at).toLocaleString()}
-        </Text>
-
-        {ticket.resolution_text ? (
-          <View style={styles.resolutionBox}>
-            <Text style={styles.sectionLabel}>
-              Resolution ({ticket.resolution_actor})
-            </Text>
-            <Text style={styles.bodyText}>{ticket.resolution_text}</Text>
-            <View style={styles.ttsWrap}>
-              {renderTtsButton ? (
-                renderTtsButton(ticket.resolution_text, language)
-              ) : (
-                <TtsPlayButton text={ticket.resolution_text} language={language} />
-              )}
+        ) : null}
+        {stage === "closed" && !reopening ? (
+          <Button kind="quiet" label={answered ? t.notAnswered : t.notFixed} onPress={() => setReopening(true)} />
+        ) : null}
+        {reopening ? (
+          <View style={{ gap: 8 }}>
+            <Text style={ui.strong}>{t.whyNot}</Text>
+            <TextInput
+              accessibilityLabel={t.whyNot}
+              autoFocus
+              multiline
+              value={reason}
+              onChangeText={(value) => {
+                setReason(value);
+                setError(null);
+              }}
+              maxLength={1000}
+              style={[ui.input, styles.textarea]}
+            />
+            <View style={styles.row}>
+              <Button label={t.cancel} disabled={busy} onPress={() => setReopening(false)} />
+              <Button
+                kind="primary"
+                style={{ flex: 1 }}
+                label={t.reopen}
+                busy={busy}
+                onPress={() => void answer("dispute")}
+              />
             </View>
           </View>
         ) : null}
-
-        {ticket.dispute_count > 0 ? (
-          <Text style={styles.disputeInfo}>
-            Disputes raised: {ticket.dispute_count}
-            {ticket.dispute_reason ? ` · Last reason: ${ticket.dispute_reason}` : ""}
-          </Text>
-        ) : null}
-
-        <View style={styles.actionCard}>
-          <Text style={styles.sectionLabel}>Citizen Verification & Dispute</Text>
-          {ticket.status === "Auto-Resolved" || ticket.status === "Resolved" ? (
-            <TouchableOpacity
-              disabled={actionBusy}
-              onPress={() => void submitResolutionAction("confirm")}
-              style={styles.confirmBtn}
-            >
-              <Text style={styles.confirmBtnText}>{t.confirmFixBtn}</Text>
-            </TouchableOpacity>
-          ) : null}
-
-          <TextInput
-            value={disputeReason}
-            onChangeText={setDisputeReason}
-            placeholder={t.disputePlaceholder}
-            multiline
-            style={styles.disputeInput}
-          />
-          <TouchableOpacity
-            disabled={actionBusy}
-            onPress={() => void submitResolutionAction("dispute")}
-            style={styles.disputeBtn}
-          >
-            <Text style={styles.disputeBtnText}>
-              {actionBusy ? "Updating..." : t.disputeBtn}
-            </Text>
-          </TouchableOpacity>
-          {actionError ? <Text style={styles.errorText}>{actionError}</Text> : null}
-          {actionNote ? <Text style={styles.successText}>{actionNote}</Text> : null}
-        </View>
-
-        {ticket.langfuse_trace_url ? (
-          <TouchableOpacity
-            onPress={() => Linking.openURL(ticket.langfuse_trace_url!)}
-            style={styles.traceBtn}
-          >
-            <Text style={styles.traceText}>Open Public Langfuse Trace ↗</Text>
-          </TouchableOpacity>
-        ) : null}
+        {error ? <Notice tone="attention">{typeof error === "string" ? t[error] : errorText(error, language)}</Notice> : null}
+        <TtsPlayButton
+          language={language}
+          text={`${name}. ${status.label}. ${status.sentence} ${open ? `${t.targetDate}: ${formatDate(ticket.due_at, language)}.` : ""}`}
+        />
       </View>
+
+      {ticket.resolution_text && (stage === "fixed" || stage === "closed") ? (
+        <View style={{ gap: 8 }}>
+          <Text style={ui.h2}>{answered ? t.answerTitle : t.whatWasDone}</Text>
+          <Text style={ui.body}>{ticket.resolution_text}</Text>
+        </View>
+      ) : null}
+      {ticket.after_image_url ? (
+        <AuthenticatedTicketImage
+          grievanceId={ticket.grievance_id}
+          kind="after"
+          mediaVersion={ticket.after_media_version}
+          label={t.photoAfter}
+          t={t}
+        />
+      ) : null}
+
+      <View style={styles.facts}>
+        <Fact label={t.department} value={department} />
+        <Fact label={t.sentOn} value={formatDate(ticket.created_at, language)} />
+        {open ? <Fact label={t.targetDate} value={formatDate(ticket.due_at, language)} /> : null}
+        {ticket.identity_hiding ? <Text style={ui.small}>{t.privacy}</Text> : null}
+      </View>
+
+      {ticket.image_url ? (
+        <AuthenticatedTicketImage
+          grievanceId={ticket.grievance_id}
+          kind="before"
+          mediaVersion={ticket.before_media_version}
+          label={t.photoBefore}
+          t={t}
+        />
+      ) : null}
+
+      {ticket.langfuse_trace_url ? (
+        <Button
+          kind="quiet"
+          style={styles.back}
+          label={t.howDecided}
+          onPress={() => void Linking.openURL(ticket.langfuse_trace_url!)}
+        />
+      ) : null}
     </ScrollView>
   );
 }
 
+function Fact({ label, value }: { label: string; value: string }) {
+  return (
+    <View>
+      <Text style={ui.small}>{label}</Text>
+      <Text style={ui.body}>{value}</Text>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
-  container: { padding: 8, paddingBottom: 32 },
-  backBtn: {
-    alignSelf: "flex-start",
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
-    backgroundColor: "#eff6ff",
-    borderWidth: 1,
-    borderColor: "#bfdbfe",
-    marginBottom: 10,
-  },
-  backText: { color: "#1d4ed8", fontFamily: citizenBodyFont, fontSize: 15, fontWeight: "700" },
-  card: {
-    backgroundColor: "#ffffff",
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: "#dbeafe",
-    padding: 14,
-  },
-  headerRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 8,
-    flexWrap: "wrap",
-    gap: 8,
-  },
-  ticketId: { fontFamily: citizenHeadingFont, fontSize: 27, fontWeight: "800", color: "#0a0a0a" },
-  statusBadge: {
-    backgroundColor: "#eff6ff",
-    borderWidth: 1,
-    borderColor: "#bfdbfe",
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 12,
-  },
-  statusText: { fontFamily: citizenBodyFont, fontSize: 15, fontWeight: "700", color: "#1d4ed8" },
-  chipRow: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: 10 },
-  chip: {
-    fontFamily: citizenBodyFont, fontSize: 14,
-    color: "#334155",
-    backgroundColor: "#f8fafc",
-    borderWidth: 1,
-    borderColor: "#e2e8f0",
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-  },
-  anonChip: { backgroundColor: "#eff6ff", color: "#1e40af", borderColor: "#bfdbfe", fontWeight: "700" },
-  sensitiveChip: {
-    backgroundColor: "#fff1f2",
-    color: "#be123c",
-    borderColor: "#fecdd3",
-    fontWeight: "700",
-  },
-  sectionLabel: {
-    fontFamily: citizenBodyFont, fontSize: 15,
-    fontWeight: "800",
-    color: "#1e40af",
-    marginTop: 12,
-    marginBottom: 3,
-  },
-  bodyText: { fontFamily: citizenBodyFont, fontSize: 18, color: "#0a0a0a", lineHeight: 27 },
-  metaText: { fontFamily: citizenBodyFont, fontSize: 16, color: "#27364b" },
-  ttsWrap: { marginTop: 6, marginBottom: 2 },
-  resolutionBox: {
-    marginTop: 12,
-    padding: 12,
-    borderRadius: 10,
-    backgroundColor: "#ecfdf5",
-    borderWidth: 1,
-    borderColor: "#a7f3d0",
-  },
-  disputeInfo: {
-    marginTop: 10,
-    fontFamily: citizenBodyFont, fontSize: 15,
-    color: "#b45309",
-    fontWeight: "600",
-  },
-  traceBtn: {
-    marginTop: 12,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: "#bfdbfe",
-    backgroundColor: "#eff6ff",
-    alignSelf: "flex-start",
-  },
-  traceText: { fontFamily: citizenBodyFont, fontSize: 15, fontWeight: "700", color: "#1d4ed8" },
-  actionCard: {
-    marginTop: 14,
-    paddingTop: 10,
-    borderTopWidth: 1,
-    borderTopColor: "#e2e8f0",
-  },
-  confirmBtn: {
-    backgroundColor: "#2563eb",
-    paddingVertical: 11,
-    borderRadius: 8,
-    alignItems: "center",
-    marginTop: 6,
-    marginBottom: 8,
-  },
-  confirmBtnText: { color: "#ffffff", fontFamily: citizenBodyFont, fontSize: 16, fontWeight: "700" },
-  disputeInput: {
-    borderWidth: 1,
-    borderColor: "#cbd5e1",
-    borderRadius: 8,
-    padding: 10,
-    fontFamily: citizenBodyFont, fontSize: 16,
-    minHeight: 58,
-    textAlignVertical: "top",
-    marginTop: 4,
-    marginBottom: 8,
-    backgroundColor: "#f8fafc",
-  },
-  disputeBtn: {
-    backgroundColor: "#d97706",
-    paddingVertical: 11,
-    borderRadius: 8,
-    alignItems: "center",
-  },
-  disputeBtnText: { color: "#ffffff", fontFamily: citizenBodyFont, fontSize: 16, fontWeight: "700" },
-  errorText: { color: "#be123c", fontFamily: citizenBodyFont, fontSize: 15, marginTop: 6 },
-  successText: { color: "#047857", fontFamily: citizenBodyFont, fontSize: 15, marginTop: 6, fontWeight: "600" },
+  back: { alignSelf: "flex-start", marginLeft: -8 },
+  bars: { flexDirection: "row", gap: 8 },
+  bar: { flex: 1, height: 8, borderRadius: 4, backgroundColor: color.line },
+  textarea: { minHeight: 96, lineHeight: 26, textAlignVertical: "top" },
+  row: { flexDirection: "row", gap: 8 },
+  facts: { gap: 12 },
 });

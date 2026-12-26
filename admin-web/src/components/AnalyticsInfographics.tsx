@@ -112,12 +112,12 @@ export function AnalyticsInfographics({
       {/* Row 1: Outcome Donut Infographic + Department Column Bar Chart SVG */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         {/* SVG Donut Ring Infographic */}
-        <div className="rounded-2xl border border-blue-200 bg-gradient-to-b from-white to-blue-50/40 p-5 flex flex-col justify-between space-y-4">
+        <div className="rounded-xl border border-brand-200 bg-gradient-to-b from-white to-brand-50/40 p-5 flex flex-col justify-between space-y-4">
           <div>
-            <div className="text-xs font-bold uppercase tracking-wide text-blue-700">
+            <div className="text-xs font-semibold text-brand-700">
               Resolution Split Infographic
             </div>
-            <h3 className="text-base font-bold text-slate-950 mt-0.5">
+            <h3 className="text-base font-semibold text-slate-950 mt-0.5">
               How District Cases Are Handled
             </h3>
           </div>
@@ -129,7 +129,7 @@ export function AnalyticsInfographics({
                 cy="80"
                 r={radius}
                 fill="none"
-                stroke="#E2E8F0"
+                stroke="#DEE5E0"
                 strokeWidth="18"
               />
               {/* Officer Resolved (Deep Royal Blue) */}
@@ -138,7 +138,7 @@ export function AnalyticsInfographics({
                 cy="80"
                 r={radius}
                 fill="none"
-                stroke="#1D4ED8"
+                stroke="#0B5D3B"
                 strokeWidth="18"
                 strokeDasharray={`${segOfficer} ${circumference}`}
                 strokeDashoffset={0}
@@ -150,7 +150,7 @@ export function AnalyticsInfographics({
                 cy="80"
                 r={radius}
                 fill="none"
-                stroke="#38BDF8"
+                stroke="#7DB395"
                 strokeWidth="18"
                 strokeDasharray={`${segAuto} ${circumference}`}
                 strokeDashoffset={-segOfficer}
@@ -162,7 +162,7 @@ export function AnalyticsInfographics({
                 cy="80"
                 r={radius}
                 fill="none"
-                stroke="#F59E0B"
+                stroke="#C77A1B"
                 strokeWidth="18"
                 strokeDasharray={`${segOpen} ${circumference}`}
                 strokeDashoffset={-(segOfficer + segAuto)}
@@ -172,7 +172,7 @@ export function AnalyticsInfographics({
                 x="80"
                 y="75"
                 textAnchor="middle"
-                className="fill-slate-950 font-bold"
+                className="fill-slate-950 font-semibold"
                 style={{ fontSize: "22px" }}
               >
                 {donutStats.total}
@@ -190,30 +190,30 @@ export function AnalyticsInfographics({
           </div>
 
           <div className="space-y-2 text-xs">
-            <div className="flex items-center justify-between p-2 rounded-lg bg-white border border-blue-100">
+            <div className="flex items-center justify-between p-2 rounded-lg bg-white border border-brand-100">
               <span className="inline-flex items-center gap-2 font-semibold text-slate-800">
-                <span className="w-3 h-3 rounded-full bg-blue-700" />
+                <span className="w-3 h-3 rounded-full bg-brand-700" />
                 Resolved by Duty Officers
               </span>
-              <span className="font-bold text-slate-950 tabular-nums">
+              <span className="font-semibold text-slate-950 tabular-nums">
                 {donutStats.officerSettled} ({Math.round((donutStats.officerSettled / safeTotal) * 100)}%)
               </span>
             </div>
-            <div className="flex items-center justify-between p-2 rounded-lg bg-white border border-blue-100">
+            <div className="flex items-center justify-between p-2 rounded-lg bg-white border border-brand-100">
               <span className="inline-flex items-center gap-2 font-semibold text-slate-800">
-                <span className="w-3 h-3 rounded-full bg-sky-400" />
+                <span className="w-3 h-3 rounded-full bg-brand-400" />
                 Auto-Handled by Agent
               </span>
-              <span className="font-bold text-slate-950 tabular-nums">
+              <span className="font-semibold text-slate-950 tabular-nums">
                 {donutStats.autoClosed} ({Math.round((donutStats.autoClosed / safeTotal) * 100)}%)
               </span>
             </div>
-            <div className="flex items-center justify-between p-2 rounded-lg bg-white border border-blue-100">
+            <div className="flex items-center justify-between p-2 rounded-lg bg-white border border-brand-100">
               <span className="inline-flex items-center gap-2 font-semibold text-slate-800">
                 <span className="w-3 h-3 rounded-full bg-amber-500" />
                 Open / Pending Review
               </span>
-              <span className="font-bold text-slate-950 tabular-nums">
+              <span className="font-semibold text-slate-950 tabular-nums">
                 {donutStats.openBacklog} ({Math.round((donutStats.openBacklog / safeTotal) * 100)}%)
               </span>
             </div>
@@ -221,23 +221,23 @@ export function AnalyticsInfographics({
         </div>
 
         {/* Interactive SVG Grouped Column Graph: Queries by Department */}
-        <div className="lg:col-span-2 rounded-2xl border border-blue-200 bg-white p-5 space-y-3">
+        <div className="lg:col-span-2 rounded-xl border border-brand-200 bg-white p-5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <div className="text-xs font-bold uppercase tracking-wide text-blue-700">
+              <div className="text-xs font-semibold text-brand-700">
                 Department Workload Bar Graph
               </div>
-              <h3 className="text-base font-bold text-slate-950 mt-0.5">
+              <h3 className="text-base font-semibold text-slate-950 mt-0.5">
                 Query Volume vs. Backlog &amp; SLA Delays (Click any bar to inspect)
               </h3>
             </div>
             <div className="flex items-center gap-4 text-xs font-semibold text-slate-700">
               <span className="inline-flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded-xs bg-sky-300 border border-sky-400" />
+                <span className="w-3 h-3 rounded-xs bg-brand-300 border border-brand-400" />
                 Total Queries
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded-xs bg-blue-700" />
+                <span className="w-3 h-3 rounded-xs bg-brand-700" />
                 Delayed / Open Risk
               </span>
             </div>
@@ -256,7 +256,7 @@ export function AnalyticsInfographics({
                       y1={y}
                       x2="682"
                       y2={y}
-                      stroke="#E2E8F0"
+                      stroke="#DEE5E0"
                       strokeDasharray={frac === 0 ? undefined : "4 4"}
                     />
                     <text
@@ -310,7 +310,7 @@ export function AnalyticsInfographics({
                       width="20"
                       height={hTotal}
                       rx="4"
-                      className="fill-sky-300 group-hover:fill-sky-400 transition-colors"
+                      className="fill-brand-300 group-hover:fill-brand-400 transition-colors"
                     />
                     {/* Pressure / delayed column */}
                     <rect
@@ -319,14 +319,14 @@ export function AnalyticsInfographics({
                       width="20"
                       height={hPressure}
                       rx="4"
-                      className="fill-blue-700 group-hover:fill-blue-800 transition-colors"
+                      className="fill-brand-700 group-hover:fill-brand-800 transition-colors"
                     />
                     {/* Total value label */}
                     <text
                       x={xCenter}
                       y={yTotal - 6}
                       textAnchor="middle"
-                      className="fill-slate-900 font-bold"
+                      className="fill-slate-900 font-semibold"
                       style={{ fontSize: "11px" }}
                     >
                       {totalVal}
@@ -345,10 +345,10 @@ export function AnalyticsInfographics({
                       x={xCenter}
                       y="238"
                       textAnchor="middle"
-                      className="fill-blue-700 font-semibold"
+                      className="fill-brand-700 font-semibold"
                       style={{ fontSize: "10px" }}
                     >
-                      {d.department_id} · {d.attention_level}
+                      {d.attention_level}
                     </text>
                   </g>
                 );
@@ -356,14 +356,14 @@ export function AnalyticsInfographics({
             </svg>
           </div>
 
-          <div className="min-h-[38px] p-2.5 rounded-xl bg-blue-50 border border-blue-200 text-xs text-slate-800 flex flex-wrap items-center justify-between gap-2">
+          <div className="min-h-[38px] p-2.5 rounded-xl bg-brand-50 border border-brand-200 text-xs text-slate-800 flex flex-wrap items-center justify-between gap-2">
             {hoveredDept ? (
               <>
-                <span className="font-bold text-blue-950">
+                <span className="font-semibold text-brand-950">
                   {hoveredDept.department_name}:{" "}
                   <span className="font-normal">{hoveredDept.focus_reason}</span>
                 </span>
-                <span className="font-semibold text-blue-800">
+                <span className="font-semibold text-brand-800">
                   Avg {hoveredDept.avg_resolution_days}d · {Math.round(hoveredDept.satisfaction_rate * 100)}% satisfied (Click bar to inspect)
                 </span>
               </>
@@ -372,7 +372,7 @@ export function AnalyticsInfographics({
                 <span className="font-medium text-slate-700">
                   Hover or click any department column to inspect pressure breakdown and open its active cases.
                 </span>
-                <span className="font-semibold text-blue-800">
+                <span className="font-semibold text-brand-800">
                   Top Priority: {analytics.focus_highlights.top_department_name}
                 </span>
               </>
@@ -383,12 +383,12 @@ export function AnalyticsInfographics({
 
       {/* Row 2: 16-Taluka Geographic Lollipop Infographic + Issue Driver Pills */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        <div className="lg:col-span-2 rounded-2xl border border-blue-200 bg-white p-5 space-y-3">
+        <div className="lg:col-span-2 rounded-xl border border-brand-200 bg-white p-5 space-y-3">
           <div>
-            <div className="text-xs font-bold uppercase tracking-wide text-blue-700">
+            <div className="text-xs font-semibold text-brand-700">
               Geographic Distribution Chart
             </div>
-            <h3 className="text-base font-bold text-slate-950 mt-0.5">
+            <h3 className="text-base font-semibold text-slate-950 mt-0.5">
               Complaint Concentration by Taluka (Click any region to open queue)
             </h3>
           </div>
@@ -428,7 +428,7 @@ export function AnalyticsInfographics({
                       width="700"
                       height="27"
                       rx="6"
-                      className={isHovered ? "fill-blue-50" : "fill-transparent"}
+                      className={isHovered ? "fill-brand-50" : "fill-transparent"}
                     />
                     <text
                       x="118"
@@ -445,7 +445,7 @@ export function AnalyticsInfographics({
                       y1={y}
                       x2={xStart + 410}
                       y2={y}
-                      stroke="#E2E8F0"
+                      stroke="#DEE5E0"
                       strokeWidth="6"
                       strokeLinecap="round"
                       className="pointer-events-none"
@@ -456,7 +456,7 @@ export function AnalyticsInfographics({
                       y1={y}
                       x2={xEnd}
                       y2={y}
-                      stroke={isHigh ? "#1D4ED8" : "#38BDF8"}
+                      stroke={isHigh ? "#0B5D3B" : "#7DB395"}
                       strokeWidth="6"
                       strokeLinecap="round"
                       className="pointer-events-none"
@@ -467,14 +467,14 @@ export function AnalyticsInfographics({
                       cy={y}
                       r={isHovered ? "8" : "7"}
                       className={`pointer-events-none ${
-                        isHigh ? "fill-blue-700 stroke-white" : "fill-sky-500 stroke-white"
+                        isHigh ? "fill-brand-700 stroke-white" : "fill-brand-500 stroke-white"
                       }`}
                       strokeWidth="2"
                     />
                     <text
                       x={xEnd + 14}
                       y={y + 4}
-                      className="fill-slate-900 font-bold pointer-events-none"
+                      className="fill-slate-900 font-semibold pointer-events-none"
                       style={{ fontSize: "11px" }}
                     >
                       {val} ({t.live_total} live)
@@ -485,14 +485,14 @@ export function AnalyticsInfographics({
             </svg>
           </div>
 
-          <div className="min-h-[40px] p-2.5 rounded-xl bg-blue-50 border border-blue-200 text-xs text-slate-800 flex flex-wrap items-center justify-between gap-2">
+          <div className="min-h-[40px] p-2.5 rounded-xl bg-brand-50 border border-brand-200 text-xs text-slate-800 flex flex-wrap items-center justify-between gap-2">
             {hoveredTaluka ? (
               <>
-                <span className="font-bold text-blue-950">
+                <span className="font-semibold text-brand-950">
                   {hoveredTaluka.taluka} Taluka:{" "}
                   <span className="font-normal">Top issue is {hoveredTaluka.top_issue}</span>
                 </span>
-                <span className="font-semibold text-blue-800">
+                <span className="font-semibold text-brand-800">
                   {hoveredTaluka.focus_reason} (Click row to filter cases)
                 </span>
               </>
@@ -501,7 +501,7 @@ export function AnalyticsInfographics({
                 <span className="font-medium text-slate-700">
                   Hover or click any taluka row to view local issue drivers and filter Active Cases.
                 </span>
-                <span className="font-semibold text-blue-800">
+                <span className="font-semibold text-brand-800">
                   Highest Load: {analytics.focus_highlights.top_taluka_name} Taluka
                 </span>
               </>
@@ -510,12 +510,12 @@ export function AnalyticsInfographics({
         </div>
 
         {/* Top Recurring Category Drivers Card */}
-        <div className="rounded-2xl border border-blue-200 bg-white p-5 space-y-3">
+        <div className="rounded-xl border border-brand-200 bg-white p-5 space-y-3">
           <div>
-            <div className="text-xs font-bold uppercase tracking-wide text-blue-700">
+            <div className="text-xs font-semibold text-brand-700">
               Top Issue Drivers
             </div>
-            <h3 className="text-base font-bold text-slate-950 mt-0.5">
+            <h3 className="text-base font-semibold text-slate-950 mt-0.5">
               Most Frequent Civic Categories
             </h3>
           </div>
@@ -529,23 +529,23 @@ export function AnalyticsInfographics({
               return (
                 <div
                   key={c.category_id}
-                  className="p-3 rounded-xl border border-blue-100 bg-blue-50/40 space-y-1.5"
+                  className="p-3 rounded-xl border border-brand-100 bg-brand-50/40 space-y-1.5"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <span className="font-semibold text-xs text-slate-950">{c.subcategory}</span>
-                    <span className="text-xs font-bold text-blue-800 shrink-0 tabular-nums">
+                    <span className="text-xs font-semibold text-brand-800 shrink-0 tabular-nums">
                       {c.combined_queries} cases
                     </span>
                   </div>
-                  <div className="w-full h-1.5 rounded-full bg-blue-100 overflow-hidden">
+                  <div className="w-full h-1.5 rounded-full bg-brand-100 overflow-hidden">
                     <div
-                      className="h-full rounded-full bg-blue-600"
+                      className="h-full rounded-full bg-brand-600"
                       style={{ width: `${barPct}%` }}
                     />
                   </div>
                   <div className="flex flex-wrap items-center justify-between text-xs text-slate-700">
                     <span>SLA {c.sla_days}d vs Avg {c.avg_resolution_days}d</span>
-                    <span className="font-semibold text-blue-900">
+                    <span className="font-semibold text-brand-900">
                       {Math.round(c.breach_rate * 100)}% late
                     </span>
                   </div>

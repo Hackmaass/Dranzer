@@ -9,6 +9,8 @@ import threading
 from typing import Any
 import uuid
 
+from app.services.holds import visible_department
+
 
 class AdminEventBus:
     """Broadcasts sanitized grievance and SLA events to active officer SSE subscribers."""
@@ -91,7 +93,7 @@ class AdminEventBus:
                 "status": grievance.get("status"),
                 "priority": grievance.get("priority"),
                 "sla_alert_status": grievance.get("sla_alert_status"),
-                "department_id": grievance.get("department_id"),
+                "department_id": visible_department(grievance),
                 "taluka": grievance.get("broad_location_taluka"),
                 "sensitive": bool(grievance.get("sensitive") or grievance.get("identity_hiding")),
                 "message": message,

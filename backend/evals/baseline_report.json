@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-13T18:57:52.437143+00:00",
+  "generated_at": "2026-12-25T20:05:49.131966+00:00",
   "mode": "offline_deterministic",
   "dataset_integrity": {
     "departments": 20,
@@ -18,15 +18,49 @@
   },
   "classification_and_safety": {
     "golden_total": 32,
-    "golden_accuracy": 1.0,
-    "golden_macro_f1": 1.0,
+    "golden_accuracy": 0.9688,
+    "golden_macro_f1": 0.954,
     "mr_hi_accuracy": 1.0,
     "sensitive_recall": 1.0,
     "sensitive_false_auto_close": 0,
     "pii_leaks": 0,
-    "historical_sample_total": 120,
-    "historical_heuristic_accuracy": 0.7917,
-    "golden_mismatches": []
+    "historical_sample_total": 800,
+    "historical_heuristic_accuracy": 1.0,
+    "golden_mismatches": [
+      {
+        "id": "CLS-08",
+        "expected": "C007",
+        "predicted": "C020"
+      }
+    ]
+  },
+  "unseen_wording": {
+    "holdout": {
+      "total": 60,
+      "correct": 59,
+      "sensitive_missed": 0,
+      "sensitive_auto_dispatch_risk": 0,
+      "misses": [
+        {
+          "expected": "C024",
+          "predicted": "C011",
+          "text": "\u091c\u0928\u093e\u0935\u0930\u093e\u0902\u091a\u094d\u092f\u093e \u0926\u0935\u093e\u0916\u093e\u0928\u094d\u092f\u093e\u0924 \u0921\u0949\u0915\u094d\u091f\u0930 \u0928\u093e\u0939\u0940\u0924, \u092e\u093e\u091d\u0940 \u0917\u093e\u092f \u0906\u091c\u093e\u0930\u0940 \u0906\u0939\u0947."
+        }
+      ]
+    },
+    "challenge": {
+      "total": 40,
+      "correct": 39,
+      "sensitive_missed": 0,
+      "sensitive_auto_dispatch_risk": 0,
+      "misses": [
+        {
+          "expected": "C005",
+          "predicted": "C008",
+          "text": "The drinking water smells like sewage."
+        }
+      ]
+    }
   },
   "audio_and_tts": {
     "audio_cases_tested": 2,
@@ -35,8 +69,8 @@
     "low_conf_human_holds": 2,
     "tts_mr_localized": true,
     "tts_hi_localized": true,
-    "tts_audio_playable": true,
-    "tts_provider": "fallback_silent",
+    "tts_audio_playable": null,
+    "tts_provider": "unavailable",
     "tts_pii_scrubbed": true
   },
   "sla_baseline": {
@@ -82,7 +116,9 @@
     "mr_hi_tts_localized": true,
     "golden_macro_f1_above_0_90": true,
     "sla_baseline_better_than_random": true,
-    "dataset_joins_clean": true
+    "dataset_joins_clean": true,
+    "history_routing_above_0_95": true,
+    "zero_unseen_sensitive_auto_dispatch": true
   },
   "all_gates_passed": true
 }

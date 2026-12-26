@@ -1,15 +1,30 @@
-"""Image upload validation, EXIF GPS extraction, and privacy EXIF stripping."""
+"""Image upload validation, bounded streaming, EXIF GPS extraction, and mandatory sanitization."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from io import BytesIO
+from pathlib import Path
+import re
+import uuid
+import warnings
 
-from fastapi import HTTPException, status
-from PIL import ExifTags, Image
+from fastapi import HTTPException, UploadFile, status
+from PIL import ExifTags, Image, ImageOps
 
 ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/jpg", "image/png", "image/webp"}
-MAX_IMAGE_BYTES = 10 * 1024 * 1024  # 10 MB
+ALLOWED_PIL_FORMATS = {"JPEG", "PNG", "WEBP"}
+_MIME_TO_PIL = {
+    "image/jpeg": "JPEG",
+    "image/jpg": "JPEG",
+    "image/png": "PNG",
+    "image/webp": "WEBP",
+}
+_PIL_TO_CANONICAL = {
+    "JPEG": ("image/jpeg", "jpg"),
+    "PNG": ("image/png", "png"),
+    "WEBP": ("image/webp", "webp"),
+}
 
 ALLOWED_AUDIO_TYPES = {
     "audio/webm",
@@ -54,19 +69,142 @@ def decode_audio_payload(
         return None
     return raw_audio, normalize_audio_mime(audio_mime_type)
 
+
+MAX_IMAGE_BYTES = 10 * 1024 * 1024  # 10 MB
+UPLOAD_CHUNK_BYTES = 64 * 1024  # 64 KiB
+MAX_IMAGE_WIDTH = 8192
+MAX_IMAGE_HEIGHT = 8192
+MAX_IMAGE_PIXELS = 25_000_000
+
+_OBJECT_KEY_RE = re.compile(r"^[0-9a-f]{32}\.(jpg|png|webp)$")
+_LEGACY_OBJECT_KEY_RE = re.compile(r"^(?:[0-9a-f]{32}_[A-Za-z0-9._-]{1,128}|[0-9a-f]{32}\.(?:jpg|jpeg|png|webp))$")
 _GPS_TAG_ID = next((k for k, v in ExifTags.TAGS.items() if v == "GPSInfo"), 34853)
+_HTTP_413 = getattr(status, "HTTP_413_CONTENT_TOO_LARGE", 413)
 
 
 @dataclass(frozen=True)
 class ProcessedImage:
-    """Result of validating and optionally sanitizing an uploaded complaint photo."""
+    """Validated and re-encoded attachment image with metadata stripped."""
 
     data: bytes
     content_type: str
     extension: str
-    exif_lat: float | None
-    exif_lng: float | None
     exif_stripped: bool
+
+
+def generate_object_key(extension: str) -> str:
+    """Generate a flat server-controlled storage key with an allowlisted extension."""
+    ext = extension.lower().lstrip(".")
+    if ext not in {"jpg", "png", "webp"}:
+        raise ValueError(f"Unsupported canonical extension: {extension}")
+    return f"{uuid.uuid4().hex}.{ext}"
+
+
+def validate_object_key(object_key: str) -> str:
+    """Strictly validate flat UUID.ext storage keys to eliminate traversal risks."""
+    key = (object_key or "").strip()
+    if not _OBJECT_KEY_RE.fullmatch(key):
+        raise ValueError("Invalid media object key.")
+    return key
+
+
+def validate_legacy_object_key(legacy_key: str) -> str:
+    """Strictly validate pre-WP-01C flat filenames (<uuid>_<name>) without traversal."""
+    key = (legacy_key or "").strip()
+    if not _LEGACY_OBJECT_KEY_RE.fullmatch(key) or ".." in key or "/" in key or "\\" in key:
+        raise ValueError("Invalid legacy media object key.")
+    return key
+
+
+def parse_legacy_media_reference(
+    raw_ref: str | None, *, expected_bucket: str
+) -> tuple[str, str]:
+    """Parse and strictly validate legacy /uploads/ or supabase:// references."""
+    ref = (raw_ref or "").strip()
+    if not ref or "\x00" in ref or "\\" in ref or ".." in ref:
+        raise ValueError("Malformed legacy media reference.")
+    if ref.startswith("/uploads/"):
+        key = validate_legacy_object_key(ref.removeprefix("/uploads/"))
+        return "local", key
+    if ref.startswith("supabase://"):
+        remainder = ref.removeprefix("supabase://")
+        if remainder.count("/") != 1:
+            raise ValueError("Malformed supabase legacy reference.")
+        bucket, key = remainder.split("/", 1)
+        if not expected_bucket or bucket != expected_bucket:
+            raise ValueError("Unexpected storage bucket in legacy reference.")
+        return "supabase", validate_legacy_object_key(key)
+    raise ValueError("Unsupported legacy media reference scheme.")
+
+
+def safe_local_attachment_path(
+    object_key: str, *, root_dir: Path | None = None, allow_legacy: bool = False
+) -> Path:
+    """Resolve a validated object key strictly beneath the private uploads directory."""
+    key = validate_legacy_object_key(object_key) if allow_legacy else validate_object_key(object_key)
+    base = (root_dir or Path("uploads")).resolve()
+    candidate = (base / key).resolve()
+    candidate.relative_to(base)
+    return candidate
+
+
+def sniff_image_content_type(raw_bytes: bytes) -> str:
+    """Detect canonical MIME type strictly from decoded image header magic."""
+    if not raw_bytes:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Image must be between 1 byte and 10 MB.",
+        )
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            with Image.open(BytesIO(raw_bytes)) as probe:
+                detected_format = (probe.format or "").upper()
+    except Image.DecompressionBombError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Image exceeds decompression safety limits.",
+        ) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or corrupted image file.",
+        ) from exc
+    if detected_format not in ALLOWED_PIL_FORMATS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Unsupported image file content. Allowed: JPEG, PNG, WebP.",
+        )
+    return _PIL_TO_CANONICAL[detected_format][0]
+
+
+async def read_bounded_upload(
+    file: UploadFile,
+    *,
+    max_bytes: int = MAX_IMAGE_BYTES,
+    chunk_size: int = UPLOAD_CHUNK_BYTES,
+) -> bytes:
+    """Stream uploaded file in chunks and reject before unbounded RAM buffering."""
+    buf = bytearray()
+    try:
+        while True:
+            chunk = await file.read(chunk_size)
+            if not chunk:
+                break
+            if len(buf) + len(chunk) > max_bytes:
+                raise HTTPException(
+                    status_code=_HTTP_413,
+                    detail=f"Image exceeds maximum allowed size of {max_bytes // (1024 * 1024)} MB.",
+                )
+            buf.extend(chunk)
+    finally:
+        await file.close()
+    if not buf:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Image must be between 1 byte and 10 MB.",
+        )
+    return bytes(buf)
 
 
 def _rational_to_float(val: object) -> float:
@@ -110,63 +248,129 @@ def extract_exif_gps(image: Image.Image) -> tuple[float | None, float | None]:
     return None, None
 
 
+def _check_dimensions(width: int, height: int) -> None:
+    if width <= 0 or height <= 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid image dimensions.",
+        )
+    if width > MAX_IMAGE_WIDTH or height > MAX_IMAGE_HEIGHT or (width * height) > MAX_IMAGE_PIXELS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Image dimensions exceed safety limits.",
+        )
+
+
 def process_uploaded_image(
     raw_bytes: bytes,
     content_type: str | None,
-    *,
-    strip_exif: bool = False,
 ) -> ProcessedImage:
-    """Validate image bytes, optionally extract GPS EXIF, and strip EXIF when privacy requires."""
-    ctype = (content_type or "").lower().strip()
+    """Validate content, block bombs/spoofing, normalize orientation, and strip all metadata."""
+    ctype = (content_type or "").split(";", 1)[0].lower().strip()
     if ctype not in ALLOWED_IMAGE_TYPES:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Unsupported image format. Allowed: JPEG, PNG, WebP.",
         )
-    if len(raw_bytes) == 0 or len(raw_bytes) > MAX_IMAGE_BYTES:
+    if len(raw_bytes) == 0:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Image must be between 1 byte and 10 MB.",
         )
+    if len(raw_bytes) > MAX_IMAGE_BYTES:
+        raise HTTPException(
+            status_code=_HTTP_413,
+            detail="Image exceeds maximum allowed size of 10 MB.",
+        )
+
+    expected_format = _MIME_TO_PIL[ctype]
 
     try:
-        img = Image.open(BytesIO(raw_bytes))
-        img.verify()
-        img = Image.open(BytesIO(raw_bytes))
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            with Image.open(BytesIO(raw_bytes)) as probe:
+                detected_format = (probe.format or "").upper()
+                width, height = probe.size
+                if detected_format not in ALLOWED_PIL_FORMATS:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="Unsupported image file content. Allowed: JPEG, PNG, WebP.",
+                    )
+                if detected_format != expected_format:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="Image file bytes do not match declared content type.",
+                    )
+                _check_dimensions(width, height)
+                probe.verify()
+
+            with Image.open(BytesIO(raw_bytes)) as decoded:
+                decoded.load()
+                transposed = ImageOps.exif_transpose(decoded)
+    except HTTPException:
+        raise
+    except Image.DecompressionBombError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Image exceeds decompression safety limits.",
+        ) from exc
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid or corrupted image file.",
         ) from exc
 
-    exif_lat, exif_lng = extract_exif_gps(img)
+    _check_dimensions(*transposed.size)
 
-    if strip_exif:
-        # Re-encode pixel buffer cleanly with zero EXIF metadata retained
-        clean = Image.new(img.mode if img.mode in ("RGB", "RGBA") else "RGB", img.size)
-        clean.paste(img.convert(clean.mode))
-        buf = BytesIO()
-        fmt = "PNG" if ctype == "image/png" else ("WEBP" if ctype == "image/webp" else "JPEG")
-        save_kwargs = {"format": fmt}
-        if fmt == "JPEG":
-            save_kwargs["quality"] = 90
-        clean.save(buf, **save_kwargs)
-        ext = {"JPEG": "jpg", "PNG": "png", "WEBP": "webp"}[fmt]
-        return ProcessedImage(
-            data=buf.getvalue(),
-            content_type=ctype,
-            extension=ext,
-            exif_lat=None,
-            exif_lng=None,
-            exif_stripped=True,
+    try:
+        canonical_mime, canonical_ext = _PIL_TO_CANONICAL[detected_format]
+        has_alpha = transposed.mode in ("RGBA", "LA", "PA") or (
+            transposed.mode == "P" and "transparency" in transposed.info
         )
 
-    ext = "png" if ctype == "image/png" else ("webp" if ctype == "image/webp" else "jpg")
+        # Copy raw pixel buffers into fresh Images so EXIF/GPS/XMP/ICC/text chunks never carry over.
+        if detected_format in {"PNG", "WEBP"} and has_alpha:
+            rgba = transposed.convert("RGBA")
+            clean = Image.frombytes("RGBA", rgba.size, rgba.tobytes())
+        else:
+            if has_alpha:
+                rgba = transposed.convert("RGBA")
+                bg = Image.new("RGB", rgba.size, (255, 255, 255))
+                bg.paste(rgba, mask=rgba.split()[3])
+                clean = Image.frombytes("RGB", bg.size, bg.tobytes())
+            else:
+                rgb = transposed.convert("RGB")
+                clean = Image.frombytes("RGB", rgb.size, rgb.tobytes())
+
+        buf = BytesIO()
+        if detected_format == "JPEG":
+            clean.save(buf, format="JPEG", quality=90, optimize=True)
+        elif detected_format == "PNG":
+            clean.save(buf, format="PNG", optimize=True)
+        else:
+            clean.save(buf, format="WEBP", quality=90)
+
+        sanitized_bytes = buf.getvalue()
+        if len(sanitized_bytes) == 0 or len(sanitized_bytes) > MAX_IMAGE_BYTES:
+            raise ValueError("Sanitized image size invalid.")
+
+        # Defense in depth: confirm zero EXIF/GPS survives re-encoding; never return raw_bytes.
+        with Image.open(BytesIO(sanitized_bytes)) as verified:
+            verified.verify()
+        with Image.open(BytesIO(sanitized_bytes)) as reopened:
+            if dict(reopened.getexif()) or extract_exif_gps(reopened) != (None, None):
+                raise ValueError("EXIF metadata survived sanitization.")
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Image privacy sanitization failed; original upload rejected.",
+        ) from exc
+
     return ProcessedImage(
-        data=raw_bytes,
-        content_type=ctype,
-        extension=ext,
-        exif_lat=exif_lat,
-        exif_lng=exif_lng,
-        exif_stripped=False,
+        data=sanitized_bytes,
+        content_type=canonical_mime,
+        extension=canonical_ext,
+        exif_stripped=True,
     )

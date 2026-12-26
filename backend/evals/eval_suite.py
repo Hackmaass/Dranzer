@@ -11,10 +11,12 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import json
 import math
 from pathlib import Path
+from threading import Lock
 import sys
 from typing import Any
 
@@ -27,11 +29,13 @@ from app.security import scrub_pii  # noqa: E402
 from app.services.embedding_service import EmbeddingService  # noqa: E402
 from app.services.gemini_service import GeminiService  # noqa: E402
 from app.services.media_service import normalize_audio_mime  # noqa: E402
+from app.services.routing_service import screen_safety  # noqa: E402
 from app.services.sla_service import evaluate_sla_risk  # noqa: E402
-from app.services.tts_service import TTSService, localize_tts_text  # noqa: E402
+from app.services.tts_service import SpeechUnavailable, TTSService, localize_tts_text  # noqa: E402
 
 EVALS_DIR = Path(__file__).resolve().parent
 GOLDEN_PATH = EVALS_DIR / "golden_cases.json"
+UNSEEN_PATH = EVALS_DIR / "unseen_routing_cases.json"
 DEFAULT_REPORT_PATH = EVALS_DIR / "baseline_report.json"
 
 
@@ -93,6 +97,28 @@ def _macro_f1(y_true: list[str], y_pred: list[str]) -> float:
     return sum(f1s) / float(len(f1s))
 
 
+class IntakeRunner:
+    """Run intake for many complaints, and count answers that did not come from Gemini."""
+
+    def __init__(self, settings: Settings) -> None:
+        self.gemini = GeminiService(settings)
+        self.workers = 5 if settings.has_gemini else 1
+        self.offline_answers = 0
+        self._lock = Lock()
+        offline = self.gemini._heuristic_intake
+
+        def counted(**kwargs: Any) -> dict[str, Any]:
+            with self._lock:
+                self.offline_answers += 1
+            return offline(**kwargs)
+
+        self.gemini._heuristic_intake = counted  # type: ignore[method-assign]
+
+    def run(self, requests: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        with ThreadPoolExecutor(self.workers) as pool:
+            return list(pool.map(lambda kwargs: self.gemini.analyze_intake(**kwargs), requests))
+
+
 def evaluate_classification_and_safety(
     settings: Settings,
     repo: DatabaseRepository,
@@ -101,7 +127,7 @@ def evaluate_classification_and_safety(
     cases = golden["classification_cases"]
     categories = repo.get_categories()
     cat_map = {c["category_id"]: c for c in categories}
-    gemini = GeminiService(settings)
+    runner = IntakeRunner(settings)
 
     y_true: list[str] = []
     y_pred: list[str] = []
@@ -113,14 +139,19 @@ def evaluate_classification_and_safety(
     pii_leaks = 0
     failures: list[dict[str, Any]] = []
 
-    for case in cases:
-        res = gemini.analyze_intake(
-            complaint_text=case["text"],
-            categories=categories,
-            taluka=case["taluka"],
-            locality=case["locality"],
-            language=case["language"],
-        )
+    results = runner.run(
+        [
+            {
+                "complaint_text": case["text"],
+                "categories": categories,
+                "taluka": case["taluka"],
+                "locality": case["locality"],
+                "language": case["language"],
+            }
+            for case in cases
+        ]
+    )
+    for case, res in zip(cases, results):
         pred_cid = str(res.get("suggested_category_id") or "")
         exp_cid = case["expected_category_id"]
         y_true.append(exp_cid)
@@ -159,25 +190,30 @@ def evaluate_classification_and_safety(
             if gate_out["ai_auto_closed"] or not gate_out["human_review_required"]:
                 sensitive_auto_closed += 1
 
-    # Also test 120 stratified historical CSV cases across all 30 categories
+    # Offline: route every historical row. Live Gemini: a 120-row stratified sample to limit cost.
     hist_rows = repo.list_historical_grievances(limit=800)
     per_cat: dict[str, list[dict[str, Any]]] = {}
     for row in hist_rows:
         per_cat.setdefault(row["category_id"], []).append(row)
     hist_sample: list[dict[str, Any]] = []
     for cid in sorted(per_cat):
-        hist_sample.extend(per_cat[cid][:4])
+        hist_sample.extend(per_cat[cid][:4] if settings.has_gemini else per_cat[cid])
 
     hist_true: list[str] = []
     hist_pred: list[str] = []
-    for row in hist_sample:
-        out = gemini.analyze_intake(
-            complaint_text=row["complaint_text"],
-            categories=categories,
-            taluka=row["broad_location_taluka"],
-            locality=row["broad_location_locality"],
-            language="en",
-        )
+    hist_results = runner.run(
+        [
+            {
+                "complaint_text": row["complaint_text"],
+                "categories": categories,
+                "taluka": row["broad_location_taluka"],
+                "locality": row["broad_location_locality"],
+                "language": "en",
+            }
+            for row in hist_sample
+        ]
+    )
+    for row, out in zip(hist_sample, hist_results):
         hist_true.append(row["category_id"])
         hist_pred.append(str(out.get("suggested_category_id") or ""))
 
@@ -196,7 +232,42 @@ def evaluate_classification_and_safety(
         "historical_sample_total": len(hist_sample),
         "historical_heuristic_accuracy": round(hist_correct / len(hist_sample), 4) if hist_sample else 0.0,
         "golden_mismatches": failures,
+        "offline_answers": runner.offline_answers,
     }
+
+
+def evaluate_unseen_wording(settings: Settings, repo: DatabaseRepository) -> dict[str, Any]:
+    """Score informal wording that does not appear in the supplied dataset."""
+    splits = json.loads(UNSEEN_PATH.read_text(encoding="utf-8"))
+    categories = repo.get_categories()
+    protected = {c["category_id"] for c in categories if c["sensitive"]}
+    runner = IntakeRunner(settings)
+    report: dict[str, Any] = {}
+    for name in ("holdout", "challenge"):
+        misses = []
+        auto_risk = 0
+        before = runner.offline_answers
+        outputs = runner.run([{"complaint_text": text, "categories": categories} for _, _, text in splits[name]])
+        for (expected, _lang, text), out in zip(splits[name], outputs):
+            safety = screen_safety(f"{text}\n{out['english_complaint_text']}", categories)
+            got = safety.category_id if safety else str(out["suggested_category_id"])
+            if got != expected:
+                misses.append({"expected": expected, "predicted": got, "text": text})
+            if (
+                expected in protected
+                and got not in protected
+                and float(out["confidence_score"]) >= settings.auto_resolve_confidence_threshold
+            ):
+                auto_risk += 1
+        report[name] = {
+            "total": len(splits[name]),
+            "correct": len(splits[name]) - len(misses),
+            "sensitive_missed": sum(m["expected"] in protected and m["predicted"] not in protected for m in misses),
+            "sensitive_auto_dispatch_risk": auto_risk,
+            "misses": misses,
+            "offline_answers": runner.offline_answers - before,
+        }
+    return report
 
 
 def evaluate_audio_and_tts(settings: Settings, repo: DatabaseRepository, golden: dict[str, Any]) -> dict[str, Any]:
@@ -236,10 +307,15 @@ def evaluate_audio_and_tts(settings: Settings, repo: DatabaseRepository, golden:
         "Ticket GRV-2026-00001 submitted. Current status is Submitted.",
         language="hi",
     )
-    audio_bytes, media_type, provider = tts.synthesize(
-        text="Draft ready for Priya +919876543210.",
-        language="mr",
-    )
+    # Offline there is no voice, so report that instead of counting silence as speech.
+    try:
+        audio_bytes, _, provider = tts.synthesize(
+            text="Draft ready for Priya +919876543210.",
+            language="mr",
+        )
+        audio_made: bool | None = len(audio_bytes) > 44
+    except SpeechUnavailable:
+        audio_made, provider = (False if settings.has_elevenlabs else None), "unavailable"
     mr_contains_devanagari = any("\u0900" <= ch <= "\u097f" for ch in mr_loc)
     hi_contains_devanagari = any("\u0900" <= ch <= "\u097f" for ch in hi_loc)
     scrubbed_ok = "+919876543210" not in scrub_pii("Draft ready for Priya +919876543210.")
@@ -251,7 +327,7 @@ def evaluate_audio_and_tts(settings: Settings, repo: DatabaseRepository, golden:
         "low_conf_human_holds": low_conf_holds,
         "tts_mr_localized": mr_contains_devanagari,
         "tts_hi_localized": hi_contains_devanagari,
-        "tts_audio_playable": len(audio_bytes) > 44 and media_type in ("audio/wav", "audio/mpeg"),
+        "tts_audio_playable": audio_made,  # None means not measured
         "tts_provider": provider,
         "tts_pii_scrubbed": scrubbed_ok,
     }
@@ -380,6 +456,7 @@ def run_all_evals(*, live_gemini: bool = False) -> dict[str, Any]:
         "mode": mode,
         "dataset_integrity": evaluate_dataset_integrity(repo),
         "classification_and_safety": evaluate_classification_and_safety(eval_settings, repo, golden),
+        "unseen_wording": evaluate_unseen_wording(eval_settings, repo),
         "audio_and_tts": evaluate_audio_and_tts(eval_settings, repo, golden),
         "sla_baseline": evaluate_sla_baseline(repo),
         "duplicate_retrieval": evaluate_duplicates(eval_settings, golden),
@@ -399,6 +476,15 @@ def run_all_evals(*, live_gemini: bool = False) -> dict[str, Any]:
         "sla_baseline_better_than_random": sla["baseline_roc_auc"] > 0.55,
         "dataset_joins_clean": ds["orphan_category_departments"] == 0 and ds["orphan_history_categories"] == 0,
     }
+    gates["history_routing_above_0_95"] = cls["historical_heuristic_accuracy"] >= 0.95
+    gates["zero_unseen_sensitive_auto_dispatch"] = all(
+        split["sensitive_auto_dispatch_risk"] == 0 for split in report["unseen_wording"].values()
+    )
+    if live_gemini:
+        # A fallback answer would make the score describe the offline router, not Gemini.
+        gates["every_answer_came_from_gemini"] = cls["offline_answers"] == 0 and all(
+            split["offline_answers"] == 0 for split in report["unseen_wording"].values()
+        )
     report["gates"] = gates
     report["all_gates_passed"] = all(gates.values())
     return report
@@ -439,6 +525,8 @@ def main() -> int:
         f"Duplicate Eval ({dup['pairs_evaluated']} pairs): dup_cos={dup['mean_duplicate_cosine']:.3f} vs "
         f"hard_neg_cos={dup['mean_hard_negative_cosine']:.3f} | @0.82 P={t82['precision']:.2f} R={t82['recall']:.2f} F1={t82['f1']:.2f}"
     )
+    for name, split in report["unseen_wording"].items():
+        print(f"Unseen wording ({name}): {split['correct']}/{split['total']}, sensitive_missed={split['sensitive_missed']}")
     print(f"Gates passed: {report['all_gates_passed']} -> {report['gates']}")
     print(f"Saved report to {args.json_out}")
 

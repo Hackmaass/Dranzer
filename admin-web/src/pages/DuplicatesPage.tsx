@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { PageSkeleton } from "../components/ui";
 import { api, type Category, type DuplicateGroup } from "../lib/api";
+import { formatStatusBadge } from "../lib/plainEnglish";
 
 interface DuplicatesPageProps {
   token: string;
   categories: Category[];
+  notify: (text: string, undo?: () => void) => void;
   onRefreshParent: () => void;
   onSelectTicketId: (id: string) => void;
 }
@@ -11,24 +14,22 @@ interface DuplicatesPageProps {
 export function DuplicatesPage({
   token,
   categories,
+  notify,
   onRefreshParent,
   onSelectTicketId,
 }: DuplicatesPageProps) {
-  const [groups, setGroups] = useState<DuplicateGroup[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [groups, setGroups] = useState<DuplicateGroup[] | null>(null);
+  const [failed, setFailed] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  const catMap = useMemo(
-    () => new Map(categories.map((c) => [c.category_id, c])),
-    [categories]
-  );
+  const catMap = useMemo(() => new Map(categories.map((c) => [c.category_id, c])), [categories]);
 
   const load = useCallback(async () => {
-    setLoading(true);
+    setFailed(false);
     try {
       setGroups(await api.getDuplicates(token));
-    } finally {
-      setLoading(false);
+    } catch {
+      setFailed(true);
     }
   }, [token]);
 
@@ -36,111 +37,147 @@ export function DuplicatesPage({
     void load();
   }, [load]);
 
-  const handleDecision = async (groupId: string, status: "CONFIRMED" | "DISMISSED") => {
-    setBusyId(groupId);
+  const decide = async (group: DuplicateGroup, status: "CONFIRMED" | "DISMISSED") => {
+    const before = groups;
+    setBusyId(group.group_id);
+    setGroups((all) => all?.map((g) => (g.group_id === group.group_id ? { ...g, status } : g)) ?? all);
     try {
-      await api.updateDuplicateGroup(token, groupId, status);
-      await load();
+      await api.updateDuplicateGroup(token, group.group_id, status);
+      notify(status === "CONFIRMED" ? "Marked as the same problem." : "Marked as separate problems.");
       onRefreshParent();
+    } catch (err) {
+      setGroups(before);
+      notify(err instanceof Error ? err.message : "Could not save. Please try again.");
     } finally {
       setBusyId(null);
     }
   };
 
-  if (loading) {
-    return <div className="text-xs text-slate-700">Loading grouped incident clusters...</div>;
-  }
+  const takeOut = async (group: DuplicateGroup, grievanceId: string) => {
+    setBusyId(group.group_id);
+    try {
+      await api.removeFromGroup(token, group.group_id, grievanceId);
+      setGroups(
+        (all) =>
+          all?.map((g) =>
+            g.group_id === group.group_id
+              ? { ...g, tickets: g.tickets.filter((t) => t.grievance_id !== grievanceId) }
+              : g
+          ) ?? all
+      );
+      notify(`${grievanceId} is now separate.`);
+      onRefreshParent();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Could not save. Please try again.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  if (!groups && !failed) return <PageSkeleton />;
 
   return (
-    <div className="space-y-4 text-xs">
-      <div className="p-4 bg-white border border-blue-200 rounded-2xl space-y-1 text-slate-700">
-        <div className="font-bold text-base text-slate-900">
-          Grouped Duplicate Incidents (Zero Silent Drops)
-        </div>
-        <p className="leading-relaxed">
-          When two or more citizens report the same issue in the same taluka within 14 days, Nivaran
-          links them under one coordinated incident so field teams don&apos;t inspect the same spot twice.{" "}
-          <span className="font-semibold text-slate-900">
-            Every citizen keeps their own unique ticket ID and individual status alerts.
-          </span>
+    <div className="space-y-6">
+      <header>
+        <h1 className="page-title">Similar reports</h1>
+        <p className="prose-line mt-1 text-sm text-slate-600">
+          People in the same area reported the same kind of problem. Decide whether one team can fix
+          them together. Every citizen keeps their own complaint and updates.
         </p>
-      </div>
+      </header>
 
-      {groups.length === 0 ? (
-        <div className="p-8 bg-white border border-blue-200 rounded-2xl text-center text-slate-700">
-          No duplicate clusters suggested yet. Click{" "}
-          <span className="font-semibold text-slate-800">Run 3 Demo Scenarios</span> or submit two
-          similar complaints in the same area.
+      {failed ? (
+        <div className="panel p-6">
+          <p className="font-semibold">Similar reports could not be loaded.</p>
+          <button type="button" className="btn mt-4" onClick={() => void load()}>
+            Try again
+          </button>
+        </div>
+      ) : groups?.length === 0 ? (
+        <div className="panel p-6">
+          <p className="font-semibold">No similar reports right now</p>
+          <p className="mt-1 text-sm text-slate-600">
+            They appear here when two people report the same problem in one area within 14 days.
+          </p>
         </div>
       ) : (
-        <div className="space-y-3">
-          {groups.map((grp) => {
-            const cat = catMap.get(grp.category_id);
-            return (
-              <div key={grp.group_id} className="bg-white border border-blue-200 rounded-2xl p-4 space-y-3">
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <div className="text-base font-bold text-slate-900">{grp.title}</div>
-                    <div className="text-slate-600 mt-0.5">
-                      Issue: <span className="font-semibold">{cat?.subcategory || grp.category_id}</span>{" "}
-                      ({grp.category_id}) · {grp.broad_location_locality || "Area"},{" "}
-                      {grp.broad_location_taluka} Taluka ·{" "}
-                      <span className="font-semibold text-blue-800">
-                        {grp.tickets.length} individual citizen tickets preserved
-                      </span>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="px-2.5 py-0.5 rounded bg-slate-100 font-semibold text-slate-700">
-                      {grp.status === "CONFIRMED"
-                        ? "Confirmed Cluster"
-                        : grp.status === "DISMISSED"
-                          ? "Separated (Not Duplicate)"
-                          : "Awaiting Officer Confirmation"}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={busyId === grp.group_id}
-                      onClick={() => void handleDecision(grp.group_id, "CONFIRMED")}
-                      className="px-2.5 py-1 rounded bg-blue-600 text-white font-medium hover:bg-blue-700 disabled:opacity-50"
-                    >
-                      Confirm Same Incident
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busyId === grp.group_id}
-                      onClick={() => void handleDecision(grp.group_id, "DISMISSED")}
-                      className="px-2.5 py-1 rounded border border-slate-300 text-slate-700 hover:bg-slate-100 disabled:opacity-50"
-                    >
-                      Treat Separately
-                    </button>
-                  </div>
+        groups?.map((group) => {
+          const waiting = group.status === "SUGGESTED";
+          return (
+            <section key={group.group_id} className="panel overflow-hidden">
+              <div className="flex flex-wrap items-start justify-between gap-4 p-6">
+                <div>
+                  <h2 className="section-title">
+                    {catMap.get(group.category_id)?.subcategory || group.category_id}
+                  </h2>
+                  <p className="text-sm text-slate-600">
+                    {[group.broad_location_locality, group.broad_location_taluka].filter(Boolean).join(", ")} ·{" "}
+                    {group.tickets.length} complaints
+                  </p>
+                  {!waiting && (
+                    <p className="mt-2 text-sm font-semibold">
+                      {group.status === "CONFIRMED" ? "Marked as the same problem" : "Marked as separate problems"}
+                    </p>
+                  )}
                 </div>
-
-                <div className="divide-y divide-slate-200 border border-slate-300 rounded">
-                  {grp.tickets.map((t) => (
+                <div className="flex flex-wrap gap-2">
+                  {group.status !== "DISMISSED" && (
                     <button
-                      key={t.grievance_id}
                       type="button"
-                      onClick={() => onSelectTicketId(t.grievance_id)}
-                      className="w-full text-left p-3 flex flex-wrap items-center justify-between gap-2 hover:bg-slate-50"
+                      className="btn"
+                      disabled={busyId === group.group_id}
+                      onClick={() => void decide(group, "DISMISSED")}
                     >
-                      <div>
-                        <span className="font-mono font-semibold text-slate-900">
-                          {t.grievance_id}
-                        </span>{" "}
-                        <span className="text-slate-700">— {t.ai_summary}</span>
-                      </div>
-                      <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700">
-                        {t.status} · {t.broad_location_locality} →
-                      </span>
+                      Separate problems
                     </button>
-                  ))}
+                  )}
+                  {group.status !== "CONFIRMED" && (
+                    <button
+                      type="button"
+                      className={waiting ? "btn btn-primary" : "btn"}
+                      disabled={busyId === group.group_id}
+                      onClick={() => void decide(group, "CONFIRMED")}
+                    >
+                      Same problem
+                    </button>
+                  )}
                 </div>
               </div>
-            );
-          })}
-        </div>
+              <div className="divide-y divide-slate-200 border-t border-slate-200">
+                {group.tickets.map((ticket) => {
+                  const status = formatStatusBadge(ticket.status);
+                  return (
+                    <div key={ticket.grievance_id} className="sm:flex sm:items-center sm:gap-2 sm:pr-4">
+                    <button
+                      type="button"
+                      data-case-row
+                      className="case-row max-sm:grid-cols-1"
+                      onClick={() => onSelectTicketId(ticket.grievance_id)}
+                    >
+                      <span className="min-w-0">
+                        <span className="block text-sm">{ticket.ai_summary}</span>
+                        <span className="block text-xs text-slate-600">
+                          {ticket.grievance_id} · {new Date(ticket.created_at).toLocaleDateString("en-IN")}
+                        </span>
+                      </span>
+                      <span className={`tag justify-self-start ${status.className}`}>{status.label}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn shrink-0 max-sm:mb-4 max-sm:ml-6"
+                      aria-label={`Take ${ticket.grievance_id} out of this group`}
+                      disabled={busyId === group.group_id}
+                      onClick={() => void takeOut(group, ticket.grievance_id)}
+                    >
+                      Not this one
+                    </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          );
+        })
       )}
     </div>
   );

@@ -1,4 +1,8 @@
-"""Langfuse observability wrapper enforcing PII scrubbing and public judge trace links."""
+"""Langfuse traces: what the system decided and why, never what the citizen said.
+
+Only the fields listed here leave the server. Anything else is replaced by "[WITHHELD]", so a new
+field stays private until someone decides that it is safe.
+"""
 
 from __future__ import annotations
 
@@ -9,6 +13,9 @@ import uuid
 
 from langfuse import Langfuse
 
+from app.config import Settings
+from app.security import scrub_dict_for_trace
+
 
 def _safe_flush(client: Langfuse) -> None:
     """Flush buffered Langfuse telemetry without blocking API responses."""
@@ -17,14 +24,29 @@ def _safe_flush(client: Langfuse) -> None:
     except Exception:
         pass
 
-from app.config import Settings
-from app.security import scrub_dict_for_trace
+
+_SAFE = frozenset(
+    """grievance_id language category_id service department_id taluka status priority priority_points
+    confidence_score category_sensitive category_identity_hiding auto_resolution_allowed human_review_required
+    ai_auto_closed policy_rule rules_version location_precision retrieved_case_ids duplicate_group_id
+    duplicate_cluster_size duplicate_candidate_ids sla_days due_at sla_risk_score sla_alert_status
+    work_order_id work_order_status explained_by_model""".split()
+)
+# What the problem is about and where. For a private case even this says too much.
+_HINTS = frozenset({"category_id", "service", "department_id", "taluka", "priority_points", "language"})
+
+
+def safe_for_trace(payload: dict[str, Any], *, private: bool = False) -> dict[str, Any]:
+    allowed = _SAFE - _HINTS if private else _SAFE
+    clean = scrub_dict_for_trace(payload)
+    return {key: value if key in allowed else "[WITHHELD]" for key, value in clean.items()}
 
 
 class TraceSession:
     """Manages one end-to-end grievance pipeline trace with child node spans."""
 
-    def __init__(self, settings: Settings, *, grievance_id: str) -> None:
+    def __init__(self, settings: Settings, *, grievance_id: str, private: bool = False) -> None:
+        self.private = private
         self.settings = settings
         self.grievance_id = grievance_id
         self.trace_id: str = f"local-{uuid.uuid4().hex[:16]}"
@@ -51,11 +73,12 @@ class TraceSession:
                     metadata={"project": "HackFusion-4.0", "brand": "Nivaran"},
                 )
                 self._root_span = self._root_cm.__enter__()
-                self._client.set_current_trace_as_public()
+                if not self.private:
+                    self._client.set_current_trace_as_public()
                 tid = self._client.get_current_trace_id()
                 if tid:
                     self.trace_id = tid
-                    self.trace_url = self._client.get_trace_url(trace_id=tid)
+                    self.trace_url = None if self.private else self._client.get_trace_url(trace_id=tid)
             except Exception:
                 self._root_cm = None
                 self._root_span = None
@@ -64,7 +87,7 @@ class TraceSession:
     def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
         if self._root_cm is not None:
             try:
-                self._root_cm.__exit__(exc_type, exc, tb)
+                self._root_cm.__exit__(None, None, None)  # The error text could quote the citizen.
             finally:
                 if self._client is not None:
                     client_ref = self._client
@@ -83,7 +106,7 @@ class TraceSession:
         input_data: dict[str, Any] | None = None,
     ) -> Iterator[dict[str, Any]]:
         """Record a child span with automatic PII scrubbing on inputs and outputs."""
-        safe_in = scrub_dict_for_trace(input_data or {})
+        safe_in = safe_for_trace(input_data or {}, private=self.private)
         output_bucket: dict[str, Any] = {}
         if self._client is None or self._root_span is None:
             yield output_bucket
@@ -104,11 +127,18 @@ class TraceSession:
 
         try:
             yield output_bucket
+        except Exception as exc:
+            if obs is not None:
+                try:
+                    obs.update(level="ERROR", status_message=type(exc).__name__)
+                except Exception:
+                    pass
+            raise
         finally:
             if cm is not None:
                 if obs is not None and output_bucket:
                     try:
-                        obs.update(output=scrub_dict_for_trace(output_bucket))
+                        obs.update(output=safe_for_trace(output_bucket, private=self.private))
                     except Exception:
                         pass
                 try:
@@ -120,6 +150,6 @@ class TraceSession:
         """Attach sanitized final pipeline outcome to the root trace span."""
         if self._root_span is not None:
             try:
-                self._root_span.update(output=scrub_dict_for_trace(output_data))
+                self._root_span.update(output=safe_for_trace(output_data, private=self.private))
             except Exception:
                 pass

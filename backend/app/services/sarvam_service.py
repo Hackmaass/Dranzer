@@ -1,0 +1,115 @@
+"""Sarvam speech for Marathi, Hindi and English. Returns None when it cannot help, so a fallback runs.
+
+https://docs.sarvam.ai/api-reference-docs/speech-to-text/transcribe
+https://docs.sarvam.ai/api-reference-docs/text-to-speech/convert
+"""
+
+from __future__ import annotations
+
+import base64
+import binascii
+from dataclasses import dataclass
+import json
+import logging
+from typing import Any
+
+import httpx
+
+from app.config import Settings
+from app.security import scrub_pii
+from app.services.ai_client import guarded
+from app.services.geo_service import TALUKA_CENTROIDS
+
+logger = logging.getLogger(__name__)
+
+_LANGUAGES = {"mr": "mr-IN", "hi": "hi-IN", "en": "en-IN"}
+_EXTENSIONS = {
+    "audio/mp4": "m4a",
+    "audio/webm": "webm",
+    "audio/mpeg": "mp3",
+    "audio/ogg": "ogg",
+    "audio/aac": "aac",
+    "audio/flac": "flac",
+    "audio/wav": "wav",
+}
+MAX_CLIP_SECONDS = 30  # Limit of the direct API. Longer recordings go to Gemini.
+MAX_SPOKEN_CHARACTERS = 2500
+_BAD_INPUT = {400, 404, 413, 415, 422}  # Our request, not their service: do not pause the provider.
+
+
+@dataclass(frozen=True)
+class Heard:
+    text: str
+    language: str | None
+
+
+def _post(settings: Settings, path: str, **body: Any) -> dict[str, Any] | None:
+    def call() -> httpx.Response:
+        response = httpx.post(
+            f"https://api.sarvam.ai/{path}",
+            headers={"api-subscription-key": settings.sarvam_api_key.strip()},
+            timeout=httpx.Timeout(settings.sarvam_timeout_seconds, connect=3.0),
+            **body,
+        )
+        if response.status_code not in _BAD_INPUT:
+            response.raise_for_status()
+        return response
+
+    try:
+        response = guarded("sarvam", call)
+        payload = response.json() if response.is_success else None
+    except Exception as exc:  # The message could hold request details, so only the type is logged.
+        logger.warning("Sarvam %s failed (%s)", path, type(exc).__name__)
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def transcribe(
+    settings: Settings, audio: bytes, mime_type: str, language: str, *, seconds: float | None = None
+) -> Heard | None:
+    """Turn a short recording into text, or None when it is too long, silent or the service fails."""
+    if not settings.has_sarvam or len(audio) < 128 or mime_type not in _EXTENSIONS:
+        return None
+    if seconds is not None and seconds > MAX_CLIP_SECONDS:
+        return None
+    payload = _post(
+        settings,
+        "speech-to-text",
+        data={
+            "model": "saaras:v4",
+            "mode": "transcribe",
+            "language_code": _LANGUAGES.get(language, "unknown"),
+            "keyterms": json.dumps(list(TALUKA_CENTROIDS)[:50]),
+        },
+        files={"file": (f"clip.{_EXTENSIONS[mime_type]}", audio, mime_type)},
+    )
+    text = scrub_pii(str((payload or {}).get("transcript") or "")).strip()
+    if not text:
+        return None
+    spoken = str((payload or {}).get("language_code") or "").split("-")[0]
+    return Heard(text, spoken if spoken in _LANGUAGES else None)
+
+
+def speak(settings: Settings, text: str, language: str) -> bytes | None:
+    """Return MP3 audio, or None so that the phone's own voice reads the text."""
+    if not settings.has_sarvam or language not in _LANGUAGES or not 0 < len(text) <= MAX_SPOKEN_CHARACTERS:
+        return None
+    payload = _post(
+        settings,
+        "text-to-speech",
+        json={
+            "model": "bulbul:v4-flash",
+            "text": text,
+            "language_code": _LANGUAGES[language],
+            "output_audio_codec": "mp3",
+        },
+    )
+    clips = (payload or {}).get("audios")
+    if not isinstance(clips, list) or not clips:
+        return None
+    try:
+        audio = base64.b64decode(clips[0], validate=True)
+    except (binascii.Error, TypeError, ValueError):
+        return None
+    is_mp3 = audio[:3] == b"ID3" or (len(audio) > 1 and audio[0] == 0xFF and audio[1] & 0xE0 == 0xE0)
+    return audio if is_mp3 else None

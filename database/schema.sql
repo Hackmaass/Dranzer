@@ -95,6 +95,18 @@ CREATE TABLE IF NOT EXISTS citizen_vault (
 ALTER TABLE citizen_vault ENABLE ROW LEVEL SECURITY;
 
 -- ------------------------------------------------------------------------------
+-- 4b. Verified Citizen Accounts (Keyed HMAC Identity Mapping; No Raw Phone/PII)
+-- ------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS citizen_accounts (
+    auth_user_id UUID PRIMARY KEY,
+    phone_lookup_hash TEXT NOT NULL UNIQUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE citizen_accounts ENABLE ROW LEVEL SECURITY;
+
+-- ------------------------------------------------------------------------------
 -- 5. Duplicate Incident Groups (Preserves every individual grievance ID)
 -- ------------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS duplicate_groups (
@@ -186,6 +198,51 @@ CREATE INDEX IF NOT EXISTS idx_grievances_embedding_hnsw
     ON grievances USING hnsw (embedding vector_cosine_ops);
 
 -- ------------------------------------------------------------------------------
+-- 6b. Server-Controlled Evidence Media Attachments (Ownership Bound; No Public URLs)
+-- ------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS media_attachments (
+    attachment_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    uploader_auth_user_id UUID,
+    uploader_role TEXT NOT NULL CHECK (uploader_role IN ('citizen', 'officer', 'legacy_unknown')),
+    provenance_source TEXT NOT NULL DEFAULT 'authenticated_upload'
+        CHECK (provenance_source IN ('authenticated_upload', 'legacy_migration')),
+    storage_backend TEXT NOT NULL CHECK (storage_backend IN ('local', 'supabase')),
+    object_key TEXT NOT NULL,
+    content_type TEXT NOT NULL,
+    byte_size INTEGER NOT NULL CHECK (byte_size > 0),
+    grievance_id TEXT REFERENCES grievances(grievance_id),
+    media_kind TEXT CHECK (media_kind IN ('before', 'after')),
+    status TEXT NOT NULL DEFAULT 'UPLOADED'
+        CHECK (status IN ('UPLOADED', 'CLAIMING', 'ATTACHED', 'REPLACED', 'PURGING')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    attached_at TIMESTAMPTZ,
+    CONSTRAINT chk_media_provenance CHECK (
+        (
+            provenance_source = 'authenticated_upload'
+            AND uploader_auth_user_id IS NOT NULL
+            AND uploader_role IN ('citizen', 'officer')
+        )
+        OR (
+            provenance_source = 'legacy_migration'
+            AND uploader_auth_user_id IS NULL
+            AND uploader_role = 'legacy_unknown'
+        )
+    )
+);
+
+CREATE INDEX IF NOT EXISTS idx_media_grievance_kind ON media_attachments(grievance_id, media_kind);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_media_attached_unique
+    ON media_attachments(grievance_id, media_kind)
+    WHERE status = 'ATTACHED';
+CREATE INDEX IF NOT EXISTS idx_media_uploader_active
+    ON media_attachments(uploader_auth_user_id, status)
+    WHERE status IN ('UPLOADED', 'CLAIMING');
+CREATE INDEX IF NOT EXISTS idx_media_cleanup_status
+    ON media_attachments(status, updated_at, created_at);
+ALTER TABLE media_attachments ENABLE ROW LEVEL SECURITY;
+
+-- ------------------------------------------------------------------------------
 -- 7. Mock Department Work-Orders & Webhook Dispatches
 -- ------------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS work_orders (
@@ -232,6 +289,38 @@ CREATE TABLE IF NOT EXISTS notifications_outbox (
     status TEXT NOT NULL DEFAULT 'SIMULATED_SENT',
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- ------------------------------------------------------------------------------
+-- 9b. Retry Safety and Supervisor Alerts (migration 004)
+-- ------------------------------------------------------------------------------
+-- A resubmitted complaint returns the first case, even after the server restarts.
+CREATE TABLE IF NOT EXISTS submission_keys (
+    owner TEXT NOT NULL,
+    idempotency_key TEXT NOT NULL,
+    grievance_id TEXT NOT NULL REFERENCES grievances(grievance_id),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (owner, idempotency_key)
+);
+ALTER TABLE submission_keys ENABLE ROW LEVEL SECURITY;
+
+-- One update about one case is one message. Old rows keep a NULL key.
+ALTER TABLE notifications_outbox ADD COLUMN IF NOT EXISTS dedupe_key TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_notifications_dedupe ON notifications_outbox(dedupe_key);
+
+-- Deadline alerts wait here until the district supervisor marks them as seen.
+CREATE TABLE IF NOT EXISTS supervisor_alerts (
+    alert_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    grievance_id TEXT NOT NULL REFERENCES grievances(grievance_id),
+    level TEXT NOT NULL CHECK (level IN ('ESCALATED', 'BREACHED')),
+    reopened_count INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    acknowledged_at TIMESTAMPTZ,
+    acknowledged_by TEXT,
+    UNIQUE (grievance_id, level, reopened_count)
+);
+ALTER TABLE supervisor_alerts ENABLE ROW LEVEL SECURITY;
+CREATE INDEX IF NOT EXISTS idx_supervisor_alerts_open ON supervisor_alerts(created_at) WHERE acknowledged_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_work_orders_status ON work_orders(dispatch_status);
 
 -- ------------------------------------------------------------------------------
 -- 10. Vector Similarity Search RPC Functions (pgvector)
@@ -313,3 +402,8 @@ AS $$
     ORDER BY g.embedding <=> query_embedding
     LIMIT match_count;
 $$;
+
+-- Matches _QUEUE_ORDER_SQL's deadline tiebreak and the "my tickets" lookup.
+CREATE INDEX IF NOT EXISTS idx_grievances_due_at ON grievances(due_at);
+CREATE INDEX IF NOT EXISTS idx_grievances_created_at ON grievances(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_grievances_vault ON grievances(vault_id);
