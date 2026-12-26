@@ -19,7 +19,7 @@ from app.schemas import (
     GrievanceOut,
     WorkOrderCreateRequest,
 )
-from app.security import AuthenticatedUser, generate_anon_alias, limit_ai_use, mask_contact, require_officer
+from app.security import AuthenticatedUser, generate_anon_alias, limit_ai_use, mask_contact, require_officer, scrub_pii
 from app.services.access import can_open, officer_case, require_supervisor
 from app.services.audit_service import record_audit_event, verify_audit_chain
 from app.services.command_assistant import answer_command_query
@@ -32,7 +32,7 @@ from app.services.notification_service import (
     build_safe_notification_body,
 )
 from app.services.sla_service import sweep_open_grievances
-from app.services.webhook_service import dispatch_department_work_order
+from app.services.webhook_service import DELIVERED, PENDING, SIMULATED, dispatch_department_work_order
 
 router = APIRouter(prefix="/api", tags=["admin"])
 
@@ -291,6 +291,33 @@ def update_duplicate_cluster(
     return updated
 
 
+@router.delete("/admin/duplicates/{group_id}/cases/{grievance_id}")
+def remove_case_from_group(
+    group_id: str,
+    grievance_id: str,
+    reason: str = Query(default="It is a separate problem.", min_length=3, max_length=300),
+    officer: AuthenticatedUser = Depends(require_officer),
+    repo: DatabaseRepository = Depends(get_repo),
+) -> dict:
+    """Take one case out of a group. The case itself does not change."""
+    case = officer_case(repo, grievance_id, officer)
+    if str(case.get("duplicate_group_id")) != group_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="This case is not in that group.")
+    updated = repo.update_grievance(grievance_id, {"duplicate_group_id": None})
+    record_audit_event(
+        repo,
+        grievance_id=grievance_id,
+        actor="HUMAN_OFFICER",
+        agent_or_user_name=officer.display_name,
+        action="REMOVED_FROM_GROUP",
+        policy_rule_applied="NO_SILENT_MERGE",
+        decision_summary=scrub_pii(f"Taken out of group {group_id}: {reason}"),
+    )
+    if updated:
+        get_event_bus().publish_grievance_event("grievance_updated", updated, f"{grievance_id} is now separate.")
+    return updated or case
+
+
 @router.get("/admin/sla-alerts")
 def get_sla_alerts(
     officer: AuthenticatedUser = Depends(require_officer),
@@ -432,6 +459,21 @@ def get_gis_hotspots(
     return list(buckets.values())
 
 
+def _group_work_order(repo: DatabaseRepository, case: dict) -> str | None:
+    """Another case in the same confirmed group that already has active work."""
+    group_id = str(case.get("duplicate_group_id") or "")
+    group = next((g for g in repo.list_duplicate_groups() if str(g["group_id"]) == group_id), None)
+    if not group or group["status"] != "CONFIRMED":
+        return None
+    for ticket in group["tickets"]:
+        if ticket["grievance_id"] == case["grievance_id"]:
+            continue
+        orders = repo.list_work_orders(grievance_id=ticket["grievance_id"])
+        if any(o["dispatch_status"] in {SIMULATED, PENDING, DELIVERED} for o in orders):
+            return str(ticket["grievance_id"])
+    return None
+
+
 @router.post("/work-orders", status_code=status.HTTP_201_CREATED)
 def create_manual_work_order(
     body: WorkOrderCreateRequest,
@@ -440,6 +482,12 @@ def create_manual_work_order(
 ) -> dict:
     """Create a mock department work-order manually from the Officer Command Centre."""
     g = officer_case(repo, body.grievance_id, officer)
+    other = _group_work_order(repo, g)
+    if other:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Work for this problem was already sent under {other}. Take this case out of the group if it is separate.",
+        )
     dept_id = body.department_id or g["department_id"]
     dept = repo.get_department(dept_id)
     if not dept:

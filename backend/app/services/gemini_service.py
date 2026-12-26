@@ -233,6 +233,7 @@ Return strict JSON matching this schema:
         retrieved_cases: list[dict[str, Any]],
         policy_gate_reason: str,
         sla_risk_score: float,
+        private: bool = False,
     ) -> str:
         """Produce a grounded officer-facing explanation with playbook steps."""
         case_refs = ", ".join(c["grievance_id"] for c in retrieved_cases[:3]) or "None"
@@ -251,7 +252,7 @@ Return strict JSON matching this schema:
             + ("; ".join(satisfied_notes) if satisfied_notes else "No prior resolutions retrieved.")
         )
 
-        if self._client is None:
+        if self._client is None or private:  # Private words are not sent out again just for a summary.
             return fallback
 
         prompt = f"""

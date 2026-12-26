@@ -27,10 +27,10 @@ Every backend item from GPT's plan ([GPT_HANDOFF.md](GPT_HANDOFF.md) sections 3 
 | 15 | Citizen login, ownership and private photos (PR 3 and 4) | Done | `test_citizen_auth.py`, `test_media_security.py` |
 | 16 | Named staff accounts, MFA, office and posting checks | Missing | Pilot work, not for the demo |
 | **Memory and groups** | | | |
-| 17 | Private cases never compared or grouped | Done | `test_known_gaps.py::test_private_cases_are_not_clustered` |
-| 18 | Same leak reported in two languages is recognised (Bhokar pair) | Missing | Step 7 |
-| 19 | Nearby but separate problems stay separate | Missing | Step 7 |
-| 20 | One active work order for one confirmed incident; officer can split a group | Missing | Officer can dismiss a group today |
+| 17 | Private cases never evidence, compared, grouped or embedded | Done | `test_incident_matching.py::test_private_*`. Gemini still reads the first complaint text, with names and numbers removed, to understand it |
+| 18 | Same leak reported in two languages is recognised (Bhokar pair) | Done | `test_incident_matching.py::test_same_leak_in_other_words_and_languages_is_one_group` |
+| 19 | Nearby but separate problems stay separate | Done | `test_incident_matching.py::test_nearby_but_separate_problems_stay_separate`. Two pipes at the very same landmark are still suggested as one; an officer splits them |
+| 20 | One active work order for one confirmed incident; officer can split a group | Partial | `test_a_confirmed_group_gets_one_work_order`, `test_officer_takes_one_case_out_of_a_group`. If two orders were sent before the officer confirmed the group, neither is cancelled |
 | 21 | Past cases are evidence only | Done | `policy_gate.py` never reads them |
 | **Work, deadlines and disputes** | | | |
 | 22 | Only the citizen closes a case | Done | `test_known_gaps.py::test_only_the_citizen_closes` |

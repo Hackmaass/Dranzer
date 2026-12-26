@@ -8,7 +8,13 @@ from app.agents.state import GrievanceAgentState
 from app.config import Settings
 from app.db import DatabaseRepository
 from app.services.embedding_service import EmbeddingService
+from app.services.incident_service import same_incident
 from app.services.observability import TraceSession
+
+_CASE_KEYS = (
+    "category_id", "raw_complaint_text", "english_complaint_text", "broad_location_taluka",
+    "broad_location_locality", "geo_lat", "geo_lng",
+)
 
 
 def make_rag_duplicate_node(
@@ -29,18 +35,24 @@ def make_rag_duplicate_node(
                 "category_id": state["category_id"],
             },
         ) as span_out:
-            embedding = embedder.embed_complaint(
-                english_text=state["english_complaint_text"],
-                audio_base64=state.get("audio_base64"),
-                audio_mime_type=state.get("audio_mime_type"),
-                task_type="RETRIEVAL_QUERY",
-            )
-
-            hist_matches = repo.match_historical_grievances(
-                embedding,
-                query_text=state["english_complaint_text"],
-                top_k=5,
-            )
+            # A private case is never compared with, or linked to, other people's cases,
+            # and its words are not sent to the embedding model.
+            cat = state["category_row"]
+            private = bool(cat["sensitive"] or cat["identity_hiding"] or state.get("safety_hold_reason"))
+            embedding = None
+            hist_matches: list[dict[str, Any]] = []
+            if not private:
+                embedding = embedder.embed_complaint(
+                    english_text=state["english_complaint_text"],
+                    audio_base64=state.get("audio_base64"),
+                    audio_mime_type=state.get("audio_mime_type"),
+                    task_type="RETRIEVAL_QUERY",
+                )
+                hist_matches = repo.match_historical_grievances(
+                    embedding,
+                    query_text=state["english_complaint_text"],
+                    top_k=5,
+                )
             retrieved_refs = [
                 {
                     "grievance_id": m["grievance_id"],
@@ -53,11 +65,6 @@ def make_rag_duplicate_node(
                 for m in hist_matches
             ]
 
-            # A private case is never compared with, or linked to, other people's cases.
-            cat = state["category_row"]
-            private = bool(
-                cat["sensitive"] or cat["identity_hiding"] or state.get("safety_hold_reason")
-            )
             live_matches = (
                 []
                 if private or state.get("official_answer")  # A question is not an incident.
@@ -66,28 +73,20 @@ def make_rag_duplicate_node(
                     taluka=state["broad_location_taluka"],
                     window_days=settings.duplicate_time_window_days,
                     query_text=state["english_complaint_text"],
-                    top_k=20,
+                    category_id=state["category_id"],
                 )
             )
 
-            threshold = settings.duplicate_similarity_threshold
+            this_case = {
+                **{key: state.get(key) for key in _CASE_KEYS},
+                "department_id": state["department_row"]["department_id"],
+                "location_precision": "TALUKA_CENTROID" if state.get("anonymous") else "EXACT_CIVIC",
+            }
             strong_dups = [
                 m
                 for m in live_matches
                 if m["grievance_id"] != state["grievance_id"]
-                and (
-                    float(m.get("similarity", 0.0)) >= threshold
-                    or (
-                        m["category_id"] == state["category_id"]
-                        and m["broad_location_locality"].lower()
-                        == state["broad_location_locality"].lower()
-                        and float(m.get("similarity", 0.0)) >= 0.45
-                    )
-                )
-            ]
-
-            strong_dups = [
-                m for m in strong_dups if not (repo.get_grievance(m["grievance_id"]) or m).get("sensitive")
+                and same_incident(this_case, m, threshold=settings.duplicate_similarity_threshold)
             ]
 
             duplicate_group_id: str | None = None
@@ -95,8 +94,16 @@ def make_rag_duplicate_node(
             cluster_size = 1 + len(strong_dups)
 
             if strong_dups:
+                # A group an officer marked as separate problems is not reused.
+                dismissed = {
+                    str(g["group_id"]) for g in repo.list_duplicate_groups() if g["status"] == "DISMISSED"
+                }
                 existing_group = next(
-                    (m["duplicate_group_id"] for m in strong_dups if m.get("duplicate_group_id")),
+                    (
+                        m["duplicate_group_id"]
+                        for m in strong_dups
+                        if m.get("duplicate_group_id") and str(m["duplicate_group_id"]) not in dismissed
+                    ),
                     None,
                 )
                 if existing_group:

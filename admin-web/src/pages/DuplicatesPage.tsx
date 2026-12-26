@@ -53,6 +53,25 @@ export function DuplicatesPage({
     }
   };
 
+  const takeOut = async (group: DuplicateGroup, grievanceId: string) => {
+    setBusyId(group.group_id);
+    try {
+      await api.removeFromGroup(token, group.group_id, grievanceId);
+      setGroups(
+        (all) =>
+          all?.map((g) =>
+            g.group_id === group.group_id
+              ? { ...g, tickets: g.tickets.filter((t) => t.grievance_id !== grievanceId) }
+              : g
+          ) ?? all
+      );
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   if (!groups && !failed) return <PageSkeleton />;
 
   return (
@@ -126,8 +145,8 @@ export function DuplicatesPage({
                 {group.tickets.map((ticket) => {
                   const status = formatStatusBadge(ticket.status);
                   return (
+                    <div key={ticket.grievance_id} className="flex items-center gap-2 pr-4">
                     <button
-                      key={ticket.grievance_id}
                       type="button"
                       data-case-row
                       className="case-row"
@@ -141,6 +160,16 @@ export function DuplicatesPage({
                       </span>
                       <span className={`tag ${status.className}`}>{status.label}</span>
                     </button>
+                    <button
+                      type="button"
+                      className="btn shrink-0"
+                      aria-label={`Take ${ticket.grievance_id} out of this group`}
+                      disabled={busyId === group.group_id}
+                      onClick={() => void takeOut(group, ticket.grievance_id)}
+                    >
+                      Not this one
+                    </button>
+                    </div>
                   );
                 })}
               </div>

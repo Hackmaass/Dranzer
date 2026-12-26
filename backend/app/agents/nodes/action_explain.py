@@ -44,6 +44,7 @@ def make_action_explain_node(
                 retrieved_cases=state.get("retrieved_cases", []),
                 policy_gate_reason=state["policy_gate_reason"],
                 sla_risk_score=float(state["sla_risk_score"]),
+                private=bool(state["sensitive"] or state.get("safety_hold_reason")),
             )
             full_explanation = f"{explanation}\nSLA Watchdog: {state['sla_rationale']}"
 

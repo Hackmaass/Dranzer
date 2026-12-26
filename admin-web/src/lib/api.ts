@@ -579,6 +579,10 @@ export const api = {
       body: JSON.stringify({ status }),
     }),
 
+  /** The case stays as it is; it only leaves the group. */
+  removeFromGroup: (token: string, groupId: string, grievanceId: string) =>
+    request<Grievance>(`/api/admin/duplicates/${groupId}/cases/${grievanceId}`, token, { method: "DELETE" }),
+
   getSlaAlerts: (token: string) =>
     request<{
       alerts: Grievance[];

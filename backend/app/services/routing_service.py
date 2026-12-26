@@ -251,7 +251,7 @@ def _normalise(text: str) -> str:
     return re.sub(r"\s+", " ", unicodedata.normalize("NFC", text or "")).strip().lower()
 
 
-def _concepts_in(text: str) -> set[str]:
+def concepts_in(text: str) -> set[str]:
     norm = _normalise(text)
     return {name for name, (latin, dev) in _compiled().items() if latin.search(norm) or dev.search(norm)}
 
@@ -297,7 +297,7 @@ def _best(
 
 def screen_safety(text: str, categories: list[dict[str, Any]]) -> RouteSuggestion | None:
     """Return the protected category whose wording appears in the text, if any."""
-    ranked = _best(_concepts_in(text), _SAFETY, _master_ids(categories))
+    ranked = _best(concepts_in(text), _SAFETY, _master_ids(categories))
     if not ranked:
         return None
     _, category_id, signals = ranked[0]
@@ -309,7 +309,7 @@ def suggest_route(text: str, categories: list[dict[str, Any]]) -> RouteSuggestio
     safety = screen_safety(text, categories)
     if safety:
         return safety
-    ranked = _best(_concepts_in(text), _ROUTES, _master_ids(categories))
+    ranked = _best(concepts_in(text), _ROUTES, _master_ids(categories))
     if not ranked:
         return RouteSuggestion(fallback_category_id(categories), NO_MATCH)
     score, category_id, signals = ranked[0]
@@ -394,7 +394,7 @@ def authorize_route(
                 "protected routing applied for human review.",
             )
 
-        if any(_concepts_in(combined).issuperset(needs) for needs, _, _ in _SAFETY):
+        if any(concepts_in(combined).issuperset(needs) for needs, _, _ in _SAFETY):
             # The wording is dangerous but this Category Master has no protected service for it.
             return AuthorizedRoute(
                 chosen, UNSURE, "SAFETY_SCREEN_HOLD: Safety wording found; an officer must read it first."

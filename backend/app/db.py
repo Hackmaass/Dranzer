@@ -56,6 +56,13 @@ def _cosine_similarity(a: list[float], b: list[float]) -> float:
     return dot / (na * nb)
 
 
+# An officer reads these first, so they are never compared with other people's cases.
+_PRIVATE_HOLDS = ("SAFETY_SCREEN_HOLD", "INTEGRITY_HOLD")
+_MATCH_COLUMNS = (
+    "grievance_id", "raw_complaint_text", "english_complaint_text", "category_id", "department_id",
+    "broad_location_taluka", "broad_location_locality", "geo_lat", "geo_lng", "location_precision",
+    "duplicate_group_id", "status", "created_at",
+)
 _DONE_STATUSES = ("Resolved", "Auto-Resolved", "Closed")
 _PRIORITY_RANK = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
 
@@ -273,17 +280,27 @@ class DatabaseRepository:
         query_text: str = "",
         top_k: int = 5,
     ) -> list[dict[str, Any]]:
+        """Past cases that may help an officer. Private ones are never shown as evidence."""
         if self._pool is not None and query_embedding:
             with self._pool.connection() as conn:
                 return conn.execute(
-                    "SELECT * FROM match_historical_grievances(%s::vector, %s)",
-                    (query_embedding, top_k),
+                    """
+                    SELECT grievance_id, complaint_text, category_id, category, subcategory, department_id,
+                           broad_location_taluka, broad_location_locality, status, resolution_text,
+                           citizen_feedback, resolution_actor, 1 - (embedding <=> %(v)s::vector) AS similarity
+                    FROM historical_grievances
+                    WHERE embedding IS NOT NULL AND NOT sensitive AND NOT identity_hiding
+                    ORDER BY embedding <=> %(v)s::vector LIMIT %(top)s
+                    """,
+                    {"v": query_embedding, "top": top_k},
                 ).fetchall()
 
         # Fallback: vector similarity if available, otherwise lexical overlap against CSV history
         scored: list[tuple[float, dict[str, Any]]] = []
         tokens = {t for t in query_text.lower().split() if len(t) > 2}
         for row in self._historical:
+            if row["sensitive"] or row["identity_hiding"]:
+                continue
             if query_embedding and row.get("embedding"):
                 sim = _cosine_similarity(query_embedding, row["embedding"])
             elif tokens:
@@ -1085,49 +1102,51 @@ class DatabaseRepository:
         taluka: str,
         window_days: int = 14,
         query_text: str = "",
-        top_k: int = 5,
+        top_k: int = 200,
+        category_id: str | None = None,
     ) -> list[dict[str, Any]]:
-        if self._pool is not None and query_embedding:
+        """Recent open cases in the taluka, the same problem type first. Private cases are left out."""
+        if self._pool is not None:
             with self._pool.connection() as conn:
                 return conn.execute(
-                    "SELECT * FROM match_live_grievances(%s::vector, %s, %s, %s)",
-                    (query_embedding, taluka, window_days, top_k),
+                    """
+                    SELECT grievance_id, raw_complaint_text, english_complaint_text, category_id, department_id,
+                           broad_location_taluka, broad_location_locality, geo_lat, geo_lng, location_precision,
+                           duplicate_group_id, status, created_at,
+                           COALESCE(1 - (embedding <=> %(v)s::vector), 0) AS similarity
+                    FROM grievances
+                    WHERE LOWER(broad_location_taluka) = LOWER(%(taluka)s)
+                      AND created_at >= NOW() - make_interval(days => %(days)s)
+                      AND status <> 'Closed' AND NOT ai_auto_closed AND NOT sensitive
+                      AND policy_gate_reason NOT LIKE '%%SAFETY_SCREEN_HOLD%%'
+                      AND policy_gate_reason NOT LIKE '%%INTEGRITY_HOLD%%'
+                    ORDER BY (category_id = %(cat)s) DESC NULLS LAST, similarity DESC, created_at DESC
+                    LIMIT %(top)s
+                    """,
+                    {"v": query_embedding, "taluka": taluka, "days": window_days, "cat": category_id, "top": top_k},
                 ).fetchall()
 
         cutoff = datetime.now(timezone.utc) - timedelta(days=window_days)
         tokens = {t for t in query_text.lower().split() if len(t) > 2}
-        matches: list[tuple[float, dict[str, Any]]] = []
-        for g in self._grievances.values():
-            if g["broad_location_taluka"].lower() != taluka.lower():
-                continue
-            if g["created_at"] < cutoff:
+        matches: list[dict[str, Any]] = []
+        for g in list(self._grievances.values()):
+            if (
+                g["broad_location_taluka"].lower() != taluka.lower()
+                or g["created_at"] < cutoff
+                or g["status"] == "Closed"
+                or g["ai_auto_closed"]
+                or g["sensitive"]
+                or any(hold in g["policy_gate_reason"] for hold in _PRIVATE_HOLDS)
+            ):
                 continue
             if query_embedding and g.get("embedding"):
                 sim = _cosine_similarity(query_embedding, g["embedding"])
-            elif tokens:
+            else:
                 g_tokens = set(g["english_complaint_text"].lower().split())
                 sim = len(tokens & g_tokens) / max(len(tokens | g_tokens), 1)
-            else:
-                sim = 0.0
-            if sim > 0.0:
-                matches.append(
-                    (
-                        sim,
-                        {
-                            "grievance_id": g["grievance_id"],
-                            "english_complaint_text": g["english_complaint_text"],
-                            "category_id": g["category_id"],
-                            "broad_location_taluka": g["broad_location_taluka"],
-                            "broad_location_locality": g["broad_location_locality"],
-                            "duplicate_group_id": g["duplicate_group_id"],
-                            "status": g["status"],
-                            "created_at": g["created_at"],
-                            "similarity": round(float(sim), 4),
-                        },
-                    )
-                )
-        matches.sort(key=lambda item: item[0], reverse=True)
-        return [m[1] for m in matches[:top_k]]
+            matches.append({**{key: g.get(key) for key in _MATCH_COLUMNS}, "similarity": round(float(sim), 4)})
+        matches.sort(key=lambda m: (m["category_id"] == category_id, m["similarity"], m["created_at"]), reverse=True)
+        return matches[:top_k]
 
     def create_duplicate_group(
         self,
