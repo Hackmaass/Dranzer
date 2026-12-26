@@ -37,6 +37,7 @@ from app.security import (
     twilio_signature,
     to_auth_uuid,
 )
+from app.services.access import officer_case, require_supervisor
 from app.services.audit_service import record_audit_event
 from app.services.embedding_service import EmbeddingService
 from app.services.event_bus import get_event_bus
@@ -459,7 +460,7 @@ def get_grievance_media(
     if not grievance:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Grievance not found")
     vault = repo.get_citizen_vault(str(grievance["vault_id"])) if grievance.get("vault_id") else None
-    require_grievance_reader(user, vault)
+    require_grievance_reader(user, vault, grievance["department_id"])
 
     attachment = repo.get_grievance_media_attachment(grievance_id, kind)
     if not attachment:
@@ -512,7 +513,7 @@ def get_grievance_detail(
     if not row:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Grievance not found")
     vault = repo.get_citizen_vault(str(row["vault_id"])) if row.get("vault_id") else None
-    require_grievance_reader(user, vault)
+    require_grievance_reader(user, vault, row["department_id"])
     row["anonymized_alias"] = vault.get("anonymized_alias") if vault else None
     return row
 
@@ -525,14 +526,15 @@ def assign_grievance(
     repo: DatabaseRepository = Depends(get_repo),
 ) -> dict:
     """Reassign department or duty officer and record HUMAN_OFFICER audit trail."""
-    existing = repo.get_grievance(grievance_id)
-    if not existing:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Grievance not found")
+    existing = officer_case(repo, grievance_id, officer)
 
     target_dept_id = body.department_id or existing["department_id"]
     dept = repo.get_department(target_dept_id)
     if not dept:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid department_id")
+
+    if existing["sensitive"] and target_dept_id != existing["department_id"]:
+        require_supervisor(officer)  # A private case is not handed around between desks.
 
     updated = repo.update_grievance(
         grievance_id,
@@ -568,9 +570,7 @@ def correct_grievance_category(
     repo: DatabaseRepository = Depends(get_repo),
 ) -> dict:
     """An officer fixes the AI's category. Department, SLA and privacy are re-read from the master."""
-    existing = repo.get_grievance(grievance_id)
-    if not existing:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Grievance not found")
+    existing = officer_case(repo, grievance_id, officer)
     cat = repo.get_category(body.category_id)
     if not cat:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unknown category_id")
@@ -655,9 +655,7 @@ def update_grievance_status(
     repo: DatabaseRepository = Depends(get_repo),
 ) -> dict:
     """Update ticket status (with optional Before/After Gemini photo check) & notify citizen."""
-    existing = repo.get_grievance(grievance_id)
-    if not existing:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Grievance not found")
+    existing = officer_case(repo, grievance_id, officer)
 
     updates: dict = {"status": body.status}
     if body.resolution_text is not None:
@@ -829,9 +827,7 @@ def notify_citizen_custom(
     repo: DatabaseRepository = Depends(get_repo),
 ) -> dict:
     """Trigger WhatsApp, Twilio SMS, Autonomous Voice Call, or Email outreach."""
-    existing = repo.get_grievance(grievance_id)
-    if not existing:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Grievance not found")
+    existing = officer_case(repo, grievance_id, officer)
 
     dept = repo.get_department(existing["department_id"])
     vault = repo.get_citizen_vault(str(existing["vault_id"])) if existing.get("vault_id") else None

@@ -218,10 +218,14 @@ class DatabaseRepository:
         q: str | None = None,
         limit: int = 50,
         offset: int = 0,
+        department_id: str | None = None,
     ) -> list[dict[str, Any]]:
         if self._pool is not None:
             clauses: list[str] = []
             params: list[Any] = []
+            if department_id:
+                clauses.append("department_id = %s")
+                params.append(department_id)
             if category_id:
                 clauses.append("category_id = %s")
                 params.append(category_id)
@@ -247,6 +251,8 @@ class DatabaseRepository:
                 return conn.execute(sql, params).fetchall()
 
         results = self._historical
+        if department_id:
+            results = [r for r in results if r["department_id"] == department_id]
         if category_id:
             results = [r for r in results if r["category_id"] == category_id]
         if taluka:
@@ -400,7 +406,7 @@ class DatabaseRepository:
             }
         return out
 
-    def get_command_analytics(self) -> dict[str, Any]:
+    def get_command_analytics(self, department_id: str | None = None) -> dict[str, Any]:
         """Aggregate live + 800-record dataset workload across departments, talukas, and categories."""
         from collections import Counter
 
@@ -430,9 +436,13 @@ class DatabaseRepository:
         else:
             hist_rows = list(self._historical)
 
-        live_rows = self.list_grievances(limit=500)
+        live_rows = self.list_grievances(department_id=department_id, limit=500)
         depts = self.get_departments()
         cats = self.get_categories()
+        if department_id:
+            hist_rows = [h for h in hist_rows if h["department_id"] == department_id]
+            depts = [d for d in depts if d["department_id"] == department_id]
+            cats = [c for c in cats if c["responsible_department_id"] == department_id]
         cat_map = {c["category_id"]: c for c in cats}
         dept_map = {d["department_id"]: d for d in depts}
 
@@ -1147,27 +1157,30 @@ class DatabaseRepository:
             }
         return group_id
 
-    def list_duplicate_groups(self) -> list[dict[str, Any]]:
+    def list_duplicate_groups(self, department_id: str | None = None) -> list[dict[str, Any]]:
+        """Groups with their cases. A department sees only its own cases, and no empty groups."""
         if self._pool is not None:
             with self._pool.connection() as conn:
                 groups = conn.execute(
                     "SELECT * FROM duplicate_groups ORDER BY created_at DESC"
                 ).fetchall()
-                for grp in groups:
-                    grp["tickets"] = conn.execute(
-                        """
-                        SELECT grievance_id, status, broad_location_locality, ai_summary, created_at
-                        FROM grievances WHERE duplicate_group_id = %s ORDER BY created_at ASC
-                        """,
-                        (grp["group_id"],),
-                    ).fetchall()
-            return groups
-
-        out = []
-        for grp in sorted(self._duplicate_groups.values(), key=lambda x: x["created_at"], reverse=True):
-            copy = dict(grp)
-            copy["tickets"] = [
+                tickets = conn.execute(
+                    """
+                    SELECT duplicate_group_id, grievance_id, status, broad_location_locality, ai_summary, created_at
+                    FROM grievances
+                    WHERE duplicate_group_id IS NOT NULL AND (%(dept)s::text IS NULL OR department_id = %(dept)s)
+                    ORDER BY created_at ASC
+                    """,
+                    {"dept": department_id},
+                ).fetchall()
+        else:
+            groups = [
+                dict(g)
+                for g in sorted(self._duplicate_groups.values(), key=lambda x: x["created_at"], reverse=True)
+            ]
+            tickets = [
                 {
+                    "duplicate_group_id": g["duplicate_group_id"],
                     "grievance_id": g["grievance_id"],
                     "status": g["status"],
                     "broad_location_locality": g["broad_location_locality"],
@@ -1175,10 +1188,14 @@ class DatabaseRepository:
                     "created_at": g["created_at"],
                 }
                 for g in self._grievances.values()
-                if g.get("duplicate_group_id") == grp["group_id"]
+                if g.get("duplicate_group_id") and department_id in (None, g["department_id"])
             ]
-            out.append(copy)
-        return out
+        by_group: dict[str, list[dict[str, Any]]] = {}
+        for ticket in tickets:
+            by_group.setdefault(str(ticket.pop("duplicate_group_id")), []).append(ticket)
+        for group in groups:
+            group["tickets"] = by_group.get(str(group["group_id"]), [])
+        return [g for g in groups if g["tickets"] or department_id is None]
 
     def update_duplicate_group_status(self, group_id: str, status: str) -> dict[str, Any] | None:
         if self._pool is not None:
@@ -1618,18 +1635,34 @@ class DatabaseRepository:
             row["dispatch_status"] = new_status
             return True
 
-    def list_work_orders(self, grievance_id: str | None = None) -> list[dict[str, Any]]:
+    def _of_department(self, rows: list[dict[str, Any]], department_id: str | None) -> list[dict[str, Any]]:
+        """In-memory records whose case belongs to a department now."""
+        if not department_id:
+            return rows
+        return [
+            r
+            for r in rows
+            if self._grievances.get(r["grievance_id"], {}).get("department_id") == department_id
+        ]
+
+    def list_work_orders(
+        self, grievance_id: str | None = None, department_id: str | None = None
+    ) -> list[dict[str, Any]]:
         if self._pool is not None:
             with self._pool.connection() as conn:
-                if grievance_id:
-                    return conn.execute(
-                        "SELECT * FROM work_orders WHERE grievance_id = %s ORDER BY created_at DESC",
-                        (grievance_id,),
-                    ).fetchall()
-                return conn.execute("SELECT * FROM work_orders ORDER BY created_at DESC LIMIT 100").fetchall()
-        rows = self._work_orders
+                return conn.execute(
+                    """
+                    SELECT * FROM work_orders
+                    WHERE (%(case)s::text IS NULL OR grievance_id = %(case)s)
+                      AND (%(dept)s::text IS NULL OR grievance_id IN (
+                          SELECT grievance_id FROM grievances WHERE department_id = %(dept)s))
+                    ORDER BY created_at DESC LIMIT CASE WHEN %(case)s::text IS NULL THEN 100 END
+                    """,
+                    {"case": grievance_id, "dept": department_id},
+                ).fetchall()
+        rows = self._of_department(self._work_orders, department_id)
         if grievance_id:
-            rows = [w for w in rows if w["grievance_id"] == grievance_id]
+            rows = [r for r in rows if r["grievance_id"] == grievance_id]
         return list(reversed(rows))
 
     def get_latest_audit_hash(self) -> str:
@@ -1669,20 +1702,24 @@ class DatabaseRepository:
             return row
 
     def list_audit_logs(
-        self, grievance_id: str | None = None, limit: int = 200
+        self, grievance_id: str | None = None, limit: int = 200, department_id: str | None = None
     ) -> list[dict[str, Any]]:
+        """One case oldest first, or the newest entries of all cases."""
         if self._pool is not None:
+            direction = "ASC" if grievance_id else "DESC"
             with self._pool.connection() as conn:
-                if grievance_id:
-                    return conn.execute(
-                        "SELECT * FROM audit_logs WHERE grievance_id = %s ORDER BY id ASC LIMIT %s",
-                        (grievance_id, limit),
-                    ).fetchall()
                 return conn.execute(
-                    "SELECT * FROM audit_logs ORDER BY id DESC LIMIT %s", (limit,)
+                    f"""
+                    SELECT * FROM audit_logs
+                    WHERE (%(case)s::text IS NULL OR grievance_id = %(case)s)
+                      AND (%(dept)s::text IS NULL OR grievance_id IN (
+                          SELECT grievance_id FROM grievances WHERE department_id = %(dept)s))
+                    ORDER BY id {direction} LIMIT %(limit)s
+                    """,
+                    {"case": grievance_id, "dept": department_id, "limit": limit},
                 ).fetchall()
 
-        rows = self._audit_logs
+        rows = self._of_department(self._audit_logs, department_id)
         if grievance_id:
             return [r for r in rows if r["grievance_id"] == grievance_id][:limit]
         return list(reversed(rows))[:limit]
@@ -1722,20 +1759,24 @@ class DatabaseRepository:
             self._notifications.append(row)
             return row
 
-    def list_notifications(self, grievance_id: str | None = None) -> list[dict[str, Any]]:
+    def list_notifications(
+        self, grievance_id: str | None = None, department_id: str | None = None
+    ) -> list[dict[str, Any]]:
         if self._pool is not None:
             with self._pool.connection() as conn:
-                if grievance_id:
-                    return conn.execute(
-                        "SELECT * FROM notifications_outbox WHERE grievance_id = %s ORDER BY created_at DESC",
-                        (grievance_id,),
-                    ).fetchall()
                 return conn.execute(
-                    "SELECT * FROM notifications_outbox ORDER BY created_at DESC LIMIT 100"
+                    """
+                    SELECT * FROM notifications_outbox
+                    WHERE (%(case)s::text IS NULL OR grievance_id = %(case)s)
+                      AND (%(dept)s::text IS NULL OR grievance_id IN (
+                          SELECT grievance_id FROM grievances WHERE department_id = %(dept)s))
+                    ORDER BY created_at DESC LIMIT CASE WHEN %(case)s::text IS NULL THEN 100 END
+                    """,
+                    {"case": grievance_id, "dept": department_id},
                 ).fetchall()
-        rows = self._notifications
+        rows = self._of_department(self._notifications, department_id)
         if grievance_id:
-            rows = [n for n in rows if n["grievance_id"] == grievance_id]
+            rows = [r for r in rows if r["grievance_id"] == grievance_id]
         return list(reversed(rows))
 
     # ------------------------------------------------------------------

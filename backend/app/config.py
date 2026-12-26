@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     backend_port: int = 8000
     jwt_secret: str = DEFAULT_DEV_JWT_SECRET
     demo_officer_passcode: str = ""
+    # One passcode per department desk: "D002:passcode, D016:passcode". demo_officer_passcode is the supervisor.
+    department_officer_passcodes: str = ""
     officer_token_expire_hours: int = 8
     citizen_token_expire_hours: int = 24
     anonymous_token_expire_hours: int = 8
@@ -151,6 +153,11 @@ class Settings(BaseSettings):
     def has_langfuse(self) -> bool:
         return bool(self.langfuse_public_key.strip() and self.langfuse_secret_key.strip())
 
+    @property
+    def department_passcodes(self) -> dict[str, str]:
+        pairs = (entry.partition(":") for entry in self.department_officer_passcodes.split(",") if entry.strip())
+        return {dept.strip(): passcode.strip() for dept, _, passcode in pairs if passcode.strip()}
+
     def is_development_env(self) -> bool:
         return self.app_env.strip().lower() in {"development", "dev", "local"}
 
@@ -191,6 +198,17 @@ class Settings(BaseSettings):
             raise RuntimeError(
                 f"Unsafe DEMO_OFFICER_PASSCODE for APP_ENV={env_label}. "
                 f"Leave empty to disable officer demo login or configure a random secret (>= {DEMO_PASSCODE_MIN_LENGTH} chars)."
+            )
+        desks = self.department_passcodes
+        entries = [e for e in self.department_officer_passcodes.split(",") if e.strip()]
+        if entries and (
+            len(desks) != len(entries)
+            or len({*desks.values(), passcode}) != len(desks) + 1
+            or any(len(p) < DEMO_PASSCODE_MIN_LENGTH or is_placeholder_secret(p) for p in desks.values())
+        ):
+            raise RuntimeError(
+                f"Unsafe DEPARTMENT_OFFICER_PASSCODES for APP_ENV={env_label}. Use D002:passcode pairs, "
+                f"each passcode different, random and at least {DEMO_PASSCODE_MIN_LENGTH} characters."
             )
         pepper = (self.citizen_identity_pepper or "").strip()
         if (

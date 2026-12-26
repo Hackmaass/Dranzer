@@ -31,6 +31,7 @@ from app.security import (
     hash_citizen_phone,
     normalize_e164_phone,
     to_auth_uuid,
+    officer_department,
     verify_officer_passcode,
 )
 from app.services.ai_client import provider_health
@@ -351,9 +352,10 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         body: OfficerLoginRequest,
         request: Request,
         cfg: Settings = Depends(get_settings),
+        repo: DatabaseRepository = Depends(get_repo),
     ) -> DemoTokenResponse:
-        """Issue a server-controlled officer JWT only after verifying DEMO_OFFICER_PASSCODE."""
-        if not cfg.demo_officer_passcode.strip():
+        """The passcode decides who this is: one department's desk, or the district supervisor."""
+        if not cfg.demo_officer_passcode.strip() and not cfg.department_passcodes:
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="Officer demo authentication is not configured on the server.",
@@ -366,24 +368,28 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
                 detail="Too many failed officer login attempts. Please wait before retrying.",
                 headers={"Retry-After": str(retry_after)},
             )
-        if not verify_officer_passcode(body.passcode, cfg):
+        department_id = officer_department(body.passcode, cfg)
+        department = repo.get_department(department_id) if department_id else None
+        if not department and not verify_officer_passcode(body.passcode, cfg):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid officer passcode.",
             )
         login_limiter.reset(client_ip)
+        name = f"{department['department_name']} officer" if department else "District Duty Officer"
         token = create_access_token(
-            user_id="officer-demo-01",
+            user_id=f"officer-{department['department_id']}" if department else "officer-demo-01",
             role="officer",
             auth_type="officer",
-            display_name="District Duty Officer",
+            display_name=name,
+            department_id=department["department_id"] if department else None,
             settings=cfg,
             expires_hours=cfg.officer_token_expire_hours,
         )
         return DemoTokenResponse(
             access_token=token,
             role="officer",
-            display_name="District Duty Officer",
+            display_name=name,
             auth_type="officer",
             is_anonymous=False,
         )

@@ -23,7 +23,7 @@ Every backend item from GPT's plan ([GPT_HANDOFF.md](GPT_HANDOFF.md) sections 3 
 | 12 | Marathi, Hindi and English speech in and out | Partial | Step 4. Gemini listens; the ElevenLabs model in use does not list Marathi |
 | 13 | Compare speech services on 24 recorded clips | Missing | Needs real recordings |
 | **Access** | | | |
-| 14 | Officers see only their department, everywhere | Missing | Step 6 |
+| 14 | Officers see only their department, everywhere | Done | `test_department_access.py`: lists, details, search, photos, live events, assistant, changes. Each desk has its own passcode; the department comes from the signed login. Private cases move between desks only through the supervisor |
 | 15 | Citizen login, ownership and private photos (PR 3 and 4) | Done | `test_citizen_auth.py`, `test_media_security.py` |
 | 16 | Named staff accounts, MFA, office and posting checks | Missing | Pilot work, not for the demo |
 | **Memory and groups** | | | |

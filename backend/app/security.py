@@ -212,6 +212,16 @@ def to_auth_uuid(user_id: str) -> str:
         return str(uuid.uuid5(uuid.NAMESPACE_DNS, f"nivaran:{user_id}"))
 
 
+def officer_department(submitted: str, settings: Settings) -> str | None:
+    """The department whose desk passcode this is. Every entry is compared, so timing reveals nothing."""
+    found = None
+    for department_id, passcode in settings.department_passcodes.items():
+        matches = hmac.compare_digest(submitted.encode("utf-8"), passcode.encode("utf-8"))
+        if matches and not is_placeholder_secret(passcode):
+            found = department_id
+    return found
+
+
 def verify_officer_passcode(submitted: str, settings: Settings) -> bool:
     """Verify the shared demo officer passcode using constant-time comparison."""
     expected = settings.demo_officer_passcode.strip()
@@ -406,9 +416,11 @@ def is_grievance_owner(user: AuthenticatedUser, vault: dict[str, Any] | None) ->
     return str(vault["auth_user_id"]) == to_auth_uuid(user.user_id)
 
 
-def require_grievance_reader(user: AuthenticatedUser, vault: dict[str, Any] | None) -> None:
-    """Allow reading a ticket only for officers or the verified owning citizen."""
-    if user.role == "officer":
+def require_grievance_reader(
+    user: AuthenticatedUser, vault: dict[str, Any] | None, department_id: str
+) -> None:
+    """The owning citizen, that department's officer, or the district supervisor."""
+    if user.role == "officer" and user.department_id in (None, department_id):
         return
     if is_grievance_owner(user, vault):
         return

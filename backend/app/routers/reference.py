@@ -31,7 +31,7 @@ def list_historical_grievances(
     q: str | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=800),
     offset: int = Query(default=0, ge=0),
-    _officer: AuthenticatedUser = Depends(require_officer),
+    officer: AuthenticatedUser = Depends(require_officer),
     repo: DatabaseRepository = Depends(get_repo),
 ) -> list[dict]:
     """Query the 800 seeded historical grievance records (officer access)."""
@@ -42,4 +42,5 @@ def list_historical_grievances(
         q=q,
         limit=limit,
         offset=offset,
+        department_id=officer.department_id,
     )
