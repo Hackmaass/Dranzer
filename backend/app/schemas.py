@@ -145,6 +145,7 @@ class IntakeDraftResponse(BaseModel):
     identity_hiding_preview: bool
     draft_token: str | None = None
     follow_up_question: str | None = None
+    answer_preview: str | None = None  # Only for a simple question about the official directory.
     advisory_disclaimer: str = (
         "AI extraction and image analysis are recommendations only, not verified facts."
     )

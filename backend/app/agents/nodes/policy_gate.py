@@ -18,6 +18,7 @@ def evaluate_policy_gate(
     duplicate_cluster_size: int,
     citizen_anonymous: bool,
     safety_hold_reason: str | None = None,
+    official_answer: str | None = None,
 ) -> dict[str, Any]:
     """Deterministic policy enforcement — never delegates safety gates to an LLM."""
     sensitive = bool(category_row["sensitive"])
@@ -56,6 +57,24 @@ def evaluate_policy_gate(
                     )
                     if part
                 )
+            ),
+        }
+
+    if official_answer:
+        # A question, not a repair. The words came from official records, so model confidence is not used.
+        return {
+            "sensitive": False,
+            "identity_hiding": effective_identity_hiding,
+            "auto_resolution_allowed": True,
+            "human_review_required": False,
+            "ai_auto_closed": True,
+            "status": "Auto-Resolved",
+            "priority": "LOW",
+            "resolution_actor": "AI_SYSTEM",
+            "resolution_text": official_answer,
+            "policy_gate_reason": (
+                f"INFORMATION_ANSWERED ({category_row['category_id']}): Simple question answered from the "
+                "department directory; the citizen can accept or dispute it."
             ),
         }
 
@@ -136,6 +155,7 @@ def make_policy_gate_node(settings: Settings, tracer: TraceSession):
                 duplicate_cluster_size=int(state.get("duplicate_cluster_size", 1)),
                 citizen_anonymous=bool(state.get("anonymous", False)),
                 safety_hold_reason=state.get("safety_hold_reason"),
+                official_answer=state.get("official_answer"),
             )
 
             geo = resolve_location_with_privacy(

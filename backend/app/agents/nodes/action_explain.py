@@ -92,7 +92,8 @@ def make_action_explain_node(
             )
             persisted["anonymized_alias"] = state.get("anonymized_alias")
 
-            work_order = dispatch_department_work_order(
+            # A question that was answered needs no field work.
+            work_order = None if state.get("resolution_text") else dispatch_department_work_order(
                 repo,
                 grievance_id=state["grievance_id"],
                 department=dept,
@@ -106,6 +107,7 @@ def make_action_explain_node(
                 hold_for_officer=bool(state["human_review_required"]),
                 settings=settings,
             )
+            work_order_id = str(work_order["work_order_id"]) if work_order else None
 
             dispatch_citizen_notification(
                 repo,
@@ -132,7 +134,7 @@ def make_action_explain_node(
                     f"status={state['status']}; ai_auto_closed={state['ai_auto_closed']}."
                 ),
                 metadata={
-                    "work_order_id": str(work_order["work_order_id"]),
+                    "work_order_id": work_order_id,
                     "mock_webhook_id": dept["mock_webhook_id"],
                     "retrieved_cases": [c["grievance_id"] for c in state.get("retrieved_case_ids", [])],
                     "duplicate_group_id": state.get("duplicate_group_id"),
@@ -158,14 +160,14 @@ def make_action_explain_node(
                 "department_id": dept["department_id"],
                 "policy_gate_reason": state["policy_gate_reason"],
                 "sla_alert_status": state["sla_alert_status"],
-                "work_order_id": str(work_order["work_order_id"]),
+                "work_order_id": work_order_id,
             }
             span_out.update(final_summary)
             tracer.finalize_output(final_summary)
 
             return {
                 "ai_explanation": full_explanation,
-                "work_order_id": str(work_order["work_order_id"]),
+                "work_order_id": work_order_id,
                 "langfuse_trace_id": tracer.trace_id,
                 "langfuse_trace_url": tracer.trace_url,
                 "persisted_grievance": persisted,

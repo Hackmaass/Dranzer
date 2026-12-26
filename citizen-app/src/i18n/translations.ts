@@ -63,6 +63,12 @@ const en = {
   prepare: "Check my complaint",
   preparing: "Reading your complaint…",
 
+  answerTitle: "The answer",
+  stAnswered: "Answered, please check",
+  sayAnswered: "Does this answer your question?",
+  sayAccepted: "You accepted the answer.",
+  yesAnswered: "Yes, this answers it",
+  notAnswered: "No, I need a person",
   oneQuestion: "One question",
   skip: "Skip",
 
@@ -201,6 +207,12 @@ const mr: Strings = {
   prepare: "माझी तक्रार तपासा",
   preparing: "तुमची तक्रार वाचत आहे…",
 
+  answerTitle: "उत्तर",
+  stAnswered: "उत्तर दिले, कृपया पाहा",
+  sayAnswered: "यातून तुमच्या प्रश्नाचे उत्तर मिळाले का?",
+  sayAccepted: "तुम्ही हे उत्तर स्वीकारले.",
+  yesAnswered: "हो, उत्तर मिळाले",
+  notAnswered: "नाही, अधिकाऱ्याशी बोलायचे आहे",
   oneQuestion: "एक प्रश्न",
   skip: "वगळा",
 
@@ -337,6 +349,12 @@ const hi: Strings = {
   prepare: "मेरी शिकायत जांचें",
   preparing: "आपकी शिकायत पढ़ी जा रही है…",
 
+  answerTitle: "जवाब",
+  stAnswered: "जवाब दिया गया, कृपया देखें",
+  sayAnswered: "क्या इससे आपके सवाल का जवाब मिला?",
+  sayAccepted: "आपने यह जवाब स्वीकार किया।",
+  yesAnswered: "हां, जवाब मिल गया",
+  notAnswered: "नहीं, अधिकारी से बात करनी है",
   oneQuestion: "एक सवाल",
   skip: "छोड़ें",
 
@@ -520,7 +538,9 @@ export function stageOf(status: string): Stage {
   return "received";
 }
 
-export function stageText(stage: Stage, t: Strings): { label: string; sentence: string } {
+export function stageText(stage: Stage, t: Strings, answered = false): { label: string; sentence: string } {
+  if (answered && stage === "fixed") return { label: t.stAnswered, sentence: t.sayAnswered };
+  if (answered && stage === "closed") return { label: t.stClosed, sentence: t.sayAccepted };
   switch (stage) {
     case "closed":
       return { label: t.stClosed, sentence: t.sayClosed };

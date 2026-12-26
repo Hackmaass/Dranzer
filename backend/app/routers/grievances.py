@@ -60,6 +60,7 @@ from app.services.routing_service import (
     sign_draft,
     signed_confidence,
 )
+from app.services.information_service import official_answer
 from app.services.notification_service import (
     dispatch_citizen_notification,
     dispatch_custom_outreach,
@@ -221,6 +222,15 @@ def create_intake_draft(
         language=detected_language if body.language == "auto" else body.language,
         already_asked=body.follow_up_answer is not None,
     )
+    preview = official_answer(
+        raw_text=transcript,
+        english_text=english_text,
+        category=cat,
+        categories=categories,
+        departments=repo.get_departments(),
+        language=detected_language if body.language == "auto" else body.language,
+        has_photo=bool(body.attachment_id),
+    )
     return IntakeDraftResponse(
         detected_language=detected_language,
         transcript_text=transcript,
@@ -246,7 +256,8 @@ def create_intake_draft(
             or alleges_corruption(f"{transcript}\n{english}")
         ),
         identity_hiding_preview=hide_identity,
-        follow_up_question=question,
+        follow_up_question=None if preview else question,
+        answer_preview=preview,
         draft_token=sign_draft(
             user_id=user.user_id,
             raw_text=transcript,
@@ -446,6 +457,16 @@ def _create_grievance(
                 "sentiment": body.sentiment,
                 "confidence_score": route.confidence,
                 "safety_hold_reason": route.hold_reason,
+                # Worked out again here from the final words; the app cannot supply an answer.
+                "official_answer": official_answer(
+                    raw_text=body.raw_complaint_text,
+                    english_text=f"{body.english_complaint_text}\n{english_text}",
+                    category=cat,
+                    categories=categories,
+                    departments=repo.get_departments(),
+                    language=body.original_language,
+                    has_photo=bool(claimed_attachment),
+                ),
             },
         )
     except Exception:

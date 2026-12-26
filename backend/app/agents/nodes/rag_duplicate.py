@@ -60,7 +60,7 @@ def make_rag_duplicate_node(
             )
             live_matches = (
                 []
-                if private
+                if private or state.get("official_answer")  # A question is not an incident.
                 else repo.match_live_grievances(
                     embedding,
                     taluka=state["broad_location_taluka"],

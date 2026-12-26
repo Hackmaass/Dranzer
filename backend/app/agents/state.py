@@ -33,6 +33,7 @@ class GrievanceAgentState(TypedDict, total=False):
     sentiment: str
     confidence_score: float
     safety_hold_reason: str | None
+    official_answer: str | None
 
     # Intake Node Output
     ai_summary: str

@@ -402,7 +402,14 @@ export function ChatIntakeScreen({ active, language, categories, onSubmitted, on
           {language === "en" && !notHeard && draft.missing_details.length > 0 ? (
             <Notice tone="info">{`${t.addMore} ${draft.missing_details.join(", ")}`}</Notice>
           ) : null}
-          {personReviews ? <Text style={ui.body}>{t.personReviews}</Text> : null}
+          {draft.answer_preview && words.trim() === draft.transcript_text.trim() ? (
+            <View style={ui.card}>
+              <Text style={ui.strong}>{t.answerTitle}</Text>
+              <Text style={ui.body}>{draft.answer_preview}</Text>
+            </View>
+          ) : personReviews ? (
+            <Text style={ui.body}>{t.personReviews}</Text>
+          ) : null}
           <TtsPlayButton
             language={language}
             text={`${words}. ${t.problemType}: ${draftType}. ${t.place}: ${draft.broad_location_locality}, ${talukaName(draft.broad_location_taluka, language)}.`}
@@ -428,11 +435,11 @@ export function ChatIntakeScreen({ active, language, categories, onSubmitted, on
               {t.sentTitle}
             </Text>
             <Text style={ui.body}>
-              {fill(t.sentNext, {
+              {sent.ticket.resolution_actor === "AI_SYSTEM" ? sent.ticket.resolution_text : fill(t.sentNext, {
                 dept: deptName(sent.ticket.department_id),
                 date: formatDate(sent.ticket.due_at, language),
               })}{" "}
-              {sent.ticket.status === "In Progress" ? "" : t.sentReview}
+              {["In Progress", "Auto-Resolved"].includes(sent.ticket.status) ? "" : t.sentReview}
             </Text>
           </View>
           <View style={ui.card}>

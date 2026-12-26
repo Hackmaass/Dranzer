@@ -36,7 +36,8 @@ export function TicketDetailScreen({ ticket, language, categories, onBack, onCha
   const [done, setDone] = useState<string | null>(null);
 
   const stage = stageOf(ticket.status);
-  const status = stageText(stage, t);
+  const answered = ticket.resolution_actor === "AI_SYSTEM";
+  const status = stageText(stage, t, answered);
   const category = categories.find((c) => c.category_id === ticket.category_id);
   const name = categoryName(ticket.category_id, language, category?.subcategory);
   const department = departmentName(
@@ -102,9 +103,12 @@ export function TicketDetailScreen({ ticket, language, categories, onBack, onCha
 
         {stage === "fixed" && !reopening ? (
           <View style={{ gap: 8 }}>
-            <Button kind="primary" label={t.yesFixed} busy={busy} onPress={() => void answer("confirm")} />
-            <Button label={t.notFixed} disabled={busy} onPress={() => setReopening(true)} />
+            <Button kind="primary" label={answered ? t.yesAnswered : t.yesFixed} busy={busy} onPress={() => void answer("confirm")} />
+            <Button label={answered ? t.notAnswered : t.notFixed} disabled={busy} onPress={() => setReopening(true)} />
           </View>
+        ) : null}
+        {stage === "closed" && !reopening ? (
+          <Button kind="quiet" label={answered ? t.notAnswered : t.notFixed} onPress={() => setReopening(true)} />
         ) : null}
         {reopening ? (
           <View style={{ gap: 8 }}>
@@ -142,7 +146,7 @@ export function TicketDetailScreen({ ticket, language, categories, onBack, onCha
 
       {ticket.resolution_text && (stage === "fixed" || stage === "closed") ? (
         <View style={{ gap: 8 }}>
-          <Text style={ui.h2}>{t.whatWasDone}</Text>
+          <Text style={ui.h2}>{answered ? t.answerTitle : t.whatWasDone}</Text>
           <Text style={ui.body}>{ticket.resolution_text}</Text>
         </View>
       ) : null}

@@ -782,6 +782,12 @@ class DatabaseRepository:
                     "ai_summary": g["ai_summary"],
                     "resolution_text": g.get("resolution_text") or "",
                     "reasons": [
+                        "Simple question about the official directory",
+                        "Answered from the department directory and service list",
+                        "The citizen accepts or disputes the answer",
+                    ]
+                    if g.get("ai_auto_closed")
+                    else [
                         f"Category {g['category_id']} allows routine automated workflow",
                         "Non-sensitive & non-identity-hiding report",
                         f"AI classification confidence {int(conf * 100)}% (>= 85% threshold)",
@@ -810,9 +816,8 @@ class DatabaseRepository:
                 for h in hist_auto_rows[:6]
             ],
             "guardrails_summary": (
-                "An automated agent may only auto-resolve routine civic requests where sensitive=False, "
-                "identity_hiding=False, category policy permits automation, confidence is at least 85%, "
-                "and no duplicate hold triggers. Citizens can dispute & reopen anytime."
+                "Only simple questions about the official directory are answered automatically. "
+                "Repairs and sensitive cases never are. Citizens can dispute and reopen anytime."
             ),
         }
 

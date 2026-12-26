@@ -43,6 +43,7 @@ export function formatStatusBadge(status: string): { label: string; className: s
     case "In Progress":
       return { label: "Work started", className: "bg-brand-100 text-brand-700" };
     case "Auto-Resolved":
+      return { label: "Question answered, citizen to accept", className: "bg-brand-100 text-brand-700" };
     case "Resolved":
       return { label: "Fixed, citizen to confirm", className: "bg-brand-100 text-brand-700" };
     case "Closed":
@@ -224,7 +225,7 @@ export function buildTicketStory(
     statusNote =
       `Linked to a duplicate incident group with individual IDs preserved. Pending ${deptName} review.`;
   } else if (g.status === "Auto-Resolved") {
-    statusNote = `Routine work-order issued to ${deptName}; awaiting citizen confirmation.`;
+    statusNote = "Simple question answered from the department directory; the citizen can accept or dispute it.";
   } else if (g.status === "Resolved" || g.status === "Closed") {
     statusNote = `Updated as ${g.status} by ${deptName}.`;
   }

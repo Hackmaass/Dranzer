@@ -43,6 +43,8 @@ export interface IntakeDraftResponse {
   draft_token?: string | null;
   /** One short question when the complaint is unclear. Asked once. */
   follow_up_question?: string | null;
+  /** Official answer when the citizen only asked who handles something or how long it takes. */
+  answer_preview?: string | null;
   advisory_disclaimer: string;
 }
 

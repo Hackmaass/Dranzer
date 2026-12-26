@@ -19,7 +19,7 @@ Every backend item from GPT's plan ([GPT_HANDOFF.md](GPT_HANDOFF.md) sections 3 
 | 9 | Paid AI calls are limited | Done | `limit_ai_use` in `security.py` |
 | 10 | Automatic rejection never happens | Done | No code path rejects a complaint |
 | **Answers and speech** | | | |
-| 11 | Auto-resolve only an accepted directory answer | Missing | Step 3. Repairs already stay open |
+| 11 | Auto-resolve only a directory question, closed when the citizen accepts | Done | `test_information_answers.py`: answers come from the Category Master and directory, in three languages; repairs and private matters never qualify |
 | 12 | Marathi, Hindi and English speech in and out | Partial | Step 4. Gemini listens; the ElevenLabs model in use does not list Marathi |
 | 13 | Compare speech services on 24 recorded clips | Missing | Needs real recordings |
 | **Access** | | | |

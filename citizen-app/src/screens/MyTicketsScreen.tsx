@@ -152,7 +152,7 @@ export function MyTicketsScreen({ active, language, categories, selected, onSele
               language,
               categories.find((c) => c.category_id === item.category_id)?.subcategory
             );
-            const label = stageText(stage, t).label;
+            const label = stageText(stage, t, item.resolution_actor === "AI_SYSTEM").label;
             return (
               <Pressable
                 key={item.grievance_id}
