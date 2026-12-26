@@ -28,11 +28,16 @@ if [ "$REBUILD_BACKEND" = "true" ]; then
   done
   [ "$SAVED" = "true" ] || echo "::warning::The running version could not be kept. To go back, revert the commit on main."
   sed -i 's/\r$//' .github/scripts/prepare_env.sh
+  # Until the new settings are checked, any failure puts the old .env back: the old version keeps running with it.
+  cp -p .env .env.before-deploy.local
+  trap 'mv -f .env.before-deploy.local .env' EXIT
   bash .github/scripts/prepare_env.sh .env
   $DC build backend
   # Stop here, with the old version still serving, if this server's .env is not ready for the new code.
   $DC run --rm -T --no-deps backend uv run --no-sync python -c \
     "from app.config import Settings; Settings().validate_security_config(); print('settings OK')"
+  trap - EXIT
+  rm -f .env.before-deploy.local
   # A private copy of the database first. The migrations only add things, so a failed copy is a warning.
   BACKUP="$HOME/nivaran-$(date +%F-%H%M%S).dump"
   if (umask 077; timeout 300 $DOCKER run --rm --network host --env-file .env postgres:17-alpine sh -c \

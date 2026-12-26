@@ -492,6 +492,7 @@ If a check or a setting is wrong, the old version keeps running. Changes to docu
 |---|---|
 | Is it healthy, and which services are on? | <https://nivaran.3.105.246.159.sslip.io/api/health> |
 | Slowest requests | `GET /api/admin/performance`, as an officer |
+| Change a key or the supervisor's passcode | GitHub secrets: [docs/harness/DEPLOY.md](docs/harness/DEPLOY.md) |
 | Go back to the previous version | [docs/harness/DEPLOY.md](docs/harness/DEPLOY.md) |
 | Android builds | [Expo project page](https://expo.dev/accounts/atharvchaskar/projects/nivaran-citizen/builds) |
 
