@@ -22,7 +22,7 @@
 | Delay risk | Statistics, shown as an estimate |
 | Closing a case | Officer, then citizen |
 
-## API points both lanes depend on
+## API points the app and dashboard depend on
 
 - `POST /api/grievances/intake-draft` returns `draft_token`. Send it back unchanged on submit.
   If the citizen edits the text or category, the server reads the final version again.
@@ -49,7 +49,3 @@ A packet is DONE when its "Done when" line is shown by a test, a measurement or 
 - The 800 supplied rows contain only about 61 distinct sentences. 800/800 shows the dataset is covered, not that the system generalises.
 - On first run, the offline router scored 25/40 on harder wording and missed 7 of 13 sensitive cases. That is why it may only suggest. It now scores 39/40 because those gaps were fixed, so that set no longer measures new wording.
 - Live Gemini accuracy, real speech and the PostgreSQL path have not been measured on this branch.
-
-## Requests between lanes
-
-_(none yet)_
