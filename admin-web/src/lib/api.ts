@@ -118,6 +118,12 @@ export interface FullPrecedentCase extends HistoricalGrievance {
   similarity?: number | null;
 }
 
+export interface District {
+  name: { en: string; mr: string; hi: string };
+  map_center: [number, number];
+  talukas: { name: string; local_name: string; lat: number; lng: number }[];
+}
+
 export interface SupervisorAlert {
   alert_id: string;
   grievance_id: string;
@@ -490,6 +496,7 @@ export const api = {
       { method: "POST", body: JSON.stringify({ passcode }) }
     ),
 
+  getDistrict: () => request<District>("/api/district", null),
   getCategories: (token: string) => request<Category[]>("/api/categories", token),
   getDepartments: (token: string) => request<Department[]>("/api/departments", token),
   getHistory: (token: string, params: Record<string, string> = {}) => {

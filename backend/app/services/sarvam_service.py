@@ -18,7 +18,7 @@ import httpx
 from app.config import Settings
 from app.security import scrub_pii
 from app.services.ai_client import guarded
-from app.services.geo_service import NANDED_TALUKA_CENTROIDS
+from app.services.geo_service import TALUKA_CENTROIDS
 
 logger = logging.getLogger(__name__)
 
@@ -79,7 +79,7 @@ def transcribe(
             "model": "saaras:v4",
             "mode": "transcribe",
             "language_code": _LANGUAGES.get(language, "unknown"),
-            "keyterms": json.dumps(list(NANDED_TALUKA_CENTROIDS)[:50]),
+            "keyterms": json.dumps(list(TALUKA_CENTROIDS)[:50]),
         },
         files={"file": (f"clip.{_EXTENSIONS[mime_type]}", audio, mime_type)},
     )

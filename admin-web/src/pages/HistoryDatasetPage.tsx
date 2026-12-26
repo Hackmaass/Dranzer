@@ -1,3 +1,4 @@
+import { useDistrict } from "../lib/district";
 import { Search } from "lucide-react";
 import { priorityLabel } from "../components/ui";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -58,24 +59,7 @@ export function HistoryDatasetPage({
     void loadHistory();
   }, [loadHistory]);
 
-  const talukas = [
-    "Nanded",
-    "Ardhapur",
-    "Mudkhed",
-    "Bhokar",
-    "Biloli",
-    "Degloor",
-    "Kandhar",
-    "Loha",
-    "Naigaon",
-    "Hadgaon",
-    "Kinwat",
-    "Mahur",
-    "Dharmabad",
-    "Umri",
-    "Himayatnagar",
-    "Mukhed",
-  ];
+  const talukas = useDistrict()?.talukas.map((t) => t.name) ?? [];
 
   return (
     <div className="space-y-6 text-sm">

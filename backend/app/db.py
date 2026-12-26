@@ -543,7 +543,7 @@ class DatabaseRepository:
         for h in hist_rows:
             did = h.get("department_id") or ""
             cid = h.get("category_id") or ""
-            taluka = (h.get("broad_location_taluka") or "Nanded").strip()
+            taluka = (h.get("broad_location_taluka") or "Unknown").strip()
             locality = (h.get("broad_location_locality") or "").strip()
             fb = str(h.get("citizen_feedback") or "").strip().lower()
             is_open = h.get("status") in open_hist_statuses
@@ -616,7 +616,7 @@ class DatabaseRepository:
         for g in live_rows:
             did = g.get("department_id") or ""
             cid = g.get("category_id") or ""
-            taluka = (g.get("broad_location_taluka") or "Nanded").strip()
+            taluka = (g.get("broad_location_taluka") or "Unknown").strip()
             locality = (g.get("broad_location_locality") or "").strip()
             is_open = g.get("status") not in closed_live_statuses
             is_risk = g.get("sla_alert_status") in {"AT_RISK", "BREACHED", "ESCALATED"}
@@ -862,7 +862,7 @@ class DatabaseRepository:
                 "top_department_id": top_dept["department_id"] if top_dept else None,
                 "top_department_name": top_dept["department_name"] if top_dept else "No department",
                 "top_department_reason": top_dept["focus_reason"] if top_dept else "",
-                "top_taluka_name": top_taluka["taluka"] if top_taluka else "Nanded",
+                "top_taluka_name": top_taluka["taluka"] if top_taluka else "",
                 "top_taluka_reason": (
                     f"{top_taluka['combined_queries']} combined complaints · Top issue: {top_taluka['top_issue']}"
                     if top_taluka

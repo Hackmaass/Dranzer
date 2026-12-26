@@ -12,7 +12,8 @@ from app.config import Settings
 from app.security import scrub_pii
 from app.services.ai_client import gemini_client
 from app.services.follow_up import NOT_HEARD
-from app.services.geo_service import NANDED_TALUKA_CENTROIDS
+from app.services.district import DISTRICT
+from app.services.geo_service import TALUKA_CENTROIDS
 from app.services.media_service import decode_audio_payload
 from app.services.routing_service import UNSURE, fallback_category_id, suggest_route
 
@@ -131,13 +132,13 @@ class GeminiService:
             f"- {c['category_id']}: {c['category']} -> {c['subcategory']}"
             for c in categories
         )
-        taluka_list = ", ".join(NANDED_TALUKA_CENTROIDS.keys())
+        taluka_list = ", ".join(TALUKA_CENTROIDS)
         prompt = f"""
-You are Nivaran's Civic Grievance Intake Agent for Nanded district, Maharashtra.
+You are Nivaran's Civic Grievance Intake Agent for {DISTRICT.english_name} district, {DISTRICT.state}.
 Analyze the citizen's complaint (text, optional spoken audio in Marathi/Hindi/Marathwada dialect/Hinglish/English, and/or optional photo).
 Audio guidance:
 - Listen carefully to Marathi, Hindi, Hinglish, or rural spoken audio; transcribe verbatim in original script into transcript_text before normalizing accurately into english_complaint_text.
-- Canonical Nanded talukas: {taluka_list}.
+- Canonical talukas: {taluka_list}.
 - If audio is silent or unintelligible and complaint_text is empty, set confidence_score <= 0.40 and add a missing_details note asking the citizen to type or re-record. Never fabricate complaint details.
 NEVER include personal names, phone numbers, emails, or house numbers in any output field.
 

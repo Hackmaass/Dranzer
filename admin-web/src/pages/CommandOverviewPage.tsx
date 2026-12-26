@@ -144,7 +144,7 @@ export function CommandOverviewPage({
             <div>
               <h2 className="section-title">Where complaints come from</h2>
               <p className="mt-1 text-sm text-slate-600">
-                Live complaints and {analytics.summary.historical_total} past Nanded records
+                Live complaints and {analytics.summary.historical_total} past records
               </p>
             </div>
 

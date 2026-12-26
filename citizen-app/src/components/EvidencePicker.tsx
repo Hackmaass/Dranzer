@@ -2,7 +2,7 @@ import * as ImagePicker from "expo-image-picker";
 import * as Location from "expo-location";
 import React, { useState } from "react";
 import { Image, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
-import { TALUKAS, talukaName, type AppLanguage, type Strings } from "../i18n/translations";
+import { talukaName, talukaNames, type AppLanguage, type Strings } from "../i18n/translations";
 import { bodyFont, color, ui } from "../theme";
 import { Button, UndoRow } from "./ui";
 
@@ -54,7 +54,7 @@ export function PlacePicker({
         <Text style={ui.label}>{t.taluka}</Text>
         {open ? (
           <View accessibilityRole="radiogroup" accessibilityLabel={t.chooseTaluka} style={styles.options}>
-            {TALUKAS.map((name) => {
+            {talukaNames().map((name) => {
               const active = place.taluka === name;
               return (
                 <Pressable

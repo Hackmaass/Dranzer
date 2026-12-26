@@ -6,7 +6,7 @@ import { citizenApi, type CategoryItem, type CitizenGrievance } from "./src/api/
 import { LanguageSelector } from "./src/components/LanguageSelector";
 import { Button, Notice } from "./src/components/ui";
 import { CitizenAuthProvider, useCitizenAuth } from "./src/context/CitizenAuthContext";
-import { deviceLanguage, errorText, TRANSLATIONS, type AppLanguage } from "./src/i18n/translations";
+import { deviceLanguage, districtName, errorText, setDistrict, TRANSLATIONS, type AppLanguage } from "./src/i18n/translations";
 import { ChatIntakeScreen } from "./src/screens/ChatIntakeScreen";
 import { MyTicketsScreen } from "./src/screens/MyTicketsScreen";
 import { bodyFont, color, headingFont, ui } from "./src/theme";
@@ -36,7 +36,9 @@ function CitizenShell() {
 
   const connect = useCallback(async () => {
     try {
-      setCategories(await citizenApi.getCategories(baseUrl));
+      const [places, all] = await Promise.all([citizenApi.getDistrict(baseUrl), citizenApi.getCategories(baseUrl)]);
+      setDistrict(places);
+      setCategories(all);
       setOffline(false);
     } catch {
       setOffline(true);
@@ -84,7 +86,7 @@ function CitizenShell() {
     <SafeAreaView style={styles.green} edges={["top", "left", "right"]}>
       <StatusBar style="light" />
       <View style={styles.header}>
-        <Brand place={t.appPlace} />
+        <Brand place={districtName(language)} />
         {wide ? (
           <View accessibilityRole="tablist" style={styles.tabsWide}>
             {tabs}
@@ -181,7 +183,7 @@ function SignIn({
         automaticallyAdjustKeyboardInsets
       >
         <View style={[styles.welcome, wide && styles.welcomeWide]}>
-          <Brand place={t.appPlace} />
+          <Brand place={districtName(language)} />
           <Text style={[styles.tagline, wide && styles.taglineWide]}>{t.tagline}</Text>
         </View>
         <View style={[styles.form, wide && styles.formWide]}>

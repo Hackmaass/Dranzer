@@ -1,7 +1,6 @@
 export type AppLanguage = "en" | "mr" | "hi";
 
 const en = {
-  appPlace: "Nanded district",
   tagline: "Tell the district about a problem near you, and follow it until it is fixed.",
   signInTitle: "Report a local problem",
   mobile: "Mobile number",
@@ -145,7 +144,6 @@ const en = {
 export type Strings = typeof en;
 
 const mr: Strings = {
-  appPlace: "नांदेड जिल्हा",
   tagline: "तुमच्या जवळची समस्या जिल्हा प्रशासनाला सांगा आणि ती सुटेपर्यंत माहिती मिळवा.",
   signInTitle: "स्थानिक समस्या नोंदवा",
   mobile: "मोबाईल नंबर",
@@ -287,7 +285,6 @@ const mr: Strings = {
 };
 
 const hi: Strings = {
-  appPlace: "नांदेड़ ज़िला",
   tagline: "अपने आसपास की समस्या ज़िला प्रशासन को बताएं और हल होने तक जानकारी पाएं.",
   signInTitle: "स्थानीय समस्या दर्ज करें",
   mobile: "मोबाइल नंबर",
@@ -487,26 +484,19 @@ const DEPARTMENT: Record<string, [string, string]> = {
   D020: ["जिल्हा तक्रार समन्वय कक्ष", "ज़िला शिकायत समन्वय कक्ष"],
 };
 
-const TALUKA: Record<string, string> = {
-  Nanded: "नांदेड",
-  Ardhapur: "अर्धापूर",
-  Mudkhed: "मुदखेड",
-  Bhokar: "भोकर",
-  Biloli: "बिलोली",
-  Degloor: "देगलूर",
-  Kandhar: "कंधार",
-  Loha: "लोहा",
-  Naigaon: "नायगाव",
-  Hadgaon: "हदगाव",
-  Kinwat: "किनवट",
-  Mahur: "माहूर",
-  Dharmabad: "धर्माबाद",
-  Umri: "उमरी",
-  Himayatnagar: "हिमायतनगर",
-  Mukhed: "मुखेड",
-};
+/** The district's places. They come from the server, so one settings file changes them everywhere. */
+export interface District {
+  name: Record<AppLanguage, string>;
+  talukas: { name: string; local_name: string; lat: number; lng: number }[];
+}
 
-export const TALUKAS = Object.keys(TALUKA);
+let district: District | null = null;
+export const setDistrict = (value: District) => {
+  district = value;
+};
+export const districtName = (language: AppLanguage) =>
+  !district ? "" : language === "en" ? `${district.name.en} district` : district.name[language];
+export const talukaNames = () => district?.talukas.map((t) => t.name) ?? [];
 
 function pick(pair: [string, string] | undefined, language: AppLanguage, english: string): string {
   if (language === "en" || !pair) return english;
@@ -518,7 +508,7 @@ export const categoryName = (id: string, language: AppLanguage, english?: string
 export const departmentName = (id: string, language: AppLanguage, english?: string) =>
   pick(DEPARTMENT[id], language, english || id);
 export const talukaName = (name: string, language: AppLanguage) =>
-  language === "en" ? name : TALUKA[name] || name;
+  language === "en" ? name : district?.talukas.find((t) => t.name === name)?.local_name || name;
 
 export function formatDate(value: string, language: AppLanguage): string {
   return new Date(value).toLocaleDateString(`${language}-IN`, { day: "numeric", month: "long" });

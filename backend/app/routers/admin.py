@@ -26,7 +26,7 @@ from app.services.command_assistant import answer_command_query
 from app.services.embedding_service import EmbeddingService
 from app.services.event_bus import get_event_bus
 from app.services.gemini_service import GeminiService
-from app.services.geo_service import NANDED_TALUKA_CENTROIDS
+from app.services.geo_service import TALUKA_CENTROIDS
 from app.services.notification_service import (
     build_autonomous_call_script,
     build_safe_notification_body,
@@ -489,7 +489,7 @@ def get_gis_hotspots(
     officer: AuthenticatedUser = Depends(require_officer),
     repo: DatabaseRepository = Depends(get_repo),
 ) -> list[dict]:
-    """Return 16-taluka Nanded GIS aggregation (sensitive cases strictly taluka-level)."""
+    """Complaints per taluka for the map (sensitive cases strictly taluka-level)."""
     historical = repo.list_historical_grievances(limit=1000, department_id=officer.department_id)
     live = repo.list_grievances(department_id=officer.department_id, limit=None)
 
@@ -504,7 +504,7 @@ def get_gis_hotspots(
             "escalated_count": 0,
             "civic_pins": [],
         }
-        for taluka, (lat, lng) in NANDED_TALUKA_CENTROIDS.items()
+        for taluka, (lat, lng) in TALUKA_CENTROIDS.items()
     }
 
     for row in historical:

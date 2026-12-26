@@ -13,6 +13,7 @@ import re
 from typing import Any
 import unicodedata
 
+from app.services.district import DISTRICT
 from app.services.routing_service import concepts_in
 
 _DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
@@ -48,10 +49,10 @@ _AREA_KIND = {
 _COMMON_WORDS = set(
     "near opposite outside behind front beside next main road street the in at of on to and from by old new area"
     " town village city ward sector block lane gali gully galli nagar chowk colony peth society naka no number"
-    " corner side highway taluka district nanded"
+    " corner side highway taluka district"
     " जवळ समोर मागे शेजारी बाहेर मध्ये मुख्य रस्ता रोड नगर चौक कॉलनी गाव गांव शहर परिसर वॉर्ड वार्ड सेक्टर प्रभाग"
-    " गल्ली गली पेठ के की का में पास सामने पीछे बाहर तालुका जिल्हा नांदेड".split()
-)
+    " गल्ली गली पेठ के की का में पास सामने पीछे बाहर तालुका जिल्हा ज़िला".split()
+) | {DISTRICT.english_name.lower(), *DISTRICT.name.mr.split(), *DISTRICT.name.hi.split()}
 _CONSONANTS = {
     **dict.fromkeys("कख", "k"), **dict.fromkeys("गघ", "g"), **dict.fromkeys("चछ", "c"),
     **dict.fromkeys("जझ", "j"), **dict.fromkeys("टठतथ", "t"), **dict.fromkeys("डढदध", "d"),

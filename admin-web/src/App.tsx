@@ -1,3 +1,4 @@
+import { useDistrict } from "./lib/district";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 
 import { Layout, TAB_TITLES, type AdminTab } from "./components/Layout";
@@ -49,6 +50,7 @@ function OfficerLoginCard({
   onLogin: (passcode: string) => Promise<boolean>;
 }) {
   const [passcode, setPasscode] = useState("");
+  const district = useDistrict();
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -71,7 +73,7 @@ function OfficerLoginCard({
           </p>
           <p className="mt-4 text-brand-200">Every complaint gets an answer.</p>
         </div>
-        <p className="text-sm text-brand-200">Grievance redressal for Nanded district</p>
+        <p className="text-sm text-brand-200">{district && `Grievance redressal for ${district.name.en} district`}</p>
       </section>
       <section className="grid place-items-center px-6 py-12">
         <form onSubmit={(e) => void handleSubmit(e)} className="w-full max-w-sm">

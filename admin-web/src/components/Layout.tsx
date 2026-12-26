@@ -1,3 +1,4 @@
+import { useDistrict } from "../lib/district";
 import {
   AlertTriangle,
   BookOpen,
@@ -73,6 +74,7 @@ export function Layout({
   onSignOut,
   children,
 }: LayoutProps) {
+  const district = useDistrict();
   const [menuOpen, setMenuOpen] = useState(false);
   const accountRef = useRef<HTMLDetailsElement>(null);
 
@@ -140,7 +142,7 @@ export function Layout({
             <img src="/logo.png" alt="" width={36} height={36} className="rounded-lg" />
             <div>
               <div className="font-display text-lg font-semibold leading-6">Nivaran</div>
-              <div className="text-xs text-brand-200">Nanded district</div>
+              <div className="text-xs text-brand-200">{district && `${district.name.en} district`}</div>
             </div>
           </div>
           <button

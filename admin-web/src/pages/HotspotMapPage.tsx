@@ -1,3 +1,4 @@
+import { useDistrict } from "../lib/district";
 import { useEffect, useState } from "react";
 import { CircleMarker, MapContainer, Popup, TileLayer } from "react-leaflet";
 import { api, type HotspotTaluka } from "../lib/api";
@@ -7,6 +8,7 @@ interface HotspotMapPageProps {
 }
 
 export function HotspotMapPage({ token }: HotspotMapPageProps) {
+  const district = useDistrict();
   const [talukas, setTalukas] = useState<HotspotTaluka[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -27,8 +29,8 @@ export function HotspotMapPage({ token }: HotspotMapPageProps) {
     };
   }, [token]);
 
-  if (loading) {
-    return <div className="text-xs text-slate-700">Loading 16-taluka Nanded GIS map...</div>;
+  if (loading || !district) {
+    return <div className="text-xs text-slate-700">Loading the map…</div>;
   }
 
   return (
@@ -44,7 +46,7 @@ export function HotspotMapPage({ token }: HotspotMapPageProps) {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <div className="panel lg:col-span-2 overflow-hidden h-[min(60vh,560px)]">
           <MapContainer
-            center={[19.1383, 77.45]}
+            center={district.map_center}
             zoom={9}
             scrollWheelZoom={true}
             className="h-full w-full"

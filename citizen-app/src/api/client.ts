@@ -1,3 +1,4 @@
+import type { District } from "../i18n/translations";
 import { Platform } from "react-native";
 
 export const PRODUCTION_COMMAND_CENTRE_URL = "https://nivaran.3.105.246.159.sslip.io";
@@ -176,6 +177,8 @@ async function apiRequest<T>(
 export const citizenApi = {
   checkHealth: (baseUrl: string) =>
     apiRequest<{ status: string; mode?: string }>(baseUrl, "/api/health", null),
+
+  getDistrict: (baseUrl: string) => apiRequest<District>(baseUrl, "/api/district", null),
 
   getCategories: (baseUrl: string) =>
     apiRequest<CategoryItem[]>(baseUrl, "/api/categories", null),

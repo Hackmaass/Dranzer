@@ -12,6 +12,7 @@ from google.genai import types
 from app.config import Settings
 from app.db import DatabaseRepository
 from app.security import scrub_pii
+from app.services.district import DISTRICT
 from app.services.ai_client import GeminiClient
 
 _VALID_TABS = {
@@ -65,7 +66,7 @@ def _deterministic_answer(
         )
         return {
             "answer": (
-                f"Highest-load Nanded talukas: {area_str or 'No taluka data'}. "
+                f"Highest-load talukas: {area_str or 'No taluka data'}. "
                 f"Departments needing immediate attention: {dept_str or 'All steady'}."
             ),
             "referenced_grievance_ids": [g["grievance_id"] for g in urgent[:4]],
@@ -348,7 +349,7 @@ def answer_command_query(
     ]
 
     prompt = f"""
-You are the Operations Briefing Assistant inside the Nivaran District Grievance Command Centre (Nanded District).
+You are the Operations Briefing Assistant inside the Nivaran District Grievance Command Centre ({DISTRICT.english_name} district).
 Answer the supervising officer's question clearly and directly using ONLY the verified database/dataset facts below.
 
 Style rules (IMPORTANT):

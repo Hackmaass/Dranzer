@@ -106,6 +106,7 @@ Nothing is saved yet. The citizen reads the draft and confirms.
 
 | File | Main functions |
 |---|---|
+| `district.py` | `load_district`: reads `data/district.json`, the one place for names, talukas and coordinates |
 | `geo_service.py` | `find_taluka`, `resolve_location_with_privacy` |
 | `media_service.py` | Checks photos and removes hidden location data |
 | `legacy_media_migration.py` | Moves old photos to private storage; run by hand |

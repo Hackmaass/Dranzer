@@ -7,8 +7,15 @@ from fastapi import APIRouter, Depends, Query
 from app.db import DatabaseRepository, get_repo
 from app.schemas import CategoryOut, DepartmentOut, HistoricalGrievanceOut
 from app.security import AuthenticatedUser, require_officer
+from app.services.district import DISTRICT, District
 
 router = APIRouter(prefix="/api", tags=["reference"])
+
+
+@router.get("/district")
+def get_district() -> District:
+    """Names, talukas and coordinates for the app and the dashboard."""
+    return DISTRICT
 
 
 @router.get("/categories", response_model=list[CategoryOut])

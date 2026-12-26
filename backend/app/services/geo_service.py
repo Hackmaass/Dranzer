@@ -1,4 +1,4 @@
-"""Nanded 16-taluka geospatial resolver and privacy-tiered coordinate coarsener."""
+"""Taluka resolver and privacy-tiered coordinate coarsener."""
 
 from __future__ import annotations
 
@@ -6,29 +6,13 @@ from dataclasses import dataclass
 import math
 import re
 
-NANDED_TALUKA_CENTROIDS: dict[str, tuple[float, float]] = {
-    "Nanded": (19.1383, 77.3210),
-    "Ardhapur": (19.2886, 77.3819),
-    "Mudkhed": (19.1674, 77.5150),
-    "Bhokar": (19.2175, 77.6744),
-    "Biloli": (18.7717, 77.7279),
-    "Degloor": (18.5484, 77.5734),
-    "Kandhar": (18.8806, 77.1945),
-    "Loha": (18.9531, 77.1101),
-    "Naigaon": (18.8592, 77.5030),
-    "Hadgaon": (19.4937, 77.6650),
-    "Kinwat": (19.6317, 78.2036),
-    "Mahur": (19.8325, 77.9163),
-    "Dharmabad": (18.8981, 77.8481),
-    "Umri": (19.0487, 77.6908),
-    "Himayatnagar": (19.3738, 77.9598),
-    "Mukhed": (18.7042, 77.3672),
-}
+from app.services.district import DISTRICT
 
-# A GPS point further than this from every taluka centre is outside the district.
-MAX_KM_FROM_TALUKA = 40.0
+TALUKA_CENTROIDS = DISTRICT.centroids
+NANDED_TALUKA_CENTROIDS = TALUKA_CENTROIDS  # Older name, still used by scripts and tests.
+MAX_KM_FROM_TALUKA = DISTRICT.max_km_from_taluka
 
-_CANONICAL_BY_LOWER = {k.lower(): k for k in NANDED_TALUKA_CENTROIDS}
+_CANONICAL_BY_LOWER = {k.lower(): k for k in TALUKA_CENTROIDS}
 
 
 @dataclass(frozen=True)
@@ -54,7 +38,7 @@ def haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
 
 
 def normalize_taluka(taluka: str | None) -> str | None:
-    """Match a taluka name case-insensitively against the 16 Nanded talukas."""
+    """Match a taluka name case-insensitively against the district's talukas."""
     if not taluka:
         return None
     cleaned = taluka.strip().lower()
@@ -74,15 +58,15 @@ def find_taluka(taluka: str | None, lat: float | None, lng: float | None) -> str
     if lat is None or lng is None:
         return None
     nearest = nearest_taluka(lat, lng)
-    inside = haversine_km(lat, lng, *NANDED_TALUKA_CENTROIDS[nearest]) <= MAX_KM_FROM_TALUKA
+    inside = haversine_km(lat, lng, *TALUKA_CENTROIDS[nearest]) <= MAX_KM_FROM_TALUKA
     return nearest if inside else None
 
 
 def nearest_taluka(lat: float, lng: float) -> str:
-    """Return the closest Nanded taluka centroid for a GPS coordinate pair."""
-    best_name = "Nanded"
+    """Return the closest taluka centroid for a GPS coordinate pair."""
+    best_name = ""
     best_dist = float("inf")
-    for name, (clat, clng) in NANDED_TALUKA_CENTROIDS.items():
+    for name, (clat, clng) in TALUKA_CENTROIDS.items():
         d = haversine_km(lat, lng, clat, clng)
         if d < best_dist:
             best_dist = d
@@ -105,7 +89,7 @@ def resolve_location_with_privacy(
         return ResolvedGeo("", (locality or "").strip(), None, None, "UNKNOWN")
 
     clean_locality = (locality or "").strip() or f"{canonical_taluka} Town"
-    centroid_lat, centroid_lng = NANDED_TALUKA_CENTROIDS[canonical_taluka]
+    centroid_lat, centroid_lng = TALUKA_CENTROIDS[canonical_taluka]
 
     if hide_identity:
         # Privacy invariant: never publish precise complainant GPS for sensitive/anonymous reports
