@@ -17,9 +17,16 @@ DC="$DOCKER compose"
 if [ "$REBUILD_BACKEND" = "true" ]; then
   echo "=== Rebuilding backend & applying idempotent SQL migrations ==="
   # Keep the running version so it can be restored without a rebuild (docs/harness/DEPLOY.md).
-  if RUNNING_IMAGE="$($DOCKER inspect -f '{{.Image}}' nivaran-backend 2>/dev/null)"; then
-    $DOCKER tag "$RUNNING_IMAGE" nivaran-backend:previous
-  fi
+  # A clean-up may have removed the image under the running container: try its name, then go on without a copy.
+  SAVED=false
+  for FIELD in '{{.Image}}' '{{.Config.Image}}'; do
+    RUNNING_IMAGE="$($DOCKER inspect -f "$FIELD" nivaran-backend 2>/dev/null)" || continue
+    if $DOCKER tag "$RUNNING_IMAGE" nivaran-backend:previous 2>/dev/null; then
+      SAVED=true
+      break
+    fi
+  done
+  [ "$SAVED" = "true" ] || echo "::warning::The running version could not be kept. To go back, revert the commit on main."
   sed -i 's/\r$//' .github/scripts/prepare_env.sh
   bash .github/scripts/prepare_env.sh .env
   $DC build backend
