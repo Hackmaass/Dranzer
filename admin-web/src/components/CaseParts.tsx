@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { api, type AuditLogEntry, type CaseBrief, type FieldWorker, type FullTicketDossier, type Grievance } from "../lib/api";
-import { AI_LABEL } from "../lib/plainEnglish";
+import { api, type AuditLogEntry, type CaseBrief, type Detail, type FieldWorker, type FullTicketDossier, type Grievance } from "../lib/api";
+import { AI_LABEL, formatDelivery, isDone } from "../lib/plainEnglish";
 
 const when = (iso: string) =>
   new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
@@ -197,6 +197,138 @@ export function WriteOutside({
       )}
       {error && (
         <p role="alert" className="text-sm text-rose-700">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+const QUESTIONS: Record<Detail, string> = { place: "Where exactly is it?", since: "Since when is it like this?" };
+
+/** Ask in the app, call with the computer voice, or write an SMS. The server decides who may be contacted. */
+export function ContactCitizen({
+  token,
+  dossier,
+  mayContact,
+  notify,
+  onDone,
+}: {
+  token: string;
+  dossier: FullTicketDossier;
+  mayContact: boolean;
+  notify: (text: string) => void;
+  onDone: () => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [said, setSaid] = useState<string | null>(null);
+  const [note, setNote] = useState("");
+  const { grievance: g, contact } = dossier;
+
+  if (g.identity_hiding || g.sensitive) {
+    return (
+      <p className="prose-line">
+        Calls and messages are turned off for this case. Someone at home could see a notification or answer a shared phone.
+        The citizen can read updates privately in the app.
+      </p>
+    );
+  }
+  if (!mayContact) return <p className="prose-line">Your login cannot contact citizens.</p>;
+
+  const act = async (work: () => Promise<string>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      notify(await work());
+      await onDone();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "That did not work. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const ask = (about: Detail) =>
+    act(async () => {
+      await api.askCitizen(token, g.grievance_id, about);
+      return "The question stands in the citizen's app now.";
+    });
+  const call = () =>
+    act(async () => {
+      const { status, words } = await api.callCitizen(token, g.grievance_id);
+      setSaid(words);
+      return status === "SIMULATED_SENT" ? "Test mode: nobody was called." : "The phone of the citizen rings now.";
+    });
+  const sendSms = () =>
+    act(async () => {
+      const sent = await api.sendCitizenOutreach(token, g.grievance_id, { channels: ["sms"], custom_message: note.trim() || undefined });
+      setNote("");
+      if (sent.already_sent) return "This SMS was already sent a moment ago.";
+      return sent.dispatched.map((message) => `SMS: ${formatDelivery(message.status)}`).join(". ");
+    });
+
+  const question = g.case_notes?.question;
+  return (
+    <div className="space-y-6">
+      {!isDone(g) && g.vault_id && (
+        <div>
+          <h3 className="font-semibold">Ask in the app</h3>
+          <p className="prose-line text-slate-600">
+            {question ? `Asked: ${QUESTIONS[question]} No answer yet.` : "The question appears in the citizen's chat, in their language."}
+          </p>
+          {!question && (
+            <div className="mt-2 flex flex-wrap gap-3">
+              {(Object.keys(QUESTIONS) as Detail[]).map((about) => (
+                <button key={about} type="button" className="btn" disabled={busy} onClick={() => void ask(about)}>
+                  {QUESTIONS[about]}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+      {contact.checked ? (
+        <>
+          <div>
+            <h3 className="font-semibold">Phone call</h3>
+            <p className="prose-line text-slate-600">
+              A computer voice tells the newest change in the citizen's language and asks one question. The answer is saved here.
+            </p>
+            <button type="button" className="btn mt-2" disabled={busy} onClick={() => void call()}>
+              Call with the update
+            </button>
+            {said && <p className="prose-line mt-3 whitespace-pre-line rounded-lg bg-slate-100 p-4">{said}</p>}
+          </div>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void sendSms();
+            }}
+          >
+            <label htmlFor="citizen-note" className="font-semibold">
+              SMS
+            </label>
+            <input
+              id="citizen-note"
+              className="field mt-1"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="Your own words (optional). Without them: the status of the case"
+            />
+            <button type="submit" className="btn mt-2" disabled={busy}>
+              Send the SMS
+            </button>
+          </form>
+        </>
+      ) : (
+        <p className="prose-line text-slate-600">
+          {contact.masked_phone
+            ? "The citizen typed this number but did not confirm it with a code, so nobody calls or writes to it. The updates are in the app."
+            : "The citizen gave no number. The updates are in the app."}
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="text-rose-700">
           {error}
         </p>
       )}

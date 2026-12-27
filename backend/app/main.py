@@ -16,6 +16,7 @@ import psycopg
 from app.config import Settings, get_settings
 from app.db import DatabaseRepository, get_repo
 from app.routers.admin import router as admin_router
+from app.routers.calls import router as calls_router
 from app.routers.chat import router as chat_router
 from app.routers.contact import router as contact_router
 from app.routers.field import router as field_router
@@ -197,6 +198,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     app.include_router(grievances_router)
     app.include_router(field_router)
     app.include_router(contact_router)
+    app.include_router(calls_router)
     app.include_router(officers_router)
     app.include_router(admin_router)
     app.include_router(webhooks_router)
@@ -227,6 +229,9 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
                 "langfuse": cfg.has_langfuse,
                 "modal": cfg.has_modal,
                 "work_order_webhook": cfg.has_work_order_webhook,
+                "gmail": cfg.has_gmail,
+                "update_calls": cfg.has_twilio_calls,
+                "google_maps": cfg.has_google_maps,
                 "notification_mode": cfg.notification_mode,
             },
         }

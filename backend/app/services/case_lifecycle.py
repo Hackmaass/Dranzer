@@ -12,6 +12,7 @@ from app.services.event_bus import get_event_bus
 from app.services.field_work import NOBODY
 from app.services.notification_service import dispatch_citizen_notification
 from app.services.stages import FIXED_STATUSES as FIXED_STATUSES
+from app.services.update_calls import call_by_itself
 from app.services.webhook_service import COMPLETED, active_work_orders, dispatch_department_work_order
 
 class LifecycleError(ValueError):
@@ -37,13 +38,10 @@ def after_officer_change(repo: DatabaseRepository, cfg: Settings, case: dict[str
     if vault:
         dispatch_citizen_notification(
             repo,
-            cfg,
             grievance_id=grievance_id,
             status=new_status,
             identity_hiding=bool(case["identity_hiding"]),
             department_name=dept["department_name"] if dept else case["department_id"],
-            phone=vault.get("phone"),
-            email=vault.get("email"),
         )
     told = {w["department_id"] for w in active_work_orders(repo, grievance_id)}
     if dept and new_status == "In Progress" and dept["department_id"] not in told:
@@ -71,6 +69,8 @@ def after_officer_change(repo: DatabaseRepository, cfg: Settings, case: dict[str
         policy_rule_applied="OFFICER_WORKFLOW",
         decision_summary=note or f"Status updated to {new_status}.",
     )
+    if new_status == "Resolved":
+        repo.after_commit(lambda: call_by_itself(repo, cfg, case))  # "Is it really fixed?"
 
 
 def confirm_fixed(

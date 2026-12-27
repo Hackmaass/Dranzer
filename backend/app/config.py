@@ -3,6 +3,7 @@
 from functools import lru_cache
 import os
 from pathlib import Path
+import re
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -122,12 +123,20 @@ class Settings(BaseSettings):
     twilio_api_key_secret: str = ""
     twilio_verify_service_sid: str = ""
 
-    # Links in messages, and the address for work orders by email (the officer can change it on the case page).
+    # Phone numbers that may be contacted in live mode, with commas between them: +919812345678,+919876543210.
+    # Empty: nobody. The word "everyone" opens it for every number that was checked with a code.
+    test_contacts: str = ""
+
+    # Links in messages.
     citizen_app_url: str = "https://nivaran-nanded.vercel.app"
     dashboard_url: str = "https://nivaran-command-centre.vercel.app"
+
+    # Department work orders by email, from this Gmail address to that one. "Open in Gmail" uses the second one too.
+    gmail_address: str = ""
+    gmail_app_password: str = ""  # From Google Account, Security, App passwords. Not the normal password.
     work_order_email_to: str = ""
 
-    # Department work-orders. Empty keeps them simulated; both values are needed to send for real.
+    # Department work-orders to another computer system. It wins over email. Without both ways they stay simulated.
     work_order_webhook_url: str = ""
     work_order_webhook_secret: str = ""
 
@@ -176,6 +185,38 @@ class Settings(BaseSettings):
     @property
     def has_work_order_webhook(self) -> bool:
         return bool(self.work_order_webhook_url.strip() and self.work_order_webhook_secret.strip())
+
+    @property
+    def is_live(self) -> bool:
+        """May real people outside of the app be contacted?"""
+        return self.notification_mode.strip().lower() == "live"
+
+    @property
+    def has_twilio_calls(self) -> bool:
+        """Twilio needs our public address too: it opens it during the call."""
+        return bool(self.twilio_account_sid and self.twilio_auth_token and self.twilio_from_number and self.public_base_url)
+
+    @property
+    def contacts_everyone(self) -> bool:
+        return self.test_contacts.strip().lower() == "everyone"
+
+    def may_contact(self, phone: str) -> bool:
+        """In live mode the first phase only reaches the people in TEST_CONTACTS."""
+        wanted = re.sub(r"\D", "", phone)[-10:]
+        listed = {re.sub(r"\D", "", number)[-10:] for number in re.split(r"[,;\n]", self.test_contacts)}
+        return self.contacts_everyone or len(wanted) == 10 and wanted in listed
+
+    @property
+    def has_gmail(self) -> bool:
+        return all(value.strip() for value in (self.gmail_address, self.gmail_app_password, self.work_order_email_to))
+
+    @property
+    def has_work_order_email(self) -> bool:
+        return self.is_live and self.has_gmail
+
+    @property
+    def sends_work_orders(self) -> bool:
+        return self.has_work_order_webhook or self.has_work_order_email
 
     @property
     def has_modal(self) -> bool:

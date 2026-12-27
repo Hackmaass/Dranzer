@@ -414,3 +414,20 @@ def test_the_page_says_when_a_number_was_not_checked(client, officer_headers, re
     contact = full(client, officer_headers, gid)["contact"]
     assert contact["checked"] is False and contact["whatsapp"] is False
     assert contact["masked_phone"] and "9812345678" not in contact["masked_phone"]
+
+
+def test_an_open_wire_is_told_to_the_electricity_department_at_once(client, talk, officer_headers, repo):
+    """The type is on the protected list, but here a thing is dangerous: whoever repairs it has to know where it is."""
+    talk.say("An open electric wire is hanging near the school in Taroda village and sparks are coming out")
+    for _ in range(5):
+        if talk.helper["draft"]:
+            break
+        ids = [b["id"] for b in talk.helper["buttons"]]
+        talk.tap("taluka:Nanded" if "taluka:Nanded" in ids else "elsewhere" if "elsewhere" in ids else "unknown")
+    talk.tap("yes")
+    gid = talk.cases()[0]["grievance_id"]
+    case = repo.get_grievance(gid)
+    assert case["category_id"] == "C010" and case["status"] == "In Review"
+    brief = full(client, officer_headers, gid)["grievance"]["case_notes"]["brief"]
+    assert "electricity department" in brief["first_step"] and "Do not forward" not in brief["first_step"]
+    assert "open electric wire" in brief["danger"] and "school" in brief["where"]

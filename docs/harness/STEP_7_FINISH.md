@@ -15,3 +15,9 @@
 8. If a live check fails: bring the old version back and tell the owner.
 
 **Done when.** The owner has: the table of requirements, what works, what is simulated, what failed, and what is needed.
+
+**Also in `HANDOFF.md`** (owner, 27 December, late evening)
+- How to install the Android app: the newest link, and what to tap when Android warns about an unknown app.
+- How a new Android version is built after a change, where its link appears, and whether Omkar needs an Expo account.
+- How to test the app on his own computer and phone before going live.
+- Which accounts he needs access to, and what he can do without them.

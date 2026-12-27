@@ -254,7 +254,10 @@ def test_officers_message_is_never_sent_twice(
     raw, citizen_headers, officer_headers, settings, repo, monkeypatch, broken
 ):
     gid = submit(raw, citizen_headers, POTHOLE, "C001").json()["grievance_id"]
-    for name, value in (("notification_mode", "live"), ("whatsapp_access_token", "fake"), ("whatsapp_phone_number_id", "fake")):
+    for name, value in (
+        ("notification_mode", "live"), ("whatsapp_access_token", "fake"), ("whatsapp_phone_number_id", "fake"),
+        ("test_contacts", "+919876543210"),
+    ):
         monkeypatch.setattr(settings, name, value)
     sent: list[str] = []
 

@@ -22,63 +22,36 @@ def ticket(client, citizen_headers):
     return submit(client, citizen_headers, "Large pothole on main road", "C001").json()
 
 
-@pytest.fixture()
-def whatsapp(settings, monkeypatch):
-    """A fake WhatsApp. No real message can leave: the network call itself is replaced."""
-    settings.notification_mode = "live"
-    settings.whatsapp_access_token = settings.whatsapp_phone_number_id = "fake"
-    sent: list[str] = []
-    reply = {"code": 200}
-
-    def post(url, **kwargs):
-        sent.append(kwargs["json"]["text"]["body"])
-        if reply["code"] == 0:
-            raise httpx.ReadTimeout("no answer")
-        return httpx.Response(reply["code"], request=httpx.Request("POST", url))
-
-    monkeypatch.setattr(notification_service.httpx, "post", post)
-    return sent, reply
-
-
-def tell(repo, settings, ticket, status="In Progress", **extra):
-    return dispatch_citizen_notification(
-        repo, settings, grievance_id=ticket["grievance_id"], status=status, identity_hiding=False,
-        department_name="Roads", phone="+919800000001", **extra,
-    )
-
-
 # ------------------------------------------------------------------ messages
-def test_the_same_update_is_sent_once(repo, settings, ticket, whatsapp):
-    sent, _ = whatsapp
+# "Once for the same change", "a refused one can be tried again" and "one that may have arrived is never repeated" are
+# tested where something really leaves the server: ``test_update_calls.py`` and ``test_work_order_email.py``.
+def test_the_same_update_stands_in_the_outbox_once(repo, ticket):
+    gid = ticket["grievance_id"]
+
+    def tell(status: str) -> str:
+        row = dispatch_citizen_notification(
+            repo, grievance_id=gid, status=status, identity_hiding=False, department_name="Roads"
+        )[0]
+        return str(row["id"])
+
+    before = len(repo.list_notifications(gid))
     with ThreadPoolExecutor(8) as pool:
-        list(pool.map(lambda _: tell(repo, settings, ticket), range(8)))
-    assert len(sent) == 1
-    tell(repo, settings, ticket, "Resolved")
-    assert len(sent) == 2, "a different update is a new message"
+        ids = set(pool.map(lambda _: tell("Resolved"), range(8)))
+    assert len(ids) == 1 and len(repo.list_notifications(gid)) == before + 1
+    assert tell("Disputed (Reopened)") not in ids, "a different update is a new line"
 
 
-def test_a_refused_message_stays_visible_and_can_be_retried(client, officer_headers, repo, settings, ticket, whatsapp):
-    sent, reply = whatsapp
-    reply["code"] = 400
-    row = tell(repo, settings, ticket)[0]
-    shown = {n["id"]: n["status"] for n in client.get("/api/admin/notifications", headers=officer_headers).json()}
-    assert shown[str(row["id"])] == "LIVE_FALLBACK_400"
-    reply["code"] = 200
-    path = f"/api/admin/notifications/{row['id']}/retry"
-    assert client.post(path, headers=officer_headers).json()["status"] == "LIVE_SENT"
-    assert client.post(path, headers=officer_headers).status_code == 409, "already delivered"
-    assert len(sent) == 2
-
-
-def test_a_message_that_may_have_arrived_is_never_sent_again(client, officer_headers, repo, settings, ticket, whatsapp):
-    sent, reply = whatsapp
-    reply["code"] = 0
-    row = tell(repo, settings, ticket)[0]
-    assert row["status"] == "UNKNOWN"
-    reply["code"] = 200
-    tell(repo, settings, ticket)
-    assert client.post(f"/api/admin/notifications/{row['id']}/retry", headers=officer_headers).status_code == 409
-    assert len(sent) == 1
+def test_no_change_of_a_case_writes_to_whatsapp(client, citizen_headers, officer_headers, settings, repo, monkeypatch):
+    """The owner decided on 27 December: WhatsApp is only a button. Not even old keys send anything by themselves."""
+    for name, value in (("notification_mode", "live"), ("whatsapp_access_token", "fake"), ("whatsapp_phone_number_id", "fake")):
+        monkeypatch.setattr(settings, name, value)
+    sent: list[str] = []
+    monkeypatch.setattr(notification_service.httpx, "post", lambda url, **_more: sent.append(url))
+    gid = submit(client, citizen_headers, "Large pothole on main road", "C001").json()["grievance_id"]
+    for body in ({"status": "In Progress"}, {"status": "Resolved", "resolution_text": "Filled the hole"}):
+        assert client.patch(f"/api/grievances/{gid}/status", headers=officer_headers, json=body).status_code == 200
+    client.post(f"/api/grievances/{gid}/dispute", headers=citizen_headers, json={"action": "dispute", "reason": "Still there"})
+    assert sent == [] and {row["channel"] for row in repo.list_notifications(gid)} == {"PUSH"}
 
 
 def test_an_officer_pressing_send_twice_sends_once(client, officer_headers, repo, ticket):

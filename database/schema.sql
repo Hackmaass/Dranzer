@@ -278,12 +278,12 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 CREATE INDEX IF NOT EXISTS idx_audit_grievance ON audit_logs(grievance_id);
 
 -- ------------------------------------------------------------------------------
--- 9. Simulated Notifications Outbox (Email / WhatsApp / Push Log)
+-- 9. What was told to citizens, or only simulated (app, calls, SMS)
 -- ------------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS notifications_outbox (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     grievance_id TEXT NOT NULL REFERENCES grievances(grievance_id),
-    channel TEXT NOT NULL CHECK (channel IN ('EMAIL_DEMO', 'WHATSAPP_DEMO', 'PUSH')),
+    channel TEXT NOT NULL CHECK (channel IN ('EMAIL_DEMO', 'WHATSAPP_DEMO', 'PUSH', 'CALL')),
     recipient_masked TEXT NOT NULL,
     message_body TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'SIMULATED_SENT',

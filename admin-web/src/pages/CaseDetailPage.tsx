@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { AuthenticatedMediaImage } from "../components/AuthenticatedMediaImage";
-import { AgentTalk, FieldWork, InShort, WriteOutside } from "../components/CaseParts";
+import { AgentTalk, ContactCitizen, FieldWork, InShort, WriteOutside } from "../components/CaseParts";
 import { PageSkeleton, priorityLabel } from "../components/ui";
 import { api, type Category, type Department, type FullTicketDossier, type Grievance, type May, type Officer } from "../lib/api";
 import { AI_LABEL, buildTeamDirectory, explainPolicyInPlainEnglish, formatChannel, formatDelivery, formatLanguagePlain, formatStatusBadge, formatTimeLeft, isDone, lateAlert, maybeNoComplaint, moodOf, whyHeld } from "../lib/plainEnglish";
@@ -18,13 +18,6 @@ interface CaseDetailPageProps {
   onTicketUpdated: (updated: Grievance) => void;
   onSelectTicketId: (id: string) => void;
 }
-
-type OutreachChannel = "sms" | "voice_call";
-
-const CHANNELS: Array<{ id: OutreachChannel; label: string }> = [
-  { id: "sms", label: "SMS" },
-  { id: "voice_call", label: "Phone call" },
-];
 
 const DELIVERY: Record<string, string> = {
   SIMULATED_SENT: "Simulated, nothing left this server",
@@ -99,9 +92,6 @@ export function CaseDetailPage({
   const [officer, setOfficer] = useState("");
   const [newCategory, setNewCategory] = useState("");
   const [reason, setReason] = useState("");
-  const [channels, setChannels] = useState<OutreachChannel[]>(["sms"]);
-  const [note, setNote] = useState("");
-  const [script, setScript] = useState<{ text: string; audio: string | null } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -139,13 +129,6 @@ export function CaseDetailPage({
       active = false;
     };
   }, [listedAt, token, grievanceId]);
-
-  useEffect(
-    () => () => {
-      if (script?.audio) URL.revokeObjectURL(script.audio);
-    },
-    [script]
-  );
 
   const teams = useMemo(() => buildTeamDirectory(departments, categories, []), [departments, categories]);
   const officers = useMemo(() => {
@@ -276,41 +259,6 @@ export function CaseDetailPage({
       setPhotoId((await api.uploadMedia(token, file, g.identity_hiding)).attachment_id);
     } catch (err) {
       setFormError(err instanceof Error ? err.message : "The photo did not upload.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const sendMessage = async () => {
-    setBusy(true);
-    try {
-      const res = await api.sendCitizenOutreach(token, g.grievance_id, {
-        channels,
-        custom_message: note.trim() || undefined,
-      });
-      notify(
-        res.already_sent
-          ? "This update was already sent a moment ago."
-          : res.dispatched.map((d) => `${formatChannel(d.channel, d.message_body)}: ${delivery(d.status)}`).join(". ")
-      );
-      setNote("");
-      await load();
-    } catch (err) {
-      notify(err instanceof Error ? err.message : "The message was not sent.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const previewCall = async () => {
-    setBusy(true);
-    try {
-      const preview = await api.getVoicePreview(token, g.grievance_id, note);
-      setScript({ text: preview.call_script, audio: null });
-      const audio = URL.createObjectURL(await api.synthesizeVoiceAudio(token, { text: preview.call_script }));
-      setScript({ text: preview.call_script, audio });
-    } catch (err) {
-      notify(err instanceof Error ? err.message : "Voice is not available right now.");
     } finally {
       setBusy(false);
     }
@@ -510,67 +458,14 @@ export function CaseDetailPage({
                     : "No phone"
               }
             >
-              {isProtected ? (
-                <p className="prose-line">
-                  Calls and messages are turned off for this case. Someone at home could see a notification or answer a
-                  shared phone. The citizen can read updates privately in the app.
-                </p>
-              ) : !vault.has_phone || !may("contact") ? (
-                <p className="prose-line">
-                  {!may("contact")
-                    ? "Your login cannot contact citizens."
-                    : dossier.contact.masked_phone
-                      ? "The citizen typed this number but did not confirm it with a code, so nothing is sent to it. The updates are in the app."
-                      : "The citizen gave no number. The updates are in the app."}
-                </p>
-              ) : (
-                <div className="space-y-4">
-                  <fieldset>
-                    <legend className="label">Send by</legend>
-                    <div className="flex flex-wrap gap-x-6 gap-y-2">
-                      {CHANNELS.map(({ id, label }) => (
-                        <label key={id} className="flex min-h-10 items-center gap-2">
-                          <input
-                            type="checkbox"
-                            className="size-4 accent-brand-600"
-                            checked={channels.includes(id)}
-                            onChange={() =>
-                              setChannels((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]))
-                            }
-                          />
-                          {label}
-                        </label>
-                      ))}
-                    </div>
-                  </fieldset>
-                  <div>
-                    <label htmlFor="citizen-note" className="label">
-                      Message (optional)
-                    </label>
-                    <input
-                      id="citizen-note"
-                      className="field"
-                      value={note}
-                      onChange={(e) => setNote(e.target.value)}
-                      placeholder="The repair team arrives tomorrow at 10 am"
-                    />
-                  </div>
-                  <div className="flex flex-wrap gap-3">
-                    <button type="button" className="btn" disabled={busy || !channels.length} onClick={() => void sendMessage()}>
-                      Send update
-                    </button>
-                    <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => void previewCall()}>
-                      Hear the call script
-                    </button>
-                  </div>
-                  {script && (
-                    <div className="rounded-lg bg-slate-100 p-4">
-                      <p className="prose-line">{script.text}</p>
-                      {script.audio && <audio controls autoPlay src={script.audio} className="mt-3 w-full" />}
-                    </div>
-                  )}
-                </div>
-              )}
+              <ContactCitizen
+                key={g.grievance_id}
+                token={token}
+                dossier={dossier}
+                mayContact={may("contact")}
+                notify={notify}
+                onDone={load}
+              />
             </Disclosure>
 
             <Disclosure title="History" note={`${dossier.audit_logs.length} ${dossier.audit_logs.length === 1 ? "entry" : "entries"}`}>
@@ -588,7 +483,10 @@ export function CaseDetailPage({
               <ul className="mt-2 space-y-2">
                 {dossier.work_orders.map((w) => (
                   <li key={w.work_order_id}>
-                    {when(w.created_at)} · {delivery(w.dispatch_status)}
+                    {when(w.created_at)} ·{" "}
+                    {w.webhook_payload?.sent_by === "email" && w.dispatch_status === "DELIVERED"
+                      ? "Emailed to the department"
+                      : delivery(w.dispatch_status)}
                   </li>
                 ))}
               </ul>

@@ -95,12 +95,9 @@ def _record_report(repo: DatabaseRepository, cfg: Settings, order: dict, summary
         if vault:
             dispatch_citizen_notification(
                 repo,
-                cfg,
                 grievance_id=case["grievance_id"],
                 status="Resolved",
                 identity_hiding=False,
                 department_name=department["department_name"] if department else case["department_id"],
-                phone=vault.get("phone"),
-                email=vault.get("email"),
             )
     return {"grievance_id": case["grievance_id"], "status": case["status"], "repeated": False}, case

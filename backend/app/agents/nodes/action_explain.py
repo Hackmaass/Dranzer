@@ -165,13 +165,10 @@ def make_action_explain_node(
 
                 messages = dispatch_citizen_notification(
                     repo,
-                    settings,
                     grievance_id=state["grievance_id"],
                     status=state["status"],
                     identity_hiding=bool(state["identity_hiding"]),
                     department_name=dept["department_name"],
-                    phone=None if state.get("anonymous") else state.get("citizen_phone"),
-                    email=None if state.get("anonymous") else state.get("citizen_email"),
                 )
 
                 rule = policy_rule(state["policy_gate_reason"])

@@ -25,6 +25,7 @@ from app.services.audit_service import record_audit_event, verify_audit_chain
 from app.services.information_service import official_answer
 from app.services.command_assistant import answer_command_query
 from app.services.embedding_service import EmbeddingService
+from app.services import update_calls
 from app.services.event_bus import get_event_bus
 from app.services.gemini_service import GeminiService
 from app.services.holds import waits_for_supervisor
@@ -32,7 +33,6 @@ from app.services.geo_service import TALUKA_CENTROIDS
 from app.services.notification_service import (
     build_autonomous_call_script,
     build_safe_notification_body,
-    retry_refused_message,
 )
 from app.services.office_view import for_office
 from app.services.officer_accounts import session_is_open
@@ -401,20 +401,19 @@ def retry_message(
     cfg: Settings = Depends(get_settings),
     repo: DatabaseRepository = Depends(get_repo),
 ) -> dict:
-    """Send a refused message again. One that may have arrived is never repeated."""
+    """Make a call again that certainly did not get through. One that may have been heard is never repeated."""
     row = repo.get_notification(notification_id=notification_id)
     if not row:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Message not found")
     case = officer_case(repo, row["grievance_id"], officer)
     require_may(officer, "contact")
-    vault = repo.get_citizen_vault(str(case["vault_id"])) if case.get("vault_id") else None
-    phone = vault.get("phone") if vault and not case["identity_hiding"] else None
-    outcome = retry_refused_message(repo, cfg, row, phone) if phone else None
-    if not outcome:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT, detail="Only a message that was clearly refused can be sent again."
-        )
-    return {"id": notification_id, "status": outcome}
+    if row["channel"] != update_calls.CHANNEL:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Only a call can be tried again.")
+    try:
+        again = update_calls.call(repo, cfg, case)
+    except update_calls.CallRefused as reason:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(reason)) from None
+    return {"id": notification_id, "status": again["status"]}
 
 
 @router.post("/admin/work-orders/{work_order_id}/retry")

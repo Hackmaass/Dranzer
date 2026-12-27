@@ -1,13 +1,15 @@
-"""Department work-orders: signed delivery to a real webhook, or a clearly labelled simulation."""
+"""Department work-orders: a signed message to another system, an email, or a clearly labelled simulation."""
 
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from email.message import EmailMessage
 import hashlib
 import hmac
 import json
 import logging
+import smtplib
 import time
 from typing import Any
 
@@ -15,6 +17,7 @@ import httpx
 
 from app.config import Settings, get_settings
 from app.db import DatabaseRepository
+from app.services.open_links import email_text
 
 logger = logging.getLogger(__name__)
 
@@ -22,10 +25,11 @@ SIMULATED = "SIMULATED_SENT"
 HELD = "HELD_FOR_OFFICER"
 PENDING = "PENDING"
 DELIVERED = "DELIVERED"
-FAILED = "FAILED"
+FAILED = "FAILED"  # It certainly did not arrive. An officer can send it again.
+UNKNOWN = "UNKNOWN"  # It may have arrived, so it is never sent again.
 COMPLETED = "COMPLETED"
 
-ACTIVE = frozenset({SIMULATED, PENDING, DELIVERED})
+ACTIVE = frozenset({SIMULATED, PENDING, DELIVERED, UNKNOWN})
 
 SIGNATURE_MAX_AGE_SECONDS = 300
 _RETRY_DELAYS = (0.0, 1.0, 4.0)
@@ -51,17 +55,60 @@ def deliver_work_order(
     settings: Settings,
     *,
     transport: httpx.BaseTransport | None = None,
-    delays: tuple[float, ...] = _RETRY_DELAYS,
+    delays: tuple[float, ...] | None = None,
 ) -> str:
-    """Post with retries. The work-order ID is the idempotency key, so a retry is safe to repeat."""
+    """Send with retries. The work-order ID goes along, so the receiver can recognise a repeat."""
+    waits = _RETRY_DELAYS if delays is None else delays
+    if settings.has_work_order_webhook:
+        result = _post_order(work_order, settings, transport, waits)
+    else:
+        result = _email_order(repo, work_order, settings, waits)
+    # Never step back from COMPLETED if the department answered before we recorded delivery.
+    repo.update_work_order_status(str(work_order["work_order_id"]), result, only_from=PENDING)
+    return result
+
+
+def _email_order(repo: DatabaseRepository, work_order: dict[str, Any], settings: Settings, waits: tuple[float, ...]) -> str:
+    """The text names no citizen, and a private case gives only its number (``email_text``)."""
+    case = repo.get_grievance(work_order["grievance_id"])
+    category, department = repo.get_category(case["category_id"]), repo.get_department(work_order["department_id"])
+    mail = EmailMessage()
+    mail["From"], mail["To"] = settings.gmail_address.strip(), settings.work_order_email_to.strip()
+    mail["Subject"], text = email_text(settings, case, category, department, "work_order")
+    mail["Message-ID"] = f"<{work_order['work_order_id']}@nivaran>"
+    mail.set_content(text)
+    result = FAILED
+    for wait in waits:
+        time.sleep(wait)
+        result = FAILED
+        try:
+            with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=15) as gmail:
+                gmail.login(settings.gmail_address.strip(), settings.gmail_app_password.replace(" ", ""))
+                result = UNKNOWN  # From here on Gmail may have it, even if its answer gets lost.
+                gmail.send_message(mail)
+                result = DELIVERED
+        except (OSError, smtplib.SMTPException) as exc:
+            if result == UNKNOWN and isinstance(exc, (smtplib.SMTPRecipientsRefused, smtplib.SMTPResponseException)):
+                result = FAILED  # Gmail answered no.
+            logger.warning("Work order %s by email: %s", work_order["work_order_id"], type(exc).__name__)
+            if isinstance(exc, smtplib.SMTPAuthenticationError):
+                break  # The same password fails again, and Google locks accounts that keep trying.
+        if result != FAILED:
+            break
+    return result
+
+
+def _post_order(
+    work_order: dict[str, Any], settings: Settings, transport: httpx.BaseTransport | None, waits: tuple[float, ...]
+) -> str:
     work_order_id = str(work_order["work_order_id"])
     body = json.dumps(
         {**work_order["webhook_payload"], "work_order_id": work_order_id}, default=str
     ).encode()
     result = FAILED
     with httpx.Client(timeout=5.0, transport=transport) as client:
-        for delay in delays:
-            time.sleep(delay)
+        for wait in waits:
+            time.sleep(wait)
             timestamp = str(int(time.time()))
             try:
                 response = client.post(
@@ -81,8 +128,6 @@ def deliver_work_order(
                 break
             except httpx.HTTPError as exc:
                 logger.warning("Work order %s not delivered (%s)", work_order_id, type(exc).__name__)
-    # Never step back from COMPLETED if the department answered before we recorded delivery.
-    repo.update_work_order_status(work_order_id, result, only_from=PENDING)
     return result
 
 
@@ -94,7 +139,7 @@ def resume_pending_work_orders(
     older_than_seconds: int = 120,
 ) -> int:
     """Finish deliveries that a restart cut off. The key stays the same, so the receiver sees one order."""
-    if not settings.has_work_order_webhook:
+    if not settings.sends_work_orders:
         return 0
     # Two minutes is longer than every normal retry, so an order that is still being sent is left alone.
     stuck = repo.list_stuck_work_orders(PENDING, datetime.now(timezone.utc) - timedelta(seconds=older_than_seconds))
@@ -105,7 +150,7 @@ def resume_pending_work_orders(
 
 def retry_failed_work_order(repo: DatabaseRepository, settings: Settings, work_order: dict[str, Any]) -> str | None:
     """An officer sends a failed order again, with the same key. None when it is not a failed order."""
-    if not settings.has_work_order_webhook:
+    if not settings.sends_work_orders:
         return None
     if not repo.update_work_order_status(str(work_order["work_order_id"]), PENDING, only_from=FAILED):
         return None
@@ -135,8 +180,9 @@ def dispatch_department_work_order(
 ) -> dict[str, Any]:
     """Record a work-order. A held case is only prepared; an officer releases it."""
     cfg = settings or get_settings()
-    live = cfg.has_work_order_webhook
+    live = cfg.sends_work_orders
     payload = {
+        "sent_by": "webhook" if cfg.has_work_order_webhook else "email" if live else "simulation",
         "grievance_id": grievance_id,
         "department_id": department["department_id"],
         "department_name": department["department_name"],

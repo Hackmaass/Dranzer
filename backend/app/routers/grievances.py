@@ -991,13 +991,10 @@ def confirm_or_dispute_resolution(
         dept = repo.get_department(existing["department_id"])
         dispatch_citizen_notification(
             repo,
-            cfg,
             grievance_id=grievance_id,
             status="Disputed (Reopened)",
             identity_hiding=bool(existing["identity_hiding"]),
             department_name=dept["department_name"] if dept else existing["department_id"],
-            phone=vault.get("phone"),
-            email=vault.get("email"),
         )
     return updated
 
@@ -1014,6 +1011,12 @@ def notify_citizen_custom(
     """Trigger WhatsApp, Twilio SMS, Autonomous Voice Call, or Email outreach."""
     existing = officer_case(repo, grievance_id, officer)
     require_may(officer, "contact")
+    if cfg.is_live and set(body.channels) & {"sms", "voice_call", "whatsapp"}:
+        vault = repo.get_citizen_vault(str(existing["vault_id"])) if existing.get("vault_id") else None
+        if vault and vault.get("phone") and not cfg.may_contact(vault["phone"]):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail="In the first phase only the numbers in TEST_CONTACTS are contacted."
+            )
     # Pressing send twice, or a retry after a lost connection, is one message or call.
     wording = f"{existing['status']}|{sorted(body.channels)}|{body.custom_message or ''}"
     send_key = hashlib.sha256(wording.encode()).hexdigest()

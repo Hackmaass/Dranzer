@@ -143,6 +143,9 @@ export interface CaseBrief {
   by: string;
 }
 
+/** A detail that an officer can ask the citizen for. */
+export type Detail = "place" | "since";
+
 export interface FieldState {
   officer_id: string;
   name: string;
@@ -205,6 +208,8 @@ export interface Grievance {
     /** The question that the chat asked, and the answer. */
     asked?: Array<{ question: string; answer: string }>;
     suggestion?: "NOT_A_COMPLAINT";
+    /** What an officer asked and the citizen has not answered yet. */
+    question?: Detail;
   };
   /** The field worker who has the case, and how far the work is. */
   field?: FieldState | null;
@@ -486,6 +491,7 @@ export interface WorkOrder {
   department_id: string;
   mock_webhook_id: string;
   dispatch_status: string;
+  webhook_payload?: { sent_by?: "webhook" | "email" | "simulation" };
   created_by: string;
   created_at: string;
 }
@@ -584,7 +590,7 @@ async function request<T>(
   if (!res.ok) {
     throw new Error(await parseErrorMessage(res));
   }
-  return (await res.json()) as T;
+  return (res.status === 204 ? undefined : await res.json()) as T;
 }
 
 export const api = {
@@ -654,6 +660,14 @@ export const api = {
     }),
   openInWhatsApp: (token: string, id: string) =>
     request<{ url: string }>(`/api/admin/grievances/${id}/whatsapp`, token, { method: "POST" }),
+
+  /** The question appears in the citizen's chat. */
+  askCitizen: (token: string, id: string, about: Detail) =>
+    request<void>(`/api/admin/grievances/${id}/ask`, token, { method: "POST", body: JSON.stringify({ about }) }),
+
+  /** A computer voice calls the citizen. In test mode nobody is called. */
+  callCitizen: (token: string, id: string) =>
+    request<{ status: string; words: string }>(`/api/admin/grievances/${id}/call`, token, { method: "POST" }),
 
   getDistrict: () => request<District>("/api/district", null),
   getCategories: (token: string) => request<Category[]>("/api/categories", token),

@@ -409,6 +409,15 @@ class OpenLink(BaseModel):
     url: str
 
 
+class DetailQuestion(Incoming):
+    about: Literal["place", "since"]
+
+
+class CallMade(BaseModel):
+    status: str  # SIMULATED_SENT in mock mode. Then nobody was called.
+    words: str  # What the computer voice says.
+
+
 class AssignUpdateRequest(Incoming):
     department_id: str | None = None
     assigned_officer: str = Field(min_length=2, max_length=120)

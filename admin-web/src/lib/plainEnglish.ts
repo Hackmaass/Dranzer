@@ -408,12 +408,16 @@ const DELIVERY: Record<string, string> = {
   LIVE_SENT: "Sent",
   UNKNOWN: "No answer, it may have arrived",
   COMPLETED: "Work done",
+  IN_APP: "Shown in the app",
+  CALLING: "Calling now",
+  ANSWERED: "Picked up",
+  NOT_REACHED: "Nobody picked up",
 };
 
 /** The server stores SMS and calls under one code; the message text says which it was. */
 export function formatChannel(channel: string, body = ""): string {
   if (body.startsWith("[SMS")) return "SMS";
-  if (body.startsWith("[Twilio Voice Call]")) return "Phone call";
+  if (channel === "CALL" || body.startsWith("[Twilio Voice Call]")) return "Phone call";
   if (channel.startsWith("WHATSAPP")) return "WhatsApp";
   if (channel.startsWith("EMAIL")) return "Email";
   return "App";

@@ -22,11 +22,14 @@ const SHOTS = path.resolve(option("--shots") ?? path.join(os.tmpdir(), "nivaran-
 const DESK = { width: 1280, height: 900 };
 const PHONE = { width: 360, height: 800 };
 
+const CODE = "246810"; // This test server takes it as the code from the SMS.
+
 let turn = 0;
-/** A citizen files a complaint in the chat. The server sorts it with the fixed word rules only. */
+/** A citizen with a checked number files a complaint in the chat. The server sorts it with the fixed word rules only. */
 async function file(texts) {
-  const { session } = await call("/api/auth/citizen/start", { method: "POST", body: { name: "Asha", phone: "9876543210" } });
-  const token = session.access_token;
+  const person = { name: "Asha", phone: "9876543210" };
+  await call("/api/auth/citizen/start", { method: "POST", body: person });
+  const { access_token: token } = await call("/api/auth/citizen/otp/verify", { method: "POST", body: { ...person, code: CODE } });
   const say = (message) =>
     call("/api/chat", { method: "POST", token, body: { message_id: `journey-${++turn}-${Date.now()}`, language: "en", ...message } });
   let last;
@@ -49,7 +52,10 @@ if (!web) {
 }
 const site = await serve(path.resolve(web), WEB);
 const server = await startServer({
-  api: API, web: WEB, settings: { WORK_ORDER_EMAIL_TO: "department@example.org", DASHBOARD_URL: WEB },
+  api: API, web: WEB,
+  settings: {
+    WORK_ORDER_EMAIL_TO: "department@example.org", DASHBOARD_URL: WEB, CITIZEN_OTP_PROVIDER: "mock", DEV_CITIZEN_MOCK_OTP: CODE,
+  },
 });
 let failed = 0;
 const browser = await chromium.launch({ channel: "chrome" });
@@ -104,7 +110,8 @@ async function step(name, work) {
 try {
   const first = { username: "collector", password: PASSCODE };
   const head = (await call("/api/auth/officer/login", { method: "POST", body: first })).access_token;
-  await call("/api/admin/demo-scenarios", { method: "POST", token: head });
+  const { scenarios } = await call("/api/admin/demo-scenarios", { method: "POST", token: head });
+  const unchecked = scenarios.find((s) => s.scenario.startsWith("Routine")).grievance.grievance_id;
   const light = await file(["The street lights near the school are off", "Taroda village, Nanded", "for four days"]);
   const { grievance } = await call(`/api/admin/grievances/${light.id}/full`, { token: head });
   const passwords = {};
@@ -129,9 +136,7 @@ try {
     await row.click();
     await page.getByRole("heading", { name: "In short" }).waitFor();
     await page.getByRole("link", { name: "Open in Google Maps" }).waitFor();
-    await page.getByText("not checked").first().waitFor(); // The number was typed, but no code was sent to it.
     check(!(await page.getByText("Asha").count()) && !(await page.getByText("9876543210").count()), "The name or the number is shown");
-    check(!(await page.getByRole("button", { name: "Send on WhatsApp" }).count()), "WhatsApp for a number that nobody checked");
     await page.getByText("How the AI agents worked").click();
     await page.getByText("Policy Agent").first().waitFor();
     await page.shot("3-case");
@@ -142,6 +147,14 @@ try {
     check(gmail.url().includes(encodeURIComponent("department@example.org")), `Wrong address: ${gmail.url()}`);
     await gmail.close();
     await page.getByText(/Opened in Gmail\. Press Send there/).waitFor();
+
+    await page.goto(`${WEB}/#/case/${unchecked}`);
+    await page.getByRole("heading", { name: /pothole/i }).waitFor();
+    await page.getByText("Contact the citizen").click();
+    await page.getByText("not checked").first().waitFor(); // This number was never proved with a code.
+    for (const button of ["Send on WhatsApp", "Call with the update", "Send the SMS"]) {
+      check(!(await page.getByRole("button", { name: button }).count()), `"${button}" for a number that nobody checked`);
+    }
 
     await page.locator("#officer-nav").getByRole("button", { name: "Logins" }).click();
     await page.getByRole("button", { name: "Make one login for each role" }).click();
@@ -233,8 +246,40 @@ try {
     await page.done();
   });
 
+  await step("The department asks the citizen and calls", async () => {
+    const page = await visitor("6-contact");
+    await page.signIn("sunita.light", passwords["sunita.light"]);
+    await page.getByRole("button", { name: "Later" }).click();
+    await page.locator("[data-case-row]").filter({ hasText: "Taroda" }).first().click();
+    const whatsApp = page.waitForEvent("popup");
+    await page.getByRole("button", { name: "Send on WhatsApp" }).click();
+    const opened = await whatsApp;
+    await opened.waitForURL(/wa\.me/);
+    check(opened.url().includes(light.id) && !/Asha/.test(opened.url()), `Wrong message: ${opened.url()}`);
+    await opened.close();
+
+    await page.getByText("Contact the citizen").click();
+    await page.getByRole("button", { name: "Where exactly is it?" }).click();
+    await page.getByText("No answer yet.").waitFor();
+    const { messages } = await call("/api/chat?language=en", { token: light.token });
+    check(messages.at(-1).text.includes("Where exactly is it?"), `The chat says: ${messages.at(-1).text}`);
+
+    await page.getByRole("button", { name: "Call with the update" }).click();
+    await page.getByText("Test mode: nobody was called.").waitFor();
+    await page.getByText("You are hearing a computer voice").first().waitFor();
+    await page.shot("1-asked");
+
+    await call("/api/chat", {
+      method: "POST", token: light.token,
+      body: { message_id: `journey-${++turn}-${Date.now()}`, language: "en", text: "Behind the Hanuman temple" },
+    });
+    await page.getByText("The citizen said: Behind the Hanuman temple").waitFor(); // It appears by itself.
+    await page.shot("2-answered");
+    await page.done();
+  });
+
   await step("The department checks and closes the work", async () => {
-    const page = await visitor("6-department");
+    const page = await visitor("7-department");
     await page.signIn("sunita.light", passwords["sunita.light"]);
     await page.getByRole("button", { name: "Later" }).click();
     await page.getByRole("heading", { name: /Your field worker says it is done/ }).waitFor();

@@ -30,9 +30,11 @@ def send_message(
 def read_conversation(
     language: Literal["en", "mr", "hi"] = "mr",
     citizen: AuthenticatedUser = Depends(require_citizen),
+    cfg: Settings = Depends(get_settings),
     repo: DatabaseRepository = Depends(get_repo),
 ) -> dict[str, Any]:
-    return {"messages": chat_service.history(citizen, language, repo)}
+    """The app asks for this every 20 seconds. News about a case is written into the conversation here."""
+    return {"messages": chat_service.history(citizen, language, cfg, repo)}
 
 
 @router.delete("", status_code=status.HTTP_204_NO_CONTENT)

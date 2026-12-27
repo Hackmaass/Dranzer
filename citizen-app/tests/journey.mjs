@@ -30,7 +30,7 @@ const call = caller(API);
 const WORDS = {
   mr: {
     language: "मराठी", name: "तुमचं नाव (हवं तर)", phone: "मोबाईल नंबर", go: "पुढे जा", type: "इथे लिहा", send: "पाठवा",
-    list: "माझ्या तक्रारी", noNet: "इंटरनेट नाही", closed: "बंद",
+    list: "माझ्या तक्रारी", back: "चॅटवर परत", landmark: "हनुमान मंदिराच्या मागे", noNet: "इंटरनेट नाही", closed: "बंद",
     problem: "आमच्या गावात शाळेजवळचे रस्त्यावरचे दिवे बंद आहेत", place: "तरोडा गाव, नांदेड", since: "चार दिवस झाले",
     status: "माझ्या तक्रारीचं काय झालं?", speak: "बोलून सांगा", talk: "माझ्याशी बोला", stopTalk: "बोलणं थांबवा", photo: "फोटो",
     elsewhere: "नाही, दुसरीकडे आहे", yes: "हो, बरोबर आहे, नोंदवा", taluka: "नांदेड तालुका",
@@ -39,7 +39,7 @@ const WORDS = {
   },
   hi: {
     language: "हिन्दी", name: "आपका नाम (चाहें तो)", phone: "मोबाइल नंबर", go: "आगे बढ़ें", type: "यहाँ लिखें", send: "भेजें",
-    list: "मेरी शिकायतें", noNet: "इंटरनेट नहीं है", closed: "बंद",
+    list: "मेरी शिकायतें", back: "चैट पर वापस", landmark: "हनुमान मंदिर के पीछे", noNet: "इंटरनेट नहीं है", closed: "बंद",
     problem: "स्कूल के पास सड़क की लाइट बंद है", place: "तरोडा गाँव, नांदेड", since: "चार दिन से",
     status: "मेरी शिकायत का क्या हुआ?", speak: "बोलकर बताइए", talk: "मुझसे बात करें", stopTalk: "बातचीत बंद करें", photo: "फ़ोटो",
     elsewhere: "नहीं, कहीं और है", yes: "हाँ, ठीक है, दर्ज कर दीजिए", taluka: "नांदेड तालुका",
@@ -48,7 +48,7 @@ const WORDS = {
   },
   en: {
     language: "English", name: "Your name (if you like)", phone: "Mobile number", go: "Continue", type: "Type here", send: "Send",
-    list: "My complaints", noNet: "No internet", closed: "Closed",
+    list: "My complaints", back: "Back to the chat", landmark: "Behind the Hanuman temple", noNet: "No internet", closed: "Closed",
     problem: "The street lights near the school are off", place: "Taroda village, Nanded", since: "for four days",
     status: "What happened to my complaint?", speak: "Speak", talk: "Talk with me", stopTalk: "Stop talking", photo: "Photo",
     elsewhere: "No, it is somewhere else", yes: "Yes, that is right, register it", taluka: "Nanded taluka",
@@ -104,6 +104,17 @@ class Person {
 
   ids() {
     return (this.last?.buttons ?? []).map((b) => b.id.split(":")[0]);
+  }
+
+  /** The chat looks for news every 20 seconds, and at once when the person comes back to it. */
+  async comesBack(wanted) {
+    await this.page.getByRole("button", { name: this.words.list, exact: true }).click();
+    const news = this.page.waitForResponse((r) => r.url().startsWith(`${API}/api/chat`) && r.request().method() === "GET");
+    await this.page.getByRole("button", { name: this.words.back, exact: true }).click();
+    this.last = (await (await news).json()).messages.at(-1);
+    check(this.ids().includes(wanted), `No news with "${wanted}": ${JSON.stringify(this.last)}`);
+    await this.page.getByText(this.last.text).last().waitFor();
+    await this.page.waitForTimeout(300);
   }
 }
 
@@ -302,22 +313,30 @@ async function followAndClose(person) {
 
   const login = { username: "collector", password: PASSCODE };
   const officer = (await call("/api/auth/officer/login", { method: "POST", body: login })).access_token;
+  // The officer needs one detail. The question appears by itself, and the answer reaches the officer.
+  await call(`/api/admin/grievances/${filed.grievance_id}/ask`, { method: "POST", token: officer, body: { about: "place" } });
+  await person.comesBack("unknown");
+  await person.shot("7-officer-asks");
+  await person.write(words.landmark);
+  const { grievance } = await call(`/api/admin/grievances/${filed.grievance_id}/full`, { token: officer });
+  check(grievance.broad_location_locality.includes(words.landmark), `The officer reads: ${grievance.broad_location_locality}`);
+
   await call(`/api/grievances/${filed.grievance_id}/status`, {
     method: "PATCH", token: officer, body: { status: "Resolved", resolution_text: "The repair is done and was checked." },
   });
-  await person.write(words.status);
-  await person.shot("7-is-it-fixed");
+  await person.comesBack("fixed"); // Nobody has to ask "What happened to my complaint?"
+  await person.shot("8-is-it-fixed");
   await person.tap("fixed");
   const closed = (await call("/api/grievances/my", { token }))[0];
   check(closed.status === "Closed", `Status is ${closed.status}`);
   await page.waitForTimeout(300);
-  await person.shot("8-closed");
+  await person.shot("9-closed");
 
   await page.getByRole("button", { name: words.list, exact: true }).click();
   await page.getByText(words.closed, { exact: true }).last().waitFor();
   await page.waitForTimeout(300);
   await person.fits("The list");
-  await person.shot("9-my-complaints");
+  await person.shot("10-my-complaints");
   await page.reload();
   await page.getByText(words.status).first().waitFor(); // The conversation is still there.
   return `${filed.grievance_id} (${mine[0].category_id}, ${mine[0].broad_location_locality})`;

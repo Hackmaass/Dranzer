@@ -33,7 +33,7 @@ from app.routers.grievances import (
 )
 from app.schemas import ChatRequest, DisputeRequest, GrievanceSubmitRequest, IntakeDraftRequest, IntakeDraftResponse
 from app.security import AuthenticatedUser, scrub_pii, to_auth_uuid
-from app.services import ai_log, chat_question, chat_words, chat_writer, geo_service, sarvam_service
+from app.services import ai_log, chat_question, chat_words, chat_writer, geo_service, missing_detail, sarvam_service
 from app.services.ai_client import first_answer, start
 from app.services.audit_service import record_audit_event
 from app.services.chat_rules import (
@@ -87,6 +87,7 @@ _QUESTIONS = ("what", "detail", "here", "place", "landmark", "since")
 _MOST_QUESTIONS = 3
 _DETAILS = ("detail", "here", "place", "landmark", "taluka", "since")  # The answer is not a new problem.
 _IDLE = ("hello", "", "joke", "stopped", "save")
+_ABOUT_A_CASE = ("fixed", "officer_asks")  # The open question is about a case that exists already.
 _KEEP_MESSAGES = 200
 _KEEP_ANSWERS = 20
 _DRAFT_HOURS = 12  # After that a new message is not taken as the answer to yesterday's question.
@@ -129,6 +130,7 @@ _EXPECTED = {
     "change": _CONFIRM,
     "offer": _CONFIRM,
     "fixed": ("fixed", "not_fixed", "problem", "status", "question", "greeting"),
+    "officer_asks": ("answer", "unknown", "problem", "status", "question", "stop"),
 }
 # After a question that the AI chose. Measured on 16 made-up answers: 13 right, and 8 with the words above.
 _AFTER_ITS_QUESTION = {
@@ -186,6 +188,7 @@ def _new_state(user: AuthenticatedUser, language: str) -> dict[str, Any]:
         "question": hello,
         "draft": None,
         "about": "",  # The case we asked "is it fixed?" about.
+        "told": {},  # Case -> the last news that the person has read here.
         "hide_name": False,
     }
 
@@ -236,9 +239,51 @@ def _search_numbers(draft: Future[IntakeDraftResponse], cfg: Settings, categorie
 
 
 # ------------------------------------------------------------------ what the router calls
-def history(user: AuthenticatedUser, language: str, repo: DatabaseRepository) -> list[dict[str, Any]]:
-    saved = repo.get_chat(to_auth_uuid(user.user_id))
-    return (saved[1] if saved else _new_state(user, language))["messages"]
+def history(user: AuthenticatedUser, language: str, cfg: Settings, repo: DatabaseRepository) -> list[dict[str, Any]]:
+    """The conversation. What changed on a case since the last look is told in it, so nobody has to ask."""
+    owner = to_auth_uuid(user.user_id)
+    guard = _lock_of(owner)
+    free = guard.lock.acquire(blocking=False)
+    try:
+        version, state = repo.get_chat(owner) or (0, _new_state(user, language))
+        before = state["messages"]
+        if not free or not _tell_news(state, user, language, cfg, repo):  # Not free: a message is being answered.
+            return before
+        return state["messages"] if repo.save_chat(owner, state, version) else before
+    finally:
+        if free:
+            guard.lock.release()
+
+
+def _news_of(case: dict[str, Any]) -> str:
+    """What there is to tell about a case now. The chat speaks up by itself when this changes."""
+    stage, asked = stage_of(case), (case.get("case_notes") or {}).get("question")
+    if asked and stage not in ("fixed", "closed"):
+        return f"asks_{asked}"
+    return "late" if is_late(case) and stage in ("received", "working") else stage
+
+
+def _tell_news(state: dict[str, Any], user: AuthenticatedUser, language: str, cfg: Settings, repo: DatabaseRepository) -> bool:
+    """Every change of a case appears once. True when ``state`` has to be saved."""
+    cases = {c["grievance_id"]: c for c in repo.list_grievances_by_auth_user(to_auth_uuid(user.user_id))}
+    now = {gid: _news_of(case) for gid, case in cases.items()}
+    told: dict[str, str] = state.setdefault("told", {})
+    unknown = now.keys() - told.keys()  # Older than this list. Nobody wants ten old messages at once.
+    told.update({gid: now[gid] for gid in unknown})
+    changed = [gid for gid in now if told[gid] != now[gid]]
+    last = datetime.fromisoformat(state["messages"][-1]["at"])
+    fresh = datetime.now(timezone.utc) - last < timedelta(hours=_DRAFT_HOURS)
+    if changed and fresh and state["draft"] and state["step"] not in ("", "hello", "stopped", *_ABOUT_A_CASE):
+        changed = []  # In the middle of a complaint. The buttons of its last question must stay the last ones.
+    for gid in sorted(changed, key=lambda gid: now[gid].startswith(("fixed", "asks_"))):  # A question comes last: it has buttons.
+        if state["step"] in _ABOUT_A_CASE:
+            state.update(step="", about="", question="")  # A later "yes" must not close a case that is no longer on the screen.
+        body = ChatRequest(message_id=f"news-{uuid.uuid4().hex}", language=language, button=f"status:{gid}")  # type: ignore[arg-type]
+        turn = _Turn(body, user, cfg, repo, state)
+        turn._show_case(cases[gid])
+        state["messages"] = [*state["messages"], turn.reply_message()][-_KEEP_MESSAGES:]
+        told[gid] = now[gid]
+    return bool(unknown or changed)
 
 
 def erase(user: AuthenticatedUser, repo: DatabaseRepository) -> None:
@@ -255,7 +300,9 @@ def answer(body: ChatRequest, user: AuthenticatedUser, cfg: Settings, repo: Data
         if ids is not None:
             messages = [m for m in state["messages"] if m["id"] in ids]
         else:
-            messages = _Turn(body, user, cfg, repo, state).run()
+            turn = _Turn(body, user, cfg, repo, state)
+            messages = turn.run()
+            state.setdefault("told", {}).update(turn.shown)
             state["messages"] = [*state["messages"], *messages][-_KEEP_MESSAGES:]
             state["answers"] = [*state["answers"], [body.message_id, [m["id"] for m in messages]]][-_KEEP_ANSWERS:]
             if not repo.save_chat(owner, state, version):
@@ -290,6 +337,7 @@ class _Turn:
         self.heard_by = ""  # The model that wrote down this message, if it was spoken.
         self.parts: list[str] = []  # The sentences of the reply.
         self.reply: dict[str, Any] = {}  # Buttons, help numbers and cards of the reply.
+        self.shown: dict[str, str] = {}  # Case -> what the reply says about it.
         if state["draft"]:
             state["draft"] = {**_blank_draft(), **state["draft"]}  # It may come from an older version of this file.
         last = state["messages"][-1]
@@ -315,7 +363,7 @@ class _Turn:
     def open_draft(self) -> dict[str, Any] | None:
         """The complaint we are talking about right now."""
         draft = self.draft
-        return draft if draft and draft["words"] and self.step not in _IDLE and self.step != "fixed" else None
+        return draft if draft and draft["words"] and self.step not in (*_IDLE, *_ABOUT_A_CASE) else None
 
     @property
     def complaint(self) -> dict[str, Any] | None:
@@ -368,12 +416,12 @@ class _Turn:
             text = self._clean(body.text)
             self._write_mine(text)
             self._said(text)
+        return [message for message in (self.mine, self.reply_message()) if message]
+
+    def reply_message(self) -> dict[str, Any]:
         text = " ".join(self.parts)
         spoken = chat_words.aloud(self.reply.pop("say", "") or text)
-        helper = _message(
-            f"{body.message_id}-a", "helper", text, say=spoken if spoken != text else None, **self.reply
-        )
-        return [message for message in (self.mine, helper) if message]
+        return _message(f"{self.body.message_id}-a", "helper", text, say=spoken if spoken != text else None, **self.reply)
 
     def _clean(self, text: str) -> str:
         """Without phone numbers, e-mail addresses and names. They reach no model and no officer's screen."""
@@ -426,7 +474,7 @@ class _Turn:
         guessing = None if meaning else start(lambda: self._understand(text))
         reading = (
             Reading(check_danger(self.cfg, text, self.categories))
-            if self.step in _DETAILS
+            if self.step in (*_DETAILS, "officer_asks")
             else read_words(self.cfg, text, self.categories)
         )
         meaning = meaning or guessing.result()
@@ -435,7 +483,7 @@ class _Turn:
         if wants_no_name(text) and meaning != "question":
             return self._hide_name(text)
         if gives_ai_orders(text) and not self._is_clear(text, reading):
-            if self.open_draft:
+            if self.open_draft or self.step == "officer_asks":
                 return self._ask_again()
             self.step = "what"
             return self.say("only_complaints")
@@ -499,6 +547,8 @@ class _Turn:
             meaning = "change"
         if meaning == "yes" and step == "save" and not self._clear_yes(text):
             return self._offer_to_save() if not says_but(text) else self._no()
+        if step == "officer_asks" and meaning in ("answer", "adds", "unknown", "no"):
+            return self._answer_officer("" if meaning in ("unknown", "no") else text)
         if meaning in ("fixed", "not_fixed") or step == "fixed" and meaning in ("yes", "no"):
             return self._is_it_fixed(meaning in ("fixed", "yes"), text)
         if meaning == "greeting" and not self.open_draft:
@@ -829,7 +879,7 @@ class _Turn:
     def _ask_again(self) -> None:
         """The same question in other words."""
         step = self.step
-        if step == "fixed":
+        if step in _ABOUT_A_CASE:
             case = self._own_cases().get(self.state["about"])
             if case:
                 return self._show_case(case, ask_only=True)
@@ -953,6 +1003,8 @@ class _Turn:
             return self._status(target)
         if name in ("fixed", "not_fixed", "helped", "not_helped"):
             return self._is_it_fixed(name in ("fixed", "helped"), "", target)
+        if self.step == "officer_asks" and name in ("today", "days", "weeks", "months", "unknown"):
+            return self._answer_officer("" if name == "unknown" else label)
         if name == "yes":
             return self._yes()
         if name == "no":
@@ -1189,6 +1241,7 @@ class _Turn:
         return service_name(self.repo.get_category(case["category_id"]) or {"subcategory": ""}, self.language)
 
     def _card(self, case: dict[str, Any]) -> dict[str, Any]:
+        self.shown[case["grievance_id"]] = _news_of(case)
         return {
             "grievance_id": case["grievance_id"],
             "stage": stage_of(case),
@@ -1223,13 +1276,20 @@ class _Turn:
         gid, stage = card["grievance_id"], card["stage"]
         if card["answered"]:
             return self._show_answer(case, card, ask_only=ask_only)
-        if ask_only:
+        asks = self.shown[gid].startswith("asks_")
+        if asks:
+            self.say(f"officer_{self.shown[gid]}", service=card["service"])
+        elif ask_only:
             self.say("ask_fixed")
         else:
             late = card["late"] and stage in ("received", "working")
             self.say(f"status_{'late' if late else stage}", service=card["service"], date=card["due"])
         self.reply["case"] = card
-        if stage == "fixed":
+        if asks and not self.open_draft:
+            answers = ("today", "days", "weeks", "months") if self.shown[gid] == "asks_since" else ()
+            self.reply["buttons"] = [self._button(name) for name in (*answers, "unknown")]
+            self.state.update(step="officer_asks", about=gid, question=self.parts[-1])
+        elif stage == "fixed":
             self.reply["buttons"] = [self._button("fixed", f"fixed:{gid}"), self._button("not_fixed", f"not_fixed:{gid}")]
             if not self.open_draft:
                 self.state.update(step="fixed", about=gid, question=self.parts[-1])
@@ -1248,6 +1308,18 @@ class _Turn:
         self.reply["buttons"] = [self._button("helped", f"helped:{gid}"), self._button("not_helped", f"not_helped:{gid}")]
         if not self.open_draft:
             self.state.update(step="fixed", about=gid, question=self.parts[-1])
+
+    def _answer_officer(self, text: str) -> None:
+        """The answer to the one thing that an officer asked. Empty: the person does not know."""
+        case = self._own_cases().get(self.state["about"])
+        self.state.update(step="", about="", question="")
+        vault = self.repo.get_citizen_vault(str(case["vault_id"])) if case else None
+        who = (vault or {}).get("anonymized_alias") or "citizen"
+        saved = missing_detail.save(self.repo, case, text, who=who, action="DETAIL_TOLD") if case else None
+        if not saved:
+            return self.say("changed_meanwhile")
+        self.say("detail_saved")
+        self.reply["case"] = self._card(saved)
 
     def _is_it_fixed(self, fixed: bool, text: str, target: str = "") -> None:
         case = self._own_cases().get(target or self.state["about"])

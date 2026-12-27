@@ -14,6 +14,7 @@ from app.services.sorting_service import Danger
 
 INTAKE, SAFETY, MEMORY = "Intake Agent", "Safety Agent", "Memory Agent"
 POLICY, DEADLINE, ACTION, EXPLAINER = "Policy Agent", "Deadline Agent", "Action Agent", "Explaining Agent"
+CALLER = "Voice Agent"
 
 _DANGERS = {
     "self_harm": "somebody may hurt themselves",
@@ -155,6 +156,18 @@ def citizen_told(messages: list[dict[str, Any]]) -> dict[str, Any]:
         " Nothing goes to the phone from outside, because other people may see it." if held_back else ""
     )
     return line(ACTION, "CITIZEN_TOLD", says, model=RULES, sure=1.0, rule="UPDATES_IN_THE_APP")
+
+
+def update_call(ask: str, *, live: bool) -> dict[str, Any]:
+    """``ask``: fixed, place, since, or nothing."""
+    question = {
+        "fixed": " and ask whether it is really fixed", "place": " and ask where exactly it is", "since": " and ask since when it is like this",
+    }.get(ask, "")
+    says = (
+        f"I call the citizen with a computer voice, tell the news{question}." if live
+        else f"I would call the citizen, tell the news{question}. Calls are simulated: nobody was called."
+    )
+    return line(CALLER, "UPDATE_CALL_STARTED" if live else "UPDATE_CALL_SIMULATED", says, model=RULES, rule="ONE_CALL_FOR_ONE_CHANGE")
 
 
 # ------------------------------------------------------------------ later

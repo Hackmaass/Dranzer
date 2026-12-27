@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import itertools
 import os
+import socket
 from urllib.parse import urlparse
 import uuid
 
@@ -17,6 +18,19 @@ from app.services import officer_accounts
 
 # Tests must not depend on, or spend, the keys in a developer's own .env.
 Settings.model_config["env_file"] = None
+
+
+@pytest.fixture(autouse=True)
+def no_internet(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test can call somebody, send something or spend money, even with real keys in this computer's environment."""
+    real = socket.getaddrinfo
+
+    def only_this_computer(host, *more, **named):
+        if host not in (None, "localhost", "127.0.0.1", "::1"):
+            raise socket.gaierror(f"Tests have no internet: {host}")
+        return real(host, *more, **named)
+
+    monkeypatch.setattr(socket, "getaddrinfo", only_this_computer)
 
 
 def _throwaway_postgres() -> str:

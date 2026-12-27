@@ -100,7 +100,8 @@ def contact_of(repo: DatabaseRepository, case: dict[str, Any], vault: dict[str, 
     return {"masked_phone": mask_contact(either) if either else None, "checked": checked, "whatsapp": checked}
 
 
-def _in_words(case: dict[str, Any]) -> str:
+def in_words(case: dict[str, Any]) -> str:
+    """The language that the citizen chose in the app. Marathi when it is not known."""
     return case["original_language"] if case["original_language"] in ("mr", "hi", "en") else "mr"
 
 
@@ -119,7 +120,7 @@ def whatsapp_link(
     settings: Settings, case: dict[str, Any], category: dict[str, Any], department: dict[str, Any], phone: str
 ) -> str:
     """https://faq.whatsapp.com/5913398998672934: the number without plus or zeros, and the text."""
-    language = _in_words(case)
+    language = in_words(case)
     text = chat_words.pick(
         "whatsapp", language, [],
         id=case["grievance_id"],

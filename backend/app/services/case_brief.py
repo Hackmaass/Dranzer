@@ -18,7 +18,8 @@ from app.services.priority_service import explain_priority
 from app.services.stages import due_of
 
 NOT_TOLD = "Not told"
-_NAMES = {"place": "the exact place", "since": "since when"}
+NAMES = {"place": "the exact place", "since": "since when"}
+WIRE = "Exposed wire / electrical hazard"  # The one protected type where a thing is dangerous, not a person.
 
 
 def where(case: dict[str, Any]) -> str:
@@ -37,7 +38,7 @@ def _affected(category: dict[str, Any], text: str) -> str:
     return " ".join(known) or NOT_TOLD
 
 
-def _first_step(case: dict[str, Any], missing: list[str]) -> str:
+def _first_step(case: dict[str, Any], category: dict[str, Any], missing: list[str]) -> str:
     reason, status = str(case["policy_gate_reason"]), case["status"]
     if status in {"Closed", "Resolved", "Auto-Resolved"}:
         return "Nothing to do now. If the citizen says that it is not solved, the case opens again."
@@ -45,11 +46,13 @@ def _first_step(case: dict[str, Any], missing: list[str]) -> str:
         return "The citizen says that it is not fixed. Check on site what is still wrong."
     if waits_for_supervisor(case):
         return "The words speak of a bribe. Read it yourself, and decide who may look into it."
+    if is_private(case) and category["subcategory"] == WIRE:
+        return "Phone the electricity department now, so that the power there is switched off. Then start the work."
     if is_private(case):
         return "Read it yourself and decide who helps. Contact the person only in a safe way. Do not forward it."
     if reason.startswith("URGENT_REVIEW") or (case.get("case_notes") or {}).get("danger"):
         return "Find out at once whether somebody is in danger, and send help."
-    if _NAMES["place"] in missing:
+    if NAMES["place"] in missing:
         return "Ask the citizen for the exact place. Then start the work."
     if reason.startswith("DUPLICATE_CLUSTER_ALERT"):
         return "Compare it with the linked report. If it is the same problem, one work order is enough."
@@ -68,7 +71,9 @@ def by_rules(case: dict[str, Any], category: dict[str, Any]) -> dict[str, Any]:
         "place": "place" in notes.get("missing", []) or case["broad_location_locality"] == PLACE_NOT_TOLD,
         "since": since == NOT_TOLD and not question and not is_private(case),
     }
-    missing = [_NAMES[name] for name, is_missing in lacks.items() if is_missing]
+    missing = [NAMES[name] for name, is_missing in lacks.items() if is_missing]
+    if category["subcategory"] == WIRE:
+        kinds = ["electric"]
     danger = f"{ai_log.dangers_in_words(kinds)} (not checked)" if kinds else "Protected topic" if is_private(case) else "None found"
     return {
         "what": f"A question about: {category['subcategory']}" if question else str(category["subcategory"]),
@@ -77,7 +82,7 @@ def by_rules(case: dict[str, Any], category: dict[str, Any]) -> dict[str, Any]:
         "affected": _affected(category, f"{case['raw_complaint_text']}\n{case['english_complaint_text']}"),
         "danger": danger[0].upper() + danger[1:],
         "missing": missing,
-        "first_step": _first_step(case, missing),
+        "first_step": _first_step(case, category, missing),
         "by": ai_log.RULES,
     }
 
@@ -108,7 +113,7 @@ def read_lines(text: str) -> dict[str, str]:
 def with_ai(brief: dict[str, Any], lines: dict[str, str], model: str) -> dict[str, Any]:
     """The model's words, but only where the rules know nothing better."""
     unknown = {name: lines[name] for name in ("since", "affected") if name in lines and brief[name] == NOT_TOLD}
-    missing = [name for name in brief["missing"] if not (name == _NAMES["since"] and "since" in unknown)]
+    missing = [name for name in brief["missing"] if not (name == NAMES["since"] and "since" in unknown)]
     return {**brief, **unknown, "what": lines["what"], "first_step": lines["first_step"], "missing": missing, "by": model}
 
 
