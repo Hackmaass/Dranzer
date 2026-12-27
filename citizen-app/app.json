@@ -37,7 +37,8 @@
     "owner": "atharvchaskar",
     "plugins": [
       "expo-audio",
-      "expo-secure-store"
+      "expo-secure-store",
+      "expo-asset"
     ]
   }
 }
