@@ -1,0 +1,50 @@
+# Plan: one chat instead of forms, one login per officer
+
+Work on the branch `harness/build`. The rules in [CONTRACT.md](CONTRACT.md) always win over this plan.
+
+## Goal
+
+An old person who only knows Marathi can raise and follow a complaint by talking, typing or sending a photo.
+The server works out the type, department, place, priority and duplicates.
+Each officer signs in with their own name and password and sees only their own work.
+
+## Best tool for each job (hybrid)
+
+| Job | First choice | If it fails |
+|---|---|---|
+| Hear speech | Sarvam Saaras | Gemini |
+| Danger check | Fixed rules **and** Sarvam Prism, either one is enough | Fixed rules |
+| Sort into a type | Sarvam Prism, with "none of these" | Gemini, then an officer |
+| Write the next chat reply | Decided by the test in step 4 | The other model, then stored sentences |
+| Speak | Sarvam Bulbul | ElevenLabs (not Marathi), then the phone's own voice |
+| Photo, and the officer's explanation | Gemini, with the similar past cases it was given | Fixed text |
+| Similar cases (RAG) | Gemini embeddings and pgvector | Word comparison |
+| What may be filed, who sees it, deadlines | Fixed server rules and the Category Master | nothing else |
+
+## Progress
+
+Update this list in the same commit as the work. A new session starts at the first open box.
+
+- [ ] [Step 1: safer sorting](STEP_1_SORTING.md)
+- [ ] [Step 2: the chat on the server](STEP_2_CHAT.md)
+- [ ] [Step 3: the app is only a chat](STEP_3_APP.md)
+- [ ] [Step 4: natural voice and 30 test conversations](STEP_4_VOICE.md)
+- [ ] [Step 5: officer logins, simple cases, own dashboards](STEP_5_OFFICERS.md)
+- [ ] [Step 6: updates in the chat and on WhatsApp](STEP_6_UPDATES.md)
+- [ ] [Step 7: finish and show it](STEP_7_FINISH.md)
+
+## How to work
+
+1. Read the step file. Write its failing tests first and see them fail.
+2. Build it. Run the four checks from CONTRACT.md at the same time. All must pass.
+3. Commit by file name, never `git add .`. No push, merge, deploy, real message or call without the owner's own words.
+4. Never open or print a key. Made-up people only. Do not change the friend's calling code
+   (`dispatch_custom_outreach`, `/api/grievances/voice-gather`, the call script).
+
+## Sarvam credit used for tests
+
+Limit: Rs 50. Ask before using more.
+
+| Date | Test | Rs |
+|---|---|---|
+| 27 Dec | Before the plan: sorting, officer text, speech | about 3 |
