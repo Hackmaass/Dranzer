@@ -15,7 +15,7 @@ from app.services import chat_service
 from app.services.audit_service import verify_audit_chain
 from app.services.sla_service import sweep_open_grievances
 from tests.fake_ai import asks, prism, reading, use_fake_gemini, use_fake_sarvam
-from tests.test_chat import EVERYTHING, NANDED, Talk, anonymous, resolve
+from tests.test_chat import EVERYTHING, NANDED, Talk, anonymous, buttons, resolve
 from tests.test_known_gaps import submit
 from tests.test_media_security import _make_jpeg
 
@@ -91,6 +91,47 @@ def test_every_ai_action_of_a_spoken_complaint_is_logged(client, talk, repo, set
     assert by_name["VOICE_HEARD"]["model_name"] == "saaras:v4"
     assert by_name["TYPE_SUGGESTED"]["model_name"] == "sarvam-prism" and by_name["TYPE_SUGGESTED"]["confidence_score"] == 0.96
     assert verify_audit_chain(repo.audit_chain())
+
+
+def test_the_first_step_of_the_rules_follows_the_work(client, talk, repo, officer_headers):
+    talk.say("The street lights near the school in Taroda village are off for four days")
+    while not talk.helper.get("draft"):
+        talk.tap("here", **NANDED) if "here" in buttons(talk.helper) else talk.say("near the school in Taroda village")
+    talk.tap("yes")
+    gid = talk.cases()[0]["grievance_id"]
+    assert full(client, officer_headers, gid)["grievance"]["case_notes"]["brief"]["first_step"].startswith("Check the type")
+    started = client.patch(
+        f"/api/grievances/{gid}/status", headers=officer_headers,
+        json={"status": "In Progress"},
+    )
+    assert started.status_code == 200, started.text
+    assert full(client, officer_headers, gid)["grievance"]["case_notes"]["brief"]["first_step"].startswith("The department goes to the place")
+
+
+@pytest.mark.parametrize("key", ["no key", "a key, but Google does not answer"])
+def test_the_log_names_no_model_that_did_not_work(client, talk, repo, settings, monkeypatch, citizen_headers, key):
+    """The word rules sorted this one. "gemini, 60% sure" in the official log would be a false statement."""
+    if key != "no key":
+        def away(_call):
+            raise TimeoutError("away")
+
+        use_fake_gemini(monkeypatch, settings, away, away)
+    photo = client.post(
+        "/api/media/upload", headers=citizen_headers, files={"file": ("hole.jpg", _make_jpeg(), "image/jpeg")}
+    ).json()["attachment_id"]
+    talk.send(attachment_id=photo)
+    talk.say("There is a big pothole on the road")
+    talk.tap("here", **NANDED)
+    for words in ("near the bus stand", "four days", "?"):
+        if not talk.helper.get("draft"):
+            talk.say(words)
+    talk.tap("yes")
+    chat_service.finish_background_work()
+    lines = ai_lines(repo, talk.cases()[0]["grievance_id"])
+    by_name = {line["action"]: line for line in lines}
+    assert by_name["TYPE_SUGGESTED"]["model_name"] == "fixed rules"
+    assert "PHOTO_DESCRIBED" not in by_name
+    assert not [line["action"] for line in lines if "gemini" in line["model_name"] or "sarvam" in line["model_name"]]
 
 
 def test_the_question_that_the_ai_chose_is_logged_with_its_model(client, talk, repo, settings, monkeypatch):

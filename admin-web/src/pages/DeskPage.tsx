@@ -1,0 +1,238 @@
+import { useEffect, useMemo, useState } from "react";
+import { CaseRow, CaseRowsSkeleton } from "../components/ui";
+import { api, type Category, type Department, type FieldWorker, type Grievance, type Officer, type Role } from "../lib/api";
+import { isDone, isLate, maybeNoComplaint, needsOfficerDecision } from "../lib/plainEnglish";
+
+interface DeskPageProps {
+  token: string;
+  officer: Officer;
+  queue: Grievance[];
+  loading: boolean;
+  categories: Category[];
+  departments: Department[];
+  onSelectTicket: (ticket: Grievance) => void;
+  onOpenFilteredQueue: (filter: { deptId?: string; search?: string }) => void;
+}
+
+interface Pile {
+  title: string;
+  help: string;
+  test: (g: Grievance) => boolean;
+}
+
+const has = (g: Grievance, ...rules: string[]) => rules.some((rule) => g.policy_gate_reason.includes(rule));
+const LATE: Pile = { title: "Late, or soon late", help: "Ask what is holding the work up.", test: isLate };
+const AT_WORK: Pile = { title: "Work is going on", help: "Nothing to do now.", test: (g) => g.status === "In Progress" };
+
+/** Every open case lies on the first pile that fits. */
+const PILES: Partial<Record<Role, Pile[]>> = {
+  grievance_officer: [
+    {
+      title: "Look at these first",
+      help: "Somebody may be in danger.",
+      test: (g) =>
+        needsOfficerDecision(g) && (g.priority === "CRITICAL" || has(g, "URGENT_REVIEW", "SAFETY_SCREEN_HOLD")),
+    },
+    { title: "Reopened by the citizen", help: "The problem is not fixed yet.", test: (g) => g.status === "Disputed" },
+    {
+      title: "Private complaints",
+      help: "Read each one yourself and decide who helps.",
+      test: (g) => needsOfficerDecision(g) && (g.sensitive || has(g, "INTEGRITY_HOLD")),
+    },
+    {
+      title: "The AI was not sure",
+      help: "Check the type and the department. Only you can close a message that is not a complaint.",
+      test: (g) => needsOfficerDecision(g) && (has(g, "LOW_CONFIDENCE_HOLD") || maybeNoComplaint(g)),
+    },
+    {
+      title: "Maybe the same problem twice",
+      help: "Compare the reports, then decide.",
+      test: (g) => needsOfficerDecision(g) && has(g, "DUPLICATE_CLUSTER_ALERT"),
+    },
+    LATE,
+    { title: "Other complaints that wait", help: "Check them and start the work.", test: needsOfficerDecision },
+  ],
+  tahsildar: [
+    LATE,
+    { title: "Nobody has started yet", help: "You can start the work or send somebody.", test: needsOfficerDecision },
+    AT_WORK,
+  ],
+  department_officer: [
+    {
+      title: "Your field worker says it is done",
+      help: "Check the note and the photo, then mark it as fixed.",
+      test: (g) => g.field?.state === "done",
+    },
+    LATE,
+    { title: "New for your department", help: "Start the work, or give it to a field worker.", test: needsOfficerDecision },
+    AT_WORK,
+  ],
+};
+
+/** The first page of everybody between the head of the district and the field worker. */
+export function DeskPage({
+  token,
+  officer,
+  queue,
+  loading,
+  categories,
+  departments,
+  onSelectTicket,
+  onOpenFilteredQueue,
+}: DeskPageProps) {
+  const catMap = useMemo(() => new Map(categories.map((c) => [c.category_id, c])), [categories]);
+  const deptMap = useMemo(() => new Map(departments.map((d) => [d.department_id, d])), [departments]);
+  const open = useMemo(() => queue.filter((g) => !isDone(g)), [queue]);
+  const piles = useMemo(() => {
+    const all = (PILES[officer.role] ?? []).map((pile) => ({ ...pile, cases: [] as Grievance[] }));
+    for (const g of open) all.find((pile) => pile.test(g))?.cases.push(g);
+    return all.filter((pile) => pile.cases.length > 0);
+  }, [open, officer.role]);
+
+  const waiting = open.filter(needsOfficerDecision).length;
+  const late = open.filter(isLate).length;
+  const place = officer.department_name || (officer.taluka && `${officer.taluka} taluka`) || "Sorting desk";
+  const isDepartment = officer.role === "department_officer";
+
+  return (
+    <div className="space-y-8">
+      <header>
+        <h1 className="page-title">{place}</h1>
+        <p className="mt-1 min-h-6 text-sm text-slate-600">
+          {!loading && (
+            <>
+              {open.length} open {open.length === 1 ? "complaint" : "complaints"}
+              {waiting > 0 && `, ${waiting} waiting for an officer`}
+              {late > 0 && <strong className="font-semibold text-amber-700">, {late} late or soon late</strong>}
+            </>
+          )}
+        </p>
+      </header>
+
+      <div className="grid items-start gap-8 xl:grid-cols-[minmax(0,1fr)_18rem]">
+        <div className="space-y-6">
+          {loading ? (
+            <section className="panel overflow-hidden">
+              <CaseRowsSkeleton rows={3} />
+            </section>
+          ) : piles.length === 0 ? (
+            <p className="panel px-6 py-10 text-sm text-slate-600">Nothing is open. New complaints appear here on their own.</p>
+          ) : (
+            piles.map((pile) => (
+              <section key={pile.title} className="panel overflow-hidden" aria-label={pile.title}>
+                <div className="border-b border-slate-200 px-6 py-4">
+                  <h2 className="font-semibold">
+                    {pile.title} ({pile.cases.length})
+                  </h2>
+                  <p className="text-sm text-slate-600">{pile.help}</p>
+                </div>
+                <div className="divide-y divide-slate-200">
+                  {pile.cases.slice(0, 5).map((g) => (
+                    <CaseRow
+                      key={g.grievance_id}
+                      ticket={g}
+                      category={catMap.get(g.category_id)}
+                      department={deptMap.get(g.department_id)}
+                      onOpen={() => onSelectTicket(g)}
+                    />
+                  ))}
+                </div>
+                {pile.cases.length > 5 && (
+                  <div className="border-t border-slate-200 px-4 py-2">
+                    <button type="button" className="btn btn-quiet" onClick={() => onOpenFilteredQueue({})}>
+                      {pile.cases.length - 5} more in the list
+                    </button>
+                  </div>
+                )}
+              </section>
+            ))
+          )}
+        </div>
+
+        <aside className="space-y-8">
+          {isDepartment && officer.department_id && (
+            <FieldTeam token={token} departmentId={officer.department_id} version={queue} />
+          )}
+          {!isDepartment && (
+            <Counts
+              title="Open cases by department"
+              rows={count(open, (g) => g.department_id).map(([id, n]) => [deptMap.get(id)?.department_name ?? id, n, () => onOpenFilteredQueue({ deptId: id })])}
+            />
+          )}
+          <Counts
+            title={officer.taluka ? "Open cases by place" : "Open cases by taluka"}
+            rows={count(open, (g) => (officer.taluka ? g.broad_location_locality : g.broad_location_taluka)).map(([name, n]) => [
+              name,
+              n,
+              () => onOpenFilteredQueue({ search: name }),
+            ])}
+          />
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+function count(cases: Grievance[], key: (g: Grievance) => string): Array<[string, number]> {
+  const found = new Map<string, number>();
+  for (const g of cases) found.set(key(g), (found.get(key(g)) ?? 0) + 1);
+  return [...found].sort((a, b) => b[1] - a[1]).slice(0, 6);
+}
+
+function Counts({ title, rows }: { title: string; rows: Array<[string, number, () => void]> }) {
+  return (
+    <section>
+      <h2 className="text-base font-semibold">{title}</h2>
+      {rows.length === 0 ? (
+        <p className="mt-2 text-sm text-slate-600">No open cases.</p>
+      ) : (
+        <ul className="mt-2 divide-y divide-slate-200">
+          {rows.map(([name, n, open]) => (
+            <li key={name}>
+              <button
+                type="button"
+                className="flex min-h-11 w-full items-center justify-between gap-4 py-2 text-left text-sm hover:text-brand-600"
+                onClick={open}
+              >
+                <span>{name}</span>
+                <span className="font-semibold tabular-nums">{n}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function FieldTeam({ token, departmentId, version }: { token: string; departmentId: string; version: unknown }) {
+  const [team, setTeam] = useState<FieldWorker[] | null>(null);
+  useEffect(() => {
+    let active = true;
+    api
+      .getFieldWorkers(token, departmentId)
+      .then((people) => active && setTeam(people))
+      .catch(() => {}); // The list of cases does not depend on it.
+    return () => {
+      active = false;
+    };
+  }, [token, departmentId, version]);
+  if (!team) return null;
+  return (
+    <section>
+      <h2 className="text-base font-semibold">Your field workers</h2>
+      {team.length === 0 ? (
+        <p className="mt-2 text-sm text-slate-600">There are none yet. The head of the district can make a login for them.</p>
+      ) : (
+        <ul className="mt-2 divide-y divide-slate-200 text-sm">
+          {team.map((person) => (
+            <li key={person.officer_id} className="flex min-h-11 items-center justify-between gap-4 py-2">
+              <span>{person.full_name}</span>
+              <span className="tabular-nums text-slate-600">{person.open_cases} open</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}

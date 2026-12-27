@@ -93,6 +93,7 @@ _TYPE_HINTS = {
 _COORDINATION = "C028"  # Coordination cell: a human decides the department.
 # Keyword rules may suggest but never auto-dispatch: this stays below any sane policy threshold.
 UNSURE = 0.60
+RULES = "fixed rules"  # The name in the log when no model decided.
 NO_MATCH = 0.35
 
 # concept -> (latin alternatives matched as whole words, Devanagari stems matched at word start)
@@ -415,6 +416,7 @@ def _text_digest(raw_text: str, english_text: str) -> str:
 def sign_draft(
     *, user_id: str, raw_text: str, english_text: str, category_id: str, confidence: float, secret: str,
     image_assessment: str | None = None, attachment_id: str | None = None, own_words: bool = False, joke: bool = False,
+    by: str = "",
 ) -> str:
     """Sign what the server itself suggested, so the app cannot raise its own confidence."""
     return jwt.encode(
@@ -426,6 +428,7 @@ def sign_draft(
             "conf": round(confidence, 4),
             "own": own_words,
             "joke": joke,
+            "by": by,
             "img": _text_digest(attachment_id or "", image_assessment) if image_assessment else None,
             "exp": int((datetime.now(timezone.utc) + timedelta(hours=24)).timestamp()),
         },
@@ -453,6 +456,7 @@ class SignedReading:
     confidence: float
     own_words: bool = False  # The type was read from the citizen's own words, not from a model's text.
     joke: bool = False
+    by: str = ""  # The model that sorted it, or ``RULES``.
 
 
 def signed_reading(
@@ -470,7 +474,9 @@ def signed_reading(
         or claims.get("txt") != _text_digest(raw_text, english_text)
     ):
         return None
-    return SignedReading(float(claims.get("conf", 0.0)), bool(claims.get("own")), bool(claims.get("joke")))
+    return SignedReading(
+        float(claims.get("conf", 0.0)), bool(claims.get("own")), bool(claims.get("joke")), str(claims.get("by") or "")
+    )
 
 
 @dataclass(frozen=True)

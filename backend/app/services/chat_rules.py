@@ -44,7 +44,7 @@ _WHOLE = {
         "|दर्ज कर दीजिए|हाँ दर्ज कर दीजिए|हाँ दर्ज कर दो|बता दो|हाँ बता दो|बता दीजिए|हाँ सही है कर दो|yes|yeah|yep|ok|okay|yes please|yes ok|correct|right"
         "|yes correct|yes right|that is right|that s right|yes that is right|yes that s right|sure|go ahead|yes go ahead|ok go ahead|register it|yes register it|please register it"
         "|yes tell them|ho|hoy|ho ho|haan|han|ha|ji|ji haan|haan ji|barobar|barobar ahe|ho barobar ahe|sahi hai|haan sahi hai|theek hai|thik ahe|nondva|ho nondva"
-        "|chalel|ho chalel"
+        "|chalel|ho chalel|दर्ज करें|हाँ दर्ज करें"
     ),
     "no": _phrases("नाही|नाय|नाही हो|नको|नको नको|नहीं|नही|जी नहीं|ना|no|nope|no thanks|nahi|nako|nahin"),
     "stop": _phrases(
@@ -64,6 +64,9 @@ _WHOLE = {
         "धन्यवाद|खूप धन्यवाद|थँक्यू|थँक यू|थैंक यू|थैंक्स|आभारी आहे|शुक्रिया|बहुत शुक्रिया|बहुत धन्यवाद|thanks|thank you|thank you so much|thank you very much|dhanyavad|shukriya|bye|ok bye|ok thanks"
     ),
 }
+# "Yes, that is right, register it": several ways to say yes in one breath. "Ha ha ha" is a laugh.
+_ONE_YES = "|".join(sorted((re.escape(phrase) for phrase in _WHOLE["yes"] - _phrases("हा|ha")), key=len, reverse=True))
+_ONLY_YES = re.compile(rf"(?:{_ONE_YES})(?: (?:{_ONE_YES}))+")
 _BUT = _folded(
     rf"(?<![{_DEV}a-z])(?:पण|परंतु|लेकिन|मगर|पर(?![{_DEV}])|किंतु|but|however|except|wait|थांब|रुक|नाही|नाय|नको|नहीं|नका|मत(?![{_DEV}])|no(?![a-z])|not|nahi|nako|pan(?![a-z])|lekin"
     r"|चुक|गलत|wrong|बदल|change|instead)"
@@ -75,7 +78,8 @@ _NO_START = _folded(rf"^(?:नाही|नाय|नको|नहीं|ना|
 def whole_message(text: str) -> str | None:
     """yes, no, stop, unknown, greeting or thanks, when the message says nothing else."""
     words = fold(text)
-    return next((meaning for meaning, phrases in _WHOLE.items() if words in phrases), None)
+    known = next((meaning for meaning, phrases in _WHOLE.items() if words in phrases), None)
+    return known or ("yes" if _ONLY_YES.fullmatch(words) else None)
 
 
 def says_but(text: str) -> bool:

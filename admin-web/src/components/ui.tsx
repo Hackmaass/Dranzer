@@ -1,6 +1,8 @@
 import { useEffect, useRef } from "react";
 import type { Category, Department, Grievance } from "../lib/api";
-import { formatStatusBadge, formatTimeLeft } from "../lib/plainEnglish";
+import { AI_LABEL, formatStatusBadge, formatTimeLeft, lateAlert, maybeNoComplaint, moodOf, whyHeld } from "../lib/plainEnglish";
+
+const FIELD_WORDS = { given: "Given to", started: "At work:", done: "Says it is done:" };
 
 /** The shared row for every list of cases. */
 export function CaseRow({
@@ -19,6 +21,8 @@ export function CaseRow({
 }) {
   const time = formatTimeLeft(ticket);
   const status = formatStatusBadge(ticket.status);
+  const late = lateAlert(ticket);
+  const similar = ticket.linked_reports ?? 0;
   const critical = time.open && ticket.priority === "CRITICAL";
   return (
     <button
@@ -35,17 +39,32 @@ export function CaseRow({
           {ticket.broad_location_locality}, {ticket.broad_location_taluka} ·{" "}
           {department?.department_name || ticket.department_id}
         </span>
+        <span className="mt-2 line-clamp-2 max-w-[80ch] text-sm leading-5 text-slate-900">{ticket.ai_summary}</span>
+        <span className="mt-0.5 block text-xs leading-5 text-slate-600">
+          {AI_LABEL}
+          {!ticket.ai_auto_closed && ` · ${Math.round(ticket.confidence_score * 100)}% sure`} · Mood: {moodOf(ticket)}
+        </span>
+        <span className="block text-xs leading-5 text-slate-600">Reason: {whyHeld(ticket)}</span>
         <span className="mt-2 flex flex-wrap items-center gap-2 empty:hidden">
           {(!hideStatus || ticket.status !== "In Review") && (
             <span className={`tag ${status.className}`}>{status.label}</span>
+          )}
+          {late && <span className={`tag ${late.className}`}>{late.label}</span>}
+          {(similar > 0 || ticket.duplicate_group_id) && (
+            <span className="tag border-slate-300 bg-white text-slate-700">
+              {similar > 0 ? `${similar} similar ${similar === 1 ? "report" : "reports"}` : "Similar reports"}
+            </span>
           )}
           {ticket.identity_hiding && (
             <span className="tag border-slate-300 bg-white text-slate-700">
               {ticket.sensitive ? "Identity protected" : "Anonymous"}
             </span>
           )}
-          {ticket.duplicate_group_id && (
-            <span className="tag border-slate-300 bg-white text-slate-700">Similar reports</span>
+          {maybeNoComplaint(ticket) && <span className="tag bg-amber-50 text-amber-700">Not a complaint?</span>}
+          {ticket.field && time.open && (
+            <span className={`tag ${ticket.field.state === "done" ? "bg-brand-100 text-brand-700" : "border-slate-300 bg-white text-slate-700"}`}>
+              {FIELD_WORDS[ticket.field.state]} {ticket.field.name}
+            </span>
           )}
         </span>
       </span>
@@ -68,10 +87,11 @@ export function CaseRowsSkeleton({ rows = 5 }: { rows?: number }) {
   return (
     <div role="status" aria-label="Loading complaints" className="divide-y divide-slate-200">
       {Array.from({ length: rows }, (_, i) => (
-        <div key={i} className="flex h-[108px] items-center justify-between px-6">
+        <div key={i} className="flex h-[188px] items-center justify-between px-6">
           <div className="space-y-3">
             <div className="skeleton h-4 w-56" />
             <div className="skeleton h-3 w-72 max-w-full" />
+            <div className="skeleton h-3 w-96 max-w-full" />
             <div className="skeleton h-5 w-28" />
           </div>
           <div className="skeleton h-4 w-20" />

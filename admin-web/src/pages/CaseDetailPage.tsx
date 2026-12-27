@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { AuthenticatedMediaImage } from "../components/AuthenticatedMediaImage";
+import { AgentTalk, FieldWork, InShort, WriteOutside } from "../components/CaseParts";
 import { PageSkeleton, priorityLabel } from "../components/ui";
-import { api, type Category, type Department, type FullTicketDossier, type Grievance } from "../lib/api";
-import { buildTeamDirectory, explainPolicyInPlainEnglish, formatChannel, formatDelivery, formatLanguagePlain, formatStatusBadge, formatTimeLeft, whyHeld } from "../lib/plainEnglish";
+import { api, type Category, type Department, type FullTicketDossier, type Grievance, type May, type Officer } from "../lib/api";
+import { AI_LABEL, buildTeamDirectory, explainPolicyInPlainEnglish, formatChannel, formatDelivery, formatLanguagePlain, formatStatusBadge, formatTimeLeft, isDone, lateAlert, maybeNoComplaint, moodOf, whyHeld } from "../lib/plainEnglish";
 
 interface CaseDetailPageProps {
   grievanceId: string;
   token: string;
+  officer: Officer;
   categories: Category[];
   departments: Department[];
-  /** Null for the supervisor. A desk loses sight of a case that moves to another department. */
-  deskDepartmentId: string | null;
   /** When the complaints list last saw this case change. */
   listedAt?: string;
   notify: (text: string, undo?: () => void) => void;
@@ -19,13 +19,11 @@ interface CaseDetailPageProps {
   onSelectTicketId: (id: string) => void;
 }
 
-type OutreachChannel = "whatsapp" | "sms" | "voice_call" | "email";
+type OutreachChannel = "sms" | "voice_call";
 
 const CHANNELS: Array<{ id: OutreachChannel; label: string }> = [
-  { id: "whatsapp", label: "WhatsApp" },
   { id: "sms", label: "SMS" },
   { id: "voice_call", label: "Phone call" },
-  { id: "email", label: "Email" },
 ];
 
 const DELIVERY: Record<string, string> = {
@@ -43,6 +41,9 @@ const DELIVERY: Record<string, string> = {
 const delivery = (status: string) => DELIVERY[status] ?? formatDelivery(status);
 const when = (iso: string) =>
   new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+
+/** What the role has to be allowed to do for each new status. The server has the same list. */
+const NEEDS: Record<string, May> = { "In Progress": "start", Escalated: "start", Resolved: "resolve", "In Review": "sort" };
 
 /** The one next step for a case in this state. */
 function nextStep(status: string): { label: string; status: string; needsAnswer: boolean } | null {
@@ -77,9 +78,9 @@ function Disclosure({ title, note, children }: { title: string; note?: string; c
 export function CaseDetailPage({
   grievanceId,
   token,
+  officer: me,
   categories,
   departments,
-  deskDepartmentId,
   listedAt,
   notify,
   onBack,
@@ -98,7 +99,7 @@ export function CaseDetailPage({
   const [officer, setOfficer] = useState("");
   const [newCategory, setNewCategory] = useState("");
   const [reason, setReason] = useState("");
-  const [channels, setChannels] = useState<OutreachChannel[]>(["whatsapp"]);
+  const [channels, setChannels] = useState<OutreachChannel[]>(["sms"]);
   const [note, setNote] = useState("");
   const [script, setScript] = useState<{ text: string; audio: string | null } | null>(null);
 
@@ -173,13 +174,18 @@ export function CaseDetailPage({
   const { grievance: g, category: cat, department: dept, vault_summary: vault, category_historical_stats: stats } = dossier;
   const badge = formatStatusBadge(g.status);
   const time = formatTimeLeft(g);
-  const step = nextStep(g.status);
+  const may = (word: May) => me.may.includes(word);
+  const next = nextStep(g.status);
+  const step = next && may(NEEDS[next.status]) ? next : null;
+  const late = lateAlert(g);
+  const otherStatuses = ["In Review", "In Progress", "Escalated", "Resolved"].filter((s) => s !== g.status && may(NEEDS[s]));
   const critical = time.open && g.priority === "CRITICAL";
+  const agentSteps = dossier.audit_logs.filter((entry) => entry.actor === "AI_SYSTEM");
   const isProtected = g.identity_hiding || g.sensitive;
 
   /** A desk may not open another department's case, so go back to the list and say where it went. */
   const movedAway = (updated: Grievance) => {
-    if (!deskDepartmentId || updated.department_id === deskDepartmentId) return false;
+    if (!me.department_id || updated.department_id === me.department_id) return false;
     const to = departments.find((d) => d.department_id === updated.department_id)?.department_name ?? "another department";
     notify(`${updated.grievance_id} was sent to ${to}. It is no longer on your list.`);
     onBack();
@@ -324,6 +330,8 @@ export function CaseDetailPage({
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <span className={`tag ${badge.className}`}>{badge.label}</span>
+            {late && <span className={`tag ${late.className}`}>{late.label}</span>}
+            {maybeNoComplaint(g) && <span className="tag bg-amber-50 text-amber-700">Not a complaint?</span>}
             {isProtected && (
               <span className="tag border-slate-300 bg-white text-slate-700">Identity and exact place hidden</span>
             )}
@@ -337,6 +345,16 @@ export function CaseDetailPage({
 
       <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="space-y-6">
+          {maybeNoComplaint(g) && (
+            <p className="rounded-xl bg-amber-50 p-6 text-sm text-amber-900">
+              <strong className="font-semibold">Not a complaint? </strong>
+              The AI thinks that this may be a joke or a test. It never closes such a message by itself. Please read it and decide.
+            </p>
+          )}
+          {g.case_notes?.brief && (
+            <InShort brief={g.case_notes.brief} mapLink={dossier.map_link} asked={g.case_notes.asked ?? []} />
+          )}
+
           <section className="panel p-6" aria-labelledby="complaint-title">
             <h2 id="complaint-title" className="section-title">
               What the citizen said
@@ -402,12 +420,29 @@ export function CaseDetailPage({
           </section>
 
           <section className="panel divide-y divide-slate-200" aria-label="More about this case">
-            <Disclosure title="AI notes" note="Suggestions, not facts">
+            <Disclosure title="How the AI agents worked" note={`${agentSteps.length} steps`}>
+              <AgentTalk entries={agentSteps} />
+              {g.langfuse_trace_url && (
+                <a
+                  href={g.langfuse_trace_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="mt-4 inline-block font-semibold text-brand-600 underline underline-offset-4"
+                >
+                  Open the public trace in Langfuse
+                </a>
+              )}
+            </Disclosure>
+
+            <Disclosure title="AI notes" note={AI_LABEL}>
               <p className="prose-line whitespace-pre-wrap">{g.ai_explanation}</p>
+              <p className="mt-3 text-slate-600">
+                {Math.round(g.confidence_score * 100)}% sure of the type. Mood: {moodOf(g)}.
+              </p>
             </Disclosure>
 
             {dossier.duplicate_cluster && (
-              <Disclosure title="Similar reports nearby" note={`${dossier.duplicate_cluster.tickets.length}`}>
+              <Disclosure title="Similar reports nearby" note={`${Math.max(0, dossier.duplicate_cluster.tickets.length - 1)} more`}>
                 <ul className="divide-y divide-slate-200">
                   {dossier.duplicate_cluster.tickets.map((t) => (
                     <li key={t.grievance_id}>
@@ -465,11 +500,28 @@ export function CaseDetailPage({
               )}
             </Disclosure>
 
-            <Disclosure title="Contact the citizen" note={vault.masked_phone || (isProtected ? "Kept private" : "No phone")}>
+            <Disclosure
+              title="Contact the citizen"
+              note={
+                isProtected
+                  ? "Kept private"
+                  : dossier.contact.masked_phone
+                    ? `${dossier.contact.masked_phone}, ${dossier.contact.checked ? "checked by SMS" : "not checked"}`
+                    : "No phone"
+              }
+            >
               {isProtected ? (
                 <p className="prose-line">
                   Calls and messages are turned off for this case. Someone at home could see a notification or answer a
                   shared phone. The citizen can read updates privately in the app.
+                </p>
+              ) : !vault.has_phone || !may("contact") ? (
+                <p className="prose-line">
+                  {!may("contact")
+                    ? "Your login cannot contact citizens."
+                    : dossier.contact.masked_phone
+                      ? "The citizen typed this number but did not confirm it with a code, so nothing is sent to it. The updates are in the app."
+                      : "The citizen gave no number. The updates are in the app."}
                 </p>
               ) : (
                 <div className="space-y-4">
@@ -563,18 +615,7 @@ export function CaseDetailPage({
                   {vault.anonymized_alias}
                 </p>
               )}
-              {g.langfuse_trace_url ? (
-                <a
-                  href={g.langfuse_trace_url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="mt-3 inline-block font-semibold text-brand-600 underline underline-offset-4"
-                >
-                  Open the AI trace in Langfuse
-                </a>
-              ) : (
-                <p className="mt-3 text-slate-600">Trace {g.langfuse_trace_id || "not recorded"}</p>
-              )}
+              <p className="mt-3 text-slate-600">Trace {g.langfuse_trace_id || "not recorded"}</p>
             </Disclosure>
           </section>
         </div>
@@ -585,11 +626,11 @@ export function CaseDetailPage({
             <p className="text-sm">
               {g.status === "Closed"
                 ? "This case is closed."
-                : step
-                  ? g.status === "In Progress"
-                    ? `${dept?.department_name || "The department"} is working on it.`
-                    : whyHeld(g)
-                  : "Marked as fixed. The citizen has been asked to confirm."}
+                : isDone(g)
+                  ? "Marked as fixed. The citizen has been asked to confirm."
+                  : g.status === "In Progress"
+                    ? `${dept?.department_name || "The department"} is working on it.${step ? "" : " The department marks it as fixed."}`
+                    : whyHeld(g)}
             </p>
             {step && (
               <>
@@ -636,6 +677,28 @@ export function CaseDetailPage({
             )}
           </div>
 
+          {may("field") && <FieldWork token={token} grievance={g} open={!isDone(g)} busy={busy} run={run} />}
+
+          <WriteOutside
+            key={g.grievance_id}
+            token={token}
+            grievance={g}
+            dossier={dossier}
+            mayOrder={may("order")}
+            mayContact={may("contact")}
+            notify={notify}
+            onOpened={() => void load()}
+          />
+
+          {!may("move") && (
+            <div className="p-6 text-sm">
+              <h3 className="text-base font-semibold">Assigned to</h3>
+              <p className="mt-1">{dept?.department_name || g.department_id}</p>
+              <p className="text-slate-600">{g.assigned_officer}</p>
+            </div>
+          )}
+
+          {may("move") && (
           <form
             className="space-y-3 p-6"
             onSubmit={(e) => {
@@ -674,8 +737,9 @@ export function CaseDetailPage({
               Save assignment
             </button>
           </form>
+          )}
 
-          {g.status !== "Closed" && (
+          {g.status !== "Closed" && may("sort") && (
             <Disclosure title="Wrong category?">
               <form
                 className="space-y-3"
@@ -721,6 +785,7 @@ export function CaseDetailPage({
             </Disclosure>
           )}
 
+          {(otherStatuses.length > 0 || may("order")) && (
           <Disclosure title="Other actions">
             <div className="space-y-3">
               <select
@@ -730,13 +795,11 @@ export function CaseDetailPage({
                 onChange={(e) => setOtherStatus(e.target.value)}
               >
                 <option value="">Set another status</option>
-                {["In Review", "In Progress", "Escalated", "Resolved"]
-                  .filter((s) => s !== g.status)
-                  .map((s) => (
-                    <option key={s} value={s}>
-                      {formatStatusBadge(s).label}
-                    </option>
-                  ))}
+                {otherStatuses.map((s) => (
+                  <option key={s} value={s}>
+                    {formatStatusBadge(s).label}
+                  </option>
+                ))}
               </select>
               <button
                 type="button"
@@ -746,6 +809,7 @@ export function CaseDetailPage({
               >
                 Save status
               </button>
+              {may("order") && (
               <button
                 type="button"
                 className="btn w-full"
@@ -763,8 +827,10 @@ export function CaseDetailPage({
               >
                 Send the work order again
               </button>
+              )}
             </div>
           </Disclosure>
+          )}
         </aside>
       </div>
     </div>

@@ -89,8 +89,9 @@ def of(case: dict[str, Any], category: dict[str, Any] | None) -> dict[str, Any]:
                                       "sensitive": case["sensitive"], "identity_hiding": case["identity_hiding"]})
     if not saved:
         return now
-    at_work = case["status"] in {"In Progress", "In Review", "Submitted", "Escalated"}
-    return {**saved, "where": now["where"], **({} if at_work else {"first_step": now["first_step"]})}
+    # What the model advised for this case stays true while somebody works on it. The rules' advice depends on the status.
+    keeps = saved["by"] != ai_log.RULES and case["status"] in {"In Progress", "In Review", "Submitted", "Escalated"}
+    return {**saved, "where": now["where"], **({} if keeps else {"first_step": now["first_step"]})}
 
 
 def read_lines(text: str) -> dict[str, str]:

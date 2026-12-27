@@ -2,64 +2,47 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
   type ReactNode,
 } from "react";
-import { api, registerUnauthorizedHandler } from "./api";
+import { api, registerUnauthorizedHandler, type Officer } from "./api";
 
-const TOKEN_STORAGE_KEY = "nivaran_officer_token";
+const STORAGE_KEY = "nivaran_officer_session";
 
-function parseValidOfficerToken(token: string | null): { valid: boolean; name: string } {
-  if (!token) return { valid: false, name: "District Duty Officer" };
-  const parts = token.split(".");
-  if (parts.length !== 3) return { valid: false, name: "District Duty Officer" };
-  try {
-    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
-    const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
-    const payload = JSON.parse(atob(padded)) as {
-      exp?: unknown;
-      role?: unknown;
-      name?: unknown;
-    };
-    if (typeof payload.exp !== "number" || payload.role !== "officer") {
-      return { valid: false, name: "District Duty Officer" };
-    }
-    if (Date.now() >= (payload.exp - 60) * 1000) {
-      return { valid: false, name: "District Duty Officer" };
-    }
-    const name =
-      typeof payload.name === "string" && payload.name.trim()
-        ? payload.name
-        : "District Duty Officer";
-    return { valid: true, name };
-  } catch {
-    return { valid: false, name: "District Duty Officer" };
-  }
+interface Session {
+  /** A random number. Who it belongs to and what they may do is known only to the server. */
+  token: string;
+  officer: Officer;
 }
 
-/** The desk's department from the login token. Null for the district supervisor, who sees every case. */
-function readDepartmentId(token: string | null): string | null {
+function readSession(): Session | null {
   try {
-    const part = (token ?? "").split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
-    const payload = JSON.parse(atob(part + "=".repeat((4 - (part.length % 4)) % 4))) as { department_id?: unknown };
-    return typeof payload.department_id === "string" ? payload.department_id : null;
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null") as Session | null;
+    return saved?.token && Array.isArray(saved.officer?.may) ? saved : null;
   } catch {
     return null;
   }
 }
 
+function keepSession(session: Session | null) {
+  localStorage.removeItem("nivaran_officer_token"); // The old sign-in with one passcode for everybody.
+  if (session) localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
+  else localStorage.removeItem(STORAGE_KEY);
+}
+
 interface AuthState {
   token: string | null;
+  officer: Officer | null;
   sessionId: number;
-  officerName: string;
-  departmentId: string | null;
   loading: boolean;
   error: string | null;
-  login: (passcode: string) => Promise<boolean>;
+  login: (username: string, password: string) => Promise<boolean>;
   signOut: () => void;
+  /** After the officer chose an own password. */
+  passwordChosen: () => void;
   getSessionId: () => number;
   isSessionCurrent: (sessionId: number) => boolean;
   getActiveToken: () => string | null;
@@ -68,110 +51,107 @@ interface AuthState {
 const AuthContext = createContext<AuthState | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [initial] = useState(() => {
-    const stored = localStorage.getItem(TOKEN_STORAGE_KEY);
-    const parsed = parseValidOfficerToken(stored);
-    if (stored && !parsed.valid) {
-      localStorage.removeItem(TOKEN_STORAGE_KEY);
-    }
-    return { token: parsed.valid ? stored : null, name: parsed.name };
-  });
-
-  // Synchronous session state ensures in-flight async continuations cannot write after 401/signOut.
-  const sessionRef = useRef<{ id: number; token: string | null }>({
-    id: initial.token ? 1 : 0,
-    token: initial.token,
-  });
-  const [sessionId, setSessionId] = useState<number>(sessionRef.current.id);
-  const [token, setToken] = useState<string | null>(initial.token);
-  const [officerName, setOfficerName] = useState<string>(initial.name);
-  const departmentId = useMemo(() => readDepartmentId(token), [token]);
-  const [loading, setLoading] = useState<boolean>(false);
+  const [session, setSession] = useState<Session | null>(readSession);
+  // Known at once, so an answer that arrives after signing out cannot write anything.
+  const current = useRef<{ id: number; token: string | null }>({ id: session ? 1 : 0, token: session?.token ?? null });
+  const [sessionId, setSessionId] = useState(current.current.id);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const invalidateSessionSync = useCallback(() => {
-    const nextId = sessionRef.current.id + 1;
-    sessionRef.current = { id: nextId, token: null };
-    setSessionId(nextId);
-    localStorage.removeItem(TOKEN_STORAGE_KEY);
+  const change = useCallback((next: Session | null) => {
+    current.current = { id: current.current.id + 1, token: next?.token ?? null };
+    keepSession(next);
+    setSessionId(current.current.id);
+    setSession(next);
   }, []);
 
-  const login = useCallback(async (passcode: string): Promise<boolean> => {
-    setLoading(true);
-    setError(null);
-    invalidateSessionSync();
-    const attemptId = sessionRef.current.id;
-    try {
-      const res = await api.loginOfficer(passcode);
-      if (sessionRef.current.id !== attemptId) return false;
-      const nextId = sessionRef.current.id + 1;
-      sessionRef.current = {
-        id: nextId,
-        token: res.access_token,
-      };
-      localStorage.setItem(TOKEN_STORAGE_KEY, res.access_token);
-      setSessionId(nextId);
-      setToken(res.access_token);
-      setOfficerName(res.display_name || "District Duty Officer");
-      setLoading(false);
-      return true;
-    } catch (err) {
-      if (sessionRef.current.id !== attemptId) return false;
-      invalidateSessionSync();
-      setToken(null);
-      setError(err instanceof Error ? err.message : "Authentication failed");
-      setLoading(false);
-      return false;
-    }
-  }, [invalidateSessionSync]);
-
-  const signOut = useCallback(() => {
-    invalidateSessionSync();
-    setToken(null);
-    setError(null);
-    setLoading(false);
-  }, [invalidateSessionSync]);
-
-  const getSessionId = useCallback(() => sessionRef.current.id, []);
-
-  const isSessionCurrent = useCallback(
-    (capturedSessionId: number) =>
-      sessionRef.current.id === capturedSessionId && sessionRef.current.token !== null,
-    []
+  const login = useCallback(
+    async (username: string, password: string): Promise<boolean> => {
+      setLoading(true);
+      setError(null);
+      change(null);
+      const attempt = current.current.id;
+      try {
+        const { access_token, officer } = await api.signIn(username, password);
+        if (current.current.id !== attempt) return false;
+        change({ token: access_token, officer });
+        return true;
+      } catch (err) {
+        if (current.current.id === attempt) setError(err instanceof Error ? err.message : "Signing in did not work.");
+        return false;
+      } finally {
+        setLoading(false);
+      }
+    },
+    [change]
   );
 
-  const getActiveToken = useCallback(() => sessionRef.current.token, []);
+  const signOut = useCallback(() => {
+    const token = current.current.token;
+    change(null);
+    setError(null);
+    if (token) void api.signOut(token).catch(() => {}); // The server also ends the session when its time is over.
+  }, [change]);
 
-  // Layout effect registers before child useEffects (loadCore/SSE) run on initial mount.
-  useLayoutEffect(() => {
-    return registerUnauthorizedHandler({
-      onUnauthorized: (originSessionId: number) => {
-        if (sessionRef.current.id !== originSessionId || sessionRef.current.token === null) {
-          return;
-        }
-        invalidateSessionSync();
-        setToken(null);
-        setError("Officer session expired or was rejected. Please sign in again.");
-        setLoading(false);
-      },
-      resolveSessionId: (requestToken: string | null) =>
-        requestToken && sessionRef.current.token === requestToken
-          ? sessionRef.current.id
-          : -1,
+  const showOfficer = useCallback((officer: Officer) => {
+    setSession((before) => {
+      if (!before) return before;
+      const next = { ...before, officer };
+      keepSession(next);
+      return next;
     });
-  }, [invalidateSessionSync]);
+  }, []);
+
+  const passwordChosen = useCallback(() => {
+    if (session) showOfficer({ ...session.officer, must_change_password: false });
+  }, [session, showOfficer]);
+
+  const getSessionId = useCallback(() => current.current.id, []);
+  const isSessionCurrent = useCallback(
+    (id: number) => current.current.id === id && current.current.token !== null,
+    []
+  );
+  const getActiveToken = useCallback(() => current.current.token, []);
+
+  // Registered before the first page asks the server for anything.
+  useLayoutEffect(
+    () =>
+      registerUnauthorizedHandler({
+        onUnauthorized: (id: number) => {
+          if (current.current.id !== id || current.current.token === null) return;
+          change(null);
+          setError("Your session has ended. Please sign in again.");
+        },
+        resolveSessionId: (token) => (token && current.current.token === token ? current.current.id : -1),
+      }),
+    [change]
+  );
+
+  // The role, the department or the name may have changed since the last visit.
+  const token = session?.token ?? null;
+  useEffect(() => {
+    if (!token) return;
+    let active = true;
+    api
+      .whoAmI(token)
+      .then((officer) => active && showOfficer(officer))
+      .catch(() => {}); // Without the internet the last known role stays; the server checks every request anyway.
+    return () => {
+      active = false;
+    };
+  }, [token, showOfficer]);
 
   return (
     <AuthContext.Provider
       value={{
         token,
+        officer: session?.officer ?? null,
         sessionId,
-        officerName,
-        departmentId,
         loading,
         error,
         login,
         signOut,
+        passwordChosen,
         getSessionId,
         isSessionCurrent,
         getActiveToken,

@@ -9,12 +9,12 @@ from __future__ import annotations
 from typing import Any
 
 from app.services import chat_words
+from app.services.routing_service import RULES as RULES
 from app.services.sorting_service import Danger
 
 INTAKE, SAFETY, MEMORY = "Intake Agent", "Safety Agent", "Memory Agent"
 POLICY, DEADLINE, ACTION, EXPLAINER = "Policy Agent", "Deadline Agent", "Action Agent", "Explaining Agent"
 
-RULES = "fixed rules"
 _DANGERS = {
     "self_harm": "somebody may hurt themselves",
     "harm": "somebody may be hurt or threatened",

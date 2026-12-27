@@ -552,7 +552,7 @@ class _Turn:
                 draft["asked"].remove(step)  # They told us more, but the question is still open.
                 draft["repeated"].append(step)
             elif step == "here":
-                draft["elsewhere"] = not place_in(text)
+                draft["elsewhere"] = not self._told_place(text, meaning)
         else:
             if clear and not draft["clear"]:
                 draft["what"] = _cut(text, 90) if draft["words"] else ""  # "Something is broken" was not the problem yet.
@@ -569,16 +569,23 @@ class _Turn:
         if on_card and not said(more, self._what()):
             draft["more"].append(more)
 
+    def _told_place(self, text: str, meaning: str) -> str:
+        """The place in this message. To "Is it where you are now?" most people simply say where it is."""
+        landmark, taluka = place_in(text) or "", taluka_in(text)
+        if self.step not in ("here", "place", "landmark"):
+            return landmark
+        answers = meaning == "answer" and (self.step != "here" or bool(taluka))
+        told = place_told(text, answers=answers) or landmark
+        if taluka and not landmark and (not without_taluka(told, taluka) or "," not in text and len(text.split()) <= 2):
+            return ""  # "No, in Nanded" names only the taluka.
+        return told
+
     def _learn(self, text: str, meaning: str = "") -> str:
         """Take taluka, place and time out of the person's own sentence. Returns the words that were used."""
         draft = self.draft
-        taluka, place, since = taluka_in(text), place_in(text) or "", time_in(text) or ""
+        taluka, place, since = taluka_in(text), self._told_place(text, meaning), time_in(text) or ""
         if taluka and taluka != draft["taluka"]:
             draft.update(taluka=taluka, lat=None, lng=None, area="", spot=False)
-        if self.step in ("place", "landmark"):
-            place = place_told(text, answers=meaning == "answer") or place
-            if taluka and len(text.split()) <= 2:
-                place = place if place_in(text) else ""
         if meaning == "answer" and self.step == "since" and not since:
             since = _cut(text, 60)
         if place and not draft["private"]:

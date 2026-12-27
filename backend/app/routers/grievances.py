@@ -49,7 +49,7 @@ from app.services.access import officer_case, require_may, require_mover
 from app.services.audit_service import record_audit_event, record_audit_events
 from app.services.embedding_service import EmbeddingService
 from app.services.event_bus import get_event_bus
-from app.services.gemini_service import GeminiService
+from app.services.gemini_service import PHOTO_NOT_SEEN, REPAIR_NOT_SEEN, GeminiService
 from app.services.case_lifecycle import (
     FIXED_STATUSES,
     LifecycleError,
@@ -338,6 +338,7 @@ def create_intake_draft(
             attachment_id=body.attachment_id,
             own_words=sorted_from_words,
             joke=reading.joke,
+            by="sarvam-prism" if sorted_from_words else str(analysis.get("by") or cfg.gemini_model),
         ),
     )
 
@@ -450,7 +451,7 @@ def _file_grievance(
     gemini = GeminiService(cfg)
     if signed:
         verified, own_words, joke = signed.confidence, signed.own_words, signed.joke
-        danger, sorted_by = check_danger(cfg, words, categories), "sarvam-prism" if own_words else cfg.gemini_model
+        danger, sorted_by = check_danger(cfg, words, categories), signed.by or ("sarvam-prism" if own_words else cfg.gemini_model)
     else:
         # Edited text, a changed category, or an older app: read the final text again on the server.
         fresh_job = (
@@ -464,14 +465,14 @@ def _file_grievance(
         )
         reading = read_words(cfg, words, categories)
         verified, own_words, joke, danger = None, reading.category_id is not None, reading.joke, reading.danger
-        sorted_by = "sarvam-prism" if own_words else "fixed-rules"
+        sorted_by = "sarvam-prism" if own_words else ai_log.RULES
         if reading.category_id == cat["category_id"]:
             verified = min(reading.confidence, UNSURE) if joke else reading.confidence
         if fresh_job:
             fresh = fresh_job.result()
             english_text = str(fresh.get("english_complaint_text") or english_text)
             if not own_words and fresh["suggested_category_id"] == cat["category_id"]:
-                verified, sorted_by = float(fresh["confidence_score"]), cfg.gemini_model
+                verified, sorted_by = float(fresh["confidence_score"]), str(fresh.get("by") or cfg.gemini_model)
     danger = danger or known_danger or danger
     if not place_known:
         locality = PLACE_NOT_TOLD
@@ -560,7 +561,7 @@ def _file_grievance(
             secret=cfg.jwt_secret,
         )
         steps = list(ai_steps or [])
-        if photo_seen and cfg.has_gemini and not any(step["action"] == "PHOTO_DESCRIBED" for step in steps):
+        if photo_seen and photo_seen != PHOTO_NOT_SEEN and not any(step["action"] == "PHOTO_DESCRIBED" for step in steps):
             steps.append(ai_log.photo_described(cfg.gemini_model, agreed=False))
         moved = cat["category_id"] != body.category_id  # The danger check knew better than the sorter.
         steps += [
@@ -880,15 +881,17 @@ def after_photo(
                 detail="Uploaded after-repair image bytes could not be retrieved.",
             )
         before = repo.get_grievance_media_attachment(grievance_id, "before")
+        old = repo.read_attachment_bytes(before["storage_backend"], before["object_key"]) if before else None
+        compared = GeminiService(cfg).assess_before_after_repair(
+            before=(old, before["content_type"]) if before and old else None,
+            after=(after_bytes, claimed["content_type"]),
+            complaint_summary=case["ai_summary"],
+        )
         yield claimed["attachment_id"], {
             "after_image_url": f"/api/grievances/{grievance_id}/media/after",
-            "ai_verification_assessment": GeminiService(cfg).assess_before_after_repair(
-                before_bytes=repo.read_attachment_bytes(before["storage_backend"], before["object_key"]) if before else None,
-                after_bytes=after_bytes,
-                complaint_summary=case["ai_summary"],
-            ),
+            "ai_verification_assessment": compared,
         }
-        if cfg.has_gemini:
+        if compared != REPAIR_NOT_SEEN:
             record_audit_events(repo, grievance_id, [ai_log.photos_compared(cfg.gemini_model)])
     except Exception:
         repo.release_media_attachment_claim(claimed["attachment_id"])

@@ -382,6 +382,43 @@ def test_the_village_in_the_answer_stays_with_the_landmark(client, language, ans
     assert talk.cases()[0]["broad_location_locality"] == shown
 
 
+@pytest.mark.parametrize(
+    ("language", "answer", "shown"),
+    [
+        ("en", "Taroda village, Nanded", "Taroda village"),
+        ("en", "Taroda, Nanded", "Taroda"),
+        ("en", "No, it is in Taroda village, Nanded", "Taroda village"),
+        ("mr", "तरोडा गाव, नांदेड", "तरोडा गाव"),
+        ("mr", "नाही, तरोडा गावात आहे, नांदेड तालुका", "तरोडा गाव"),
+        ("hi", "तरोडा गाँव, नांदेड", "तरोडा गाँव"),
+    ],
+)
+def test_the_place_as_the_answer_to_where_you_are_now_is_kept(client, language, answer, shown):
+    """The app asks "Is it where you are now?", and most people simply say where it is."""
+    talk = Talk(client, anonymous(client), language)
+    assert buttons(talk.say(HOLE[language])) == ["here", "elsewhere"]
+    reply = talk.say(answer)
+    assert not {"here", "elsewhere"} & {*buttons(reply)}
+    for word in ({"mr": "चार दिवस", "hi": "चार दिन", "en": "four days"}[language], "?"):
+        if reply["draft"]:
+            break
+        reply = talk.say(word)
+    assert shown in reply["draft"]["place"]
+    assert reply["draft"]["taluka_id"] == "Nanded"
+
+
+@pytest.mark.parametrize("answer", ["No, somewhere else", "नाही, दुसरीकडे आहे", "No, in Nanded", "थोडं पुढे आहे"])
+def test_without_a_place_in_the_answer_the_app_asks_for_it(client, answer):
+    talk = Talk(client, anonymous(client), "en" if answer.isascii() else "mr")
+    talk.say(HOLE["en" if answer.isascii() else "mr"])
+    talk.say(answer)
+    reply = talk.say("Taroda village" if answer.isascii() else "तरोडा गाव")
+    if "taluka:Nanded" in buttons(reply):
+        reply = talk.tap("taluka:Nanded")
+    card = reply["draft"] or talk.say("four days" if answer.isascii() else "चार दिवस")["draft"]
+    assert card["place"].startswith("Taroda village" if answer.isascii() else "तरोडा गाव")
+
+
 def test_a_second_answer_never_makes_the_place_shorter(client):
     talk = Talk(client, anonymous(client))
     talk.say("तरोडा गावात शाळेजवळ रस्त्यावर मोठा खड्डा पडलाय")
@@ -981,6 +1018,30 @@ def test_a_sentence_sign_is_no_part_of_a_word(end):
     assert chat_rules.time_in("यह परेशानी एक महीना" + end) == "एक महीना"
     assert place_in("यह जगह है शिव मंदिर के पास" + end) == "शिव मंदिर के पास"
     assert not chat_writer.right_script("पाणी नाही, खूप त्रास है" + end, "mr"), "a Hindi word in a Marathi reply"
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Yes, that is right, register it", "yes ok go ahead", "ok, correct. register it", "हो, बरोबर आहे, नोंदवा", "हो हो, ठीक आहे, करा",
+        "हाँ, ठीक है, दर्ज कर दीजिए", "हाँ, दर्ज करें", "जी हाँ, सही है, दर्ज कर दो",
+    ],
+)
+def test_several_short_words_for_yes_are_still_one_yes(said):
+    """Without a model this is how a person can still say yes in a few more words."""
+    from app.services import chat_rules
+
+    assert chat_rules.whole_message(said) == "yes"
+
+
+@pytest.mark.parametrize(
+    "said",
+    ["ha ha ha", "हा हा हा", "yes but change the place", "yes, near the temple", "हो, पण गाव वेगळं आहे", "right side of the road", "yes no", "ok bye"],
+)
+def test_other_words_beside_the_yes_are_not_a_yes(said):
+    from app.services import chat_rules
+
+    assert chat_rules.whole_message(said) != "yes"
 
 
 @pytest.mark.parametrize(

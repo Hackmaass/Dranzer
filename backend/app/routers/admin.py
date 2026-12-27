@@ -356,7 +356,7 @@ def get_sla_alerts(
     ]
     stats = repo.get_historical_sla_stats()
     return {
-        "alerts": alerts,
+        "alerts": for_office(repo, alerts, officer.scope),
         "historical_category_stats": stats,
     }
 

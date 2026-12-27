@@ -15,21 +15,17 @@
  *
  * Needs Google Chrome and `npm install --no-save playwright-core` (or PLAYWRIGHT_CORE=<folder of the package>).
  */
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
-import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
 
-const driver = process.env.PLAYWRIGHT_CORE;
-const { chromium } = await import(driver ? pathToFileURL(path.join(driver, "index.mjs")).href : "playwright-core");
+import { caller, check, chromium, option, PASSCODE, ROOT, serve, startServer, wait } from "../../tests/browser.mjs";
 
-const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const BACKEND = path.resolve(APP, "../backend");
+const APP = path.join(ROOT, "citizen-app");
 const API = "http://127.0.0.1:18555";
 const WEB = "http://127.0.0.1:18556";
-const PASSCODE = "journey-officer-passcode";
+const call = caller(API);
 
 const WORDS = {
   mr: {
@@ -61,60 +57,11 @@ const WORDS = {
   },
 };
 
-const option = (name) => {
-  const at = process.argv.indexOf(name);
-  return at < 0 ? undefined : process.argv[at + 1];
-};
 const REAL = process.argv.includes("--real");
 const SHOTS = path.resolve(option("--shots") ?? path.join(os.tmpdir(), "nivaran-journey"));
 const LANGUAGES = option("--only")?.split(",") ?? Object.keys(WORDS);
 const PHOTO = option("--photo");
 const WAYS = option("--ways")?.split(",") ?? (REAL ? ["text", "question", ...(PHOTO ? ["photo"] : []), "voice", "talk"] : ["text", "question"]);
-
-const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-function check(truth, message) {
-  if (!truth) throw new Error(message);
-}
-
-async function call(address, { token, method = "GET", body } = {}) {
-  const answer = await fetch(API + address, {
-    method,
-    headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  check(answer.ok, `${method} ${address}: ${answer.status} ${await answer.clone().text()}`);
-  return answer.json();
-}
-
-async function startServer() {
-  const env = {
-    ...process.env, PYTHONUTF8: "1", APP_ENV: "development", DATABASE_URL: "", SUPABASE_URL: "", NOTIFICATION_MODE: "mock",
-    DEMO_OFFICER_PASSCODE: PASSCODE, ALLOWED_ORIGINS: WEB, PUBLIC_BASE_URL: "", LANGFUSE_PUBLIC_KEY: "",
-    LANGFUSE_SECRET_KEY: "", WORK_ORDER_WEBHOOK_URL: "", TWILIO_VERIFY_SERVICE_SID: "", CITIZEN_OTP_PROVIDER: "twilio",
-    ...(REAL ? {} : { GEMINI_API_KEY: "", SARVAM_API_KEY: "", ELEVENLABS_API_KEY: "" }),
-  };
-  const python = path.join(BACKEND, ".venv", process.platform === "win32" ? "Scripts/python.exe" : "bin/python");
-  const server = spawn(python, ["-m", "uvicorn", "app.main:app", "--port", new URL(API).port, "--log-level", "warning"], {
-    cwd: BACKEND, env, stdio: "inherit",
-  });
-  for (let i = 0; i < 80; i++) {
-    if (await call("/api/health").catch(() => null)) return server;
-    await wait(500);
-  }
-  server.kill();
-  throw new Error("The server did not start.");
-}
-
-const KINDS = { ".html": "text/html", ".js": "text/javascript", ".png": "image/png", ".woff2": "font/woff2", ".ico": "image/x-icon", ".json": "application/json" };
-function serve(folder) {
-  const site = http.createServer((request, response) => {
-    const wanted = path.join(folder, decodeURIComponent(new URL(request.url, WEB).pathname));
-    const file = wanted.startsWith(folder) && fs.existsSync(wanted) && fs.statSync(wanted).isFile() ? wanted : path.join(folder, "index.html");
-    response.setHeader("Content-Type", KINDS[path.extname(file)] ?? "application/octet-stream");
-    fs.createReadStream(file).pipe(response);
-  });
-  return new Promise((resolve) => site.listen(Number(new URL(WEB).port), "127.0.0.1", () => resolve(site)));
-}
 
 /** Taps and types like a person, and knows from the server's answer which question is open. */
 class Person {
@@ -398,8 +345,8 @@ if (!web) {
   });
   check(built.status === 0, "The browser build failed.");
 }
-const site = await serve(path.resolve(web));
-const server = await startServer();
+const site = await serve(path.resolve(web), WEB);
+const server = await startServer({ api: API, web: WEB, real: REAL });
 let failed = 0;
 try {
   const browser = await chromium.launch({ channel: "chrome" });
