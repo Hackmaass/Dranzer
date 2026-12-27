@@ -24,6 +24,7 @@ Save it under Settings > Secrets and variables > Actions, then start Actions > C
 |---|---|
 | `DEMO_OFFICER_PASSCODE`, the supervisor's passcode, at least 16 characters | The server keeps its current one |
 | `SARVAM_API_KEY`, natural Marathi, Hindi and English speech | The server keeps its current one |
+| `GEMINI_API_KEY`, photos, explanations and similar cases | The server keeps its current one, also when Google refuses the new one |
 | `TWILIO_API_KEY_SID`, `TWILIO_API_KEY_SECRET`, `TWILIO_VERIFY_SERVICE_SID`, all three for phone login | People sign in without a number |
 | `LANGFUSE_PUBLIC_KEY` (begins with `pk-lf-`) and `LANGFUSE_SECRET_KEY` (begins with `sk-lf-`), the public trace links | Cases have no trace link |
 | `LANGFUSE_BASE_URL`, only for another region than `https://cloud.langfuse.com` | The European address above is used |
@@ -46,6 +47,12 @@ Keep the file private: it contains citizens' contact details.
 ## 3. Build a new Android app
 
 The app has new native parts (secure sign-in storage, speech, icons), so an old installed build will not get them.
+
+## 4. The browser version of the citizen app
+
+It is the Vercel project `nivaran-nanded` (folder `citizen-app`, settings in `citizen-app/vercel.json`), at
+https://nivaran-nanded.vercel.app. The deploy adds this address to `ALLOWED_ORIGINS` on the server. With another address,
+change it in `.github/scripts/prepare_env.sh` too, or the browser refuses to talk to the server.
 
 ## If something goes wrong
 
