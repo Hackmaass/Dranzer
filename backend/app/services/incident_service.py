@@ -13,7 +13,8 @@ import re
 from typing import Any
 import unicodedata
 
-from app.services.district import DISTRICT
+from app.services.district import DEVANAGARI as _DEV, DISTRICT
+from app.services.geo_service import PLACE_NOT_TOLD, PLACE_ON_MAP
 from app.services.routing_service import concepts_in
 
 _DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
@@ -29,10 +30,10 @@ _LANDMARKS = {
     "gurudwara": r"\bgurudwara|गुरुद्वार",
     "police station": r"\bpolice (?:station|chowky)|पोलीस (?:ठाण|स्टेशन|चौकी)|पुलिस (?:थान|स्टेशन|चौकी)",
     "court": r"\bcourt\b|न्यायालय|कोर्ट",
-    "bridge": r"\bbridge|\bflyover|(?<![\u0900-\u097f])पू?ल(?![\u0900-\u097f])|पुलाजवळ|उड्डाणपूल",
+    "bridge": rf"\bbridge|\bflyover|(?<![{_DEV}])पू?ल(?![{_DEV}])|पुलाजवळ|उड्डाणपूल",
     "post office": r"\bpost office|पोस्ट ऑफिस|टपाल कार्यालय|डाकघर",
     "petrol pump": r"\bpetrol pump|\bfuel station|पेट्रोल पंप",
-    "bank": r"\bbank\b|(?<![\u0900-\u097f])बँक|(?<![\u0900-\u097f])बैंक",
+    "bank": rf"\bbank\b|(?<![{_DEV}])बँक|(?<![{_DEV}])बैंक",
     "panchayat office": r"\bpanchayat|पंचायत",
     "park": r"\bpark\b|\bgarden|उद्यान|पार्क",
 }
@@ -69,7 +70,7 @@ class PlaceMatch:
 
 def _sound(word: str) -> str:
     """The consonants of a name, equal for its Latin and Devanagari spelling: Vazirabad = वजिराबाद."""
-    if re.search(r"[\u0900-\u097f]", word):
+    if re.search(rf"[{_DEV}]", word):
         plain = unicodedata.normalize("NFD", word).replace("\u093c", "")
         plain = re.sub(r"(.)\u094d\1", r"\1", plain)
         return "".join(_CONSONANTS.get(ch, "") for ch in plain)
@@ -81,12 +82,14 @@ def _sound(word: str) -> str:
 
 
 def _names(case: dict[str, Any]) -> set[str]:
+    if case.get("broad_location_locality") == PLACE_ON_MAP:
+        return set()  # Our own words, not a name.
     locality = str(case.get("broad_location_locality") or "").lower()
     for pattern in _LANDMARK_RE.values():
         locality = pattern.sub(" ", locality)
     skip = _COMMON_WORDS | set(str(case.get("broad_location_taluka") or "").lower().split())
     skip_sounds = {_sound(str(case.get("broad_location_taluka") or "").lower())}
-    sounds = {_sound(w) for w in re.findall(r"[a-z]+|[\u0900-\u097f]+", locality) if w not in skip}
+    sounds = {_sound(w) for w in re.findall(rf"[a-z]+|[{_DEV}]+", locality) if w not in skip}
     return {s for s in sounds if len(s) >= 2} - skip_sounds
 
 
@@ -148,7 +151,7 @@ def _alike(new: dict[str, Any], old: dict[str, Any]) -> float:
     """How alike the problems are. Across scripts, shared meanings count when the words cannot."""
     score = float(old.get("similarity") or 0.0)
     texts = [str(case.get("raw_complaint_text") or "") for case in (new, old)]
-    if len({bool(re.search(r"[\u0900-\u097f]", text)) for text in texts}) == 2:
+    if len({bool(re.search(rf"[{_DEV}]", text)) for text in texts}) == 2:
         a, b = (concepts_in(text) for text in texts)
         score = max(score, len(a & b) / max(len(a | b), 1))
     return score
@@ -157,6 +160,8 @@ def _alike(new: dict[str, Any], old: dict[str, Any]) -> float:
 def same_incident(new: dict[str, Any], old: dict[str, Any], *, threshold: float) -> bool:
     if new["department_id"] != old["department_id"]:
         return False
+    if PLACE_NOT_TOLD in (new.get("broad_location_locality"), old.get("broad_location_locality")):
+        return False  # Two unknown places are not the same place.
     place = compare_places(new, old)
     if place.value == "different":
         return False

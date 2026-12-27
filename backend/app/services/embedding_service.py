@@ -10,8 +10,12 @@ from google.genai import types
 
 from app.config import Settings
 from app.security import scrub_pii
-from app.services.ai_client import gemini_client
+from app.services.ai_client import ask_twice_if_slow, gemini_client
 from app.services.media_service import decode_audio_payload
+
+
+# Most answers take 0.3 to 0.6 seconds. Now and then one hangs while the next one comes at once.
+_PATIENCE, _SECONDS = 1.2, 6.0
 
 
 def _deterministic_fallback_embedding(text: str, dims: int = 768) -> list[float]:
@@ -45,8 +49,8 @@ class EmbeddingService:
         image_bytes: bytes | None = None,
         image_mime_type: str | None = None,
         task_type: str = "RETRIEVAL_QUERY",
-    ) -> list[float]:
-        """Produce a 768-dim multimodal embedding for RAG and duplicate clustering."""
+    ) -> list[float] | None:
+        """Search numbers for similar cases. None: the service is away, and the search goes by words and place."""
         safe_text = scrub_pii(english_text or "")
         if self._client is None:
             return _deterministic_fallback_embedding(
@@ -69,7 +73,7 @@ class EmbeddingService:
         if not contents:
             contents = ["civic grievance"]
 
-        try:
+        def ask() -> list[float]:
             resp = self._client.models.embed_content(
                 model=self.settings.gemini_embedding_model,
                 contents=contents,
@@ -82,7 +86,5 @@ class EmbeddingService:
             if len(vector) != self.settings.embedding_dimensions or not all(map(math.isfinite, vector)):
                 raise ValueError("The embedding has the wrong shape")
             return vector
-        except Exception:
-            return _deterministic_fallback_embedding(
-                safe_text, dims=self.settings.embedding_dimensions
-            )
+
+        return ask_twice_if_slow(ask, patience=_PATIENCE, seconds=_SECONDS)

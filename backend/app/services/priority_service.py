@@ -51,7 +51,7 @@ def _claimed_people(text: str) -> tuple[int | None, bool]:
 
 
 def explain_priority(
-    *, category: dict[str, Any], text: str = "", linked_reports: int = 1, safety_hold: bool = False
+    *, category: dict[str, Any], text: str = "", linked_reports: int = 1, safety_hold: bool = False, urgent: bool = False
 ) -> dict[str, Any]:
     base = str(category["default_priority"])
     days = int(category["sla_days"])
@@ -60,7 +60,8 @@ def explain_priority(
     def factor(name: str, points: int, value: Any, verified: bool, reason: str) -> dict[str, Any]:
         return {"name": name, "points": points, "value": value, "verified": verified, "reason": reason}
 
-    urgent = bool(_URGENT.search(text))
+    help_now = urgent
+    urgent = help_now or bool(_URGENT.search(text))
     limit = f"The official time limit is {days} day{'s' if days != 1 else ''}."
     factors = [
         factor("severity", _LEVELS.index(base), base, True, f"The official list sets this problem type at {base}."),
@@ -69,7 +70,9 @@ def explain_priority(
             int(urgent),
             days,
             not urgent,
-            f"{limit} The citizen says it is urgent (not checked)." if urgent else limit,
+            f"{limit} Somebody may need help right now (not checked)."
+            if help_now
+            else f"{limit} The citizen says it is urgent (not checked)." if urgent else limit,
         ),
     ]
 
@@ -99,7 +102,7 @@ def explain_priority(
     )
 
     level = _LEVELS.index(base)
-    if protected:
+    if protected or help_now:
         level = max(level, _LEVELS.index("HIGH"))
     elif sum(f["points"] for f in factors[1:]) >= 2 and level < _LEVELS.index("HIGH"):
         level += 1

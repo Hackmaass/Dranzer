@@ -16,6 +16,7 @@ import psycopg
 from app.config import Settings, get_settings
 from app.db import DatabaseRepository, get_repo
 from app.routers.admin import router as admin_router
+from app.routers.chat import router as chat_router
 from app.routers.grievances import router as grievances_router
 from app.routers.media import router as media_router
 from app.routers.reference import router as reference_router
@@ -24,6 +25,8 @@ from app.schemas import (
     CitizenOtpStartRequest,
     CitizenOtpStartResponse,
     CitizenOtpVerifyRequest,
+    CitizenStartRequest,
+    CitizenStartResponse,
     DemoTokenRequest,
     DemoTokenResponse,
     OfficerLoginRequest,
@@ -38,6 +41,7 @@ from app.security import (
     officer_department,
     verify_officer_passcode,
 )
+from app.services import observability
 from app.services.ai_client import provider_health
 from app.services.idempotency import IdempotencyStore
 from app.services.otp_service import CitizenOtpProvider, get_otp_provider
@@ -56,6 +60,7 @@ async def lifespan(app: FastAPI):
     cfg.validate_security_config()
     repo_provider = app.dependency_overrides.get(get_repo, get_repo)
     repo = repo_provider()
+    observability.warm_up(cfg)
     stop_event = asyncio.Event()
     sweeper_task: asyncio.Task[None] | None = None
 
@@ -79,8 +84,9 @@ async def lifespan(app: FastAPI):
                         uploaded_ttl_seconds=cfg.unattached_attachment_ttl_seconds,
                         claiming_ttl_seconds=cfg.stale_claiming_attachment_ttl_seconds,
                     )
-                except Exception:
-                    pass
+                    await asyncio.to_thread(repo.purge_old_chats, days=cfg.chat_keep_days)
+                except Exception as exc:
+                    logger.error("Cleaning up failed (%s)", type(exc).__name__)
 
     if int(cfg.sla_sweep_interval_seconds) > 0:
         sweeper_task = asyncio.create_task(_sla_sweep_loop())
@@ -179,6 +185,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
 
     app.include_router(reference_router)
     app.include_router(media_router)
+    app.include_router(chat_router)
     app.include_router(grievances_router)
     app.include_router(admin_router)
     app.include_router(webhooks_router)
@@ -268,6 +275,45 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         return CitizenOtpStartResponse(
             status="pending",
             message="If the phone number is valid, a verification code has been sent.",
+        )
+
+    @app.post("/api/auth/citizen/start", response_model=CitizenStartResponse, tags=["auth"])
+    def start_citizen(
+        body: CitizenStartRequest,
+        request: Request,
+        cfg: Settings = Depends(get_settings),
+        otp_provider: CitizenOtpProvider = Depends(get_otp_provider),
+    ) -> CitizenStartResponse:
+        """Ask for a code when this server can send one. If not, let the person in with a new, empty identity."""
+        if otp_provider.is_ready():
+            start_citizen_otp(CitizenOtpStartRequest(phone=body.phone), request, cfg, otp_provider)
+            return CitizenStartResponse(status="code_sent")
+        try:
+            contact_phone = normalize_e164_phone(body.phone)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+        allowed, retry_after = anonymous_session_limiter.consume_attempt(f"anon:{extract_client_ip(request, cfg)}")
+        if not allowed:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many new sessions. Please wait before trying again.",
+                headers={"Retry-After": str(retry_after)},
+            )
+        display_name = (body.name or "").strip() or "Citizen"
+        token = create_access_token(
+            user_id=str(uuid.uuid4()),
+            role="citizen",
+            auth_type="unverified",
+            display_name=display_name,
+            contact_phone=contact_phone,
+            settings=cfg,
+            expires_hours=cfg.citizen_token_expire_hours,
+        )
+        return CitizenStartResponse(
+            status="signed_in",
+            session=DemoTokenResponse(
+                access_token=token, role="citizen", display_name=display_name, auth_type="unverified", is_anonymous=False
+            ),
         )
 
     @app.post("/api/auth/citizen/otp/verify", response_model=DemoTokenResponse, tags=["auth"])

@@ -163,6 +163,7 @@ class DatabaseRepository:
         self._submission_keys: dict[tuple[str, str], str] = {}
         self._supervisor_alerts: dict[tuple[str, str, int], dict[str, Any]] = {}
         self._media_attachments: dict[str, dict[str, Any]] = {}
+        self._chats: dict[str, dict[str, Any]] = {}
         self._grievance_counter = 0
 
         if settings.has_postgres:
@@ -226,7 +227,7 @@ class DatabaseRepository:
     def _memory_copy(self) -> dict[str, Any]:
         names = (
             "_vault", "_duplicate_groups", "_grievances", "_work_orders", "_audit_logs", "_notifications",
-            "_submission_keys", "_supervisor_alerts", "_media_attachments",
+            "_submission_keys", "_supervisor_alerts", "_media_attachments", "_chats",
         )
         copy = {}
         for name in names:
@@ -1255,7 +1256,7 @@ class DatabaseRepository:
                       AND created_at >= NOW() - make_interval(days => %(days)s)
                       AND status <> 'Closed' AND NOT ai_auto_closed AND NOT sensitive
                       AND policy_gate_reason NOT LIKE '%%SAFETY_SCREEN_HOLD%%'
-                      AND policy_gate_reason NOT LIKE '%%INTEGRITY\_%%'
+                      AND policy_gate_reason NOT LIKE '%%INTEGRITY\\_%%'
                     ORDER BY (category_id = %(cat)s) DESC NULLS LAST, similarity DESC, created_at DESC
                     LIMIT %(top)s
                     """,
@@ -1433,8 +1434,8 @@ class DatabaseRepository:
                             """
                             INSERT INTO citizen_vault (
                                 vault_id, auth_user_id, anonymized_alias, full_name, phone, email,
-                                precise_address, precise_lat, precise_lng
-                            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                                precise_address, precise_lat, precise_lng, contact_phone
+                            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                             """,
                             (
                                 vault_payload["vault_id"],
@@ -1446,6 +1447,7 @@ class DatabaseRepository:
                                 vault_payload["precise_address"],
                                 vault_payload["precise_lat"],
                                 vault_payload["precise_lng"],
+                                vault_payload.get("contact_phone"),
                             ),
                         )
                     row = conn.execute(
@@ -1463,7 +1465,7 @@ class DatabaseRepository:
                             sla_days, due_at, sla_risk_score, sla_alert_status,
                             langfuse_trace_id, langfuse_trace_url,
                             resolution_actor, resolution_text, ai_auto_closed,
-                            embedding
+                            embedding, case_notes
                         ) VALUES (
                             %(grievance_id)s, %(vault_id)s, %(duplicate_group_id)s,
                             %(original_language)s, %(raw_complaint_text)s, %(english_complaint_text)s,
@@ -1477,13 +1479,14 @@ class DatabaseRepository:
                             %(sla_days)s, %(due_at)s, %(sla_risk_score)s, %(sla_alert_status)s,
                             %(langfuse_trace_id)s, %(langfuse_trace_url)s,
                             %(resolution_actor)s, %(resolution_text)s, %(ai_auto_closed)s,
-                            %(embedding)s
+                            %(embedding)s, %(case_notes_json)s
                         )
                         RETURNING *
                         """,
                         {
                             **record,
                             "retrieved_case_ids_json": Jsonb(record.get("retrieved_case_ids", [])),
+                            "case_notes_json": Jsonb(record.get("case_notes") or {}),
                         },
                     ).fetchone()
                     if normalized_att_id is not None:
@@ -1524,6 +1527,7 @@ class DatabaseRepository:
                     "created_at": now,
                 }
             stored = {
+                "case_notes": {},
                 **record,
                 "after_image_url": None,
                 "ai_verification_assessment": None,
@@ -1658,7 +1662,8 @@ class DatabaseRepository:
                         set_parts = [f"{k} = %s" for k in updates]
                         set_parts.append("updated_at = NOW()")
                         same = "".join(f" AND {k} IS NOT DISTINCT FROM %s" for k in only_if or {})
-                        params = [*updates.values(), grievance_id, *(only_if or {}).values()]
+                        values = [Jsonb(v) if isinstance(v, dict) else v for v in updates.values()]
+                        params = [*values, grievance_id, *(only_if or {}).values()]
                         sql = f"UPDATE grievances SET {', '.join(set_parts)} WHERE grievance_id = %s{same} RETURNING *"
                         row = conn.execute(sql, params).fetchone()
                     else:
@@ -1994,6 +1999,63 @@ class DatabaseRepository:
                 ).fetchone()
                 return row["grievance_id"] if row else None
         return self._submission_keys.get((owner, key))
+
+    # ------------------------------------------------------------------
+    # The open conversation of a citizen
+    # ------------------------------------------------------------------
+    def get_chat(self, owner: str) -> tuple[int, dict[str, Any]] | None:
+        """(version, conversation), or None when this person has not written yet."""
+        if self._pool is not None:
+            with self._connection() as conn:
+                row = conn.execute("SELECT version, state FROM citizen_chats WHERE auth_user_id = %s", (owner,)).fetchone()
+                return (row["version"], row["state"]) if row else None
+        with self._lock:
+            row = self._chats.get(owner)
+            return (row["version"], json.loads(row["state"])) if row else None
+
+    def save_chat(self, owner: str, state: dict[str, Any], version: int) -> bool:
+        """Save what was read as ``version`` (0 for a new conversation). False: somebody else saved in between."""
+        text = json.dumps(state, ensure_ascii=False)
+        if self._pool is not None:
+            with self._connection() as conn:
+                if version == 0:
+                    done = conn.execute(
+                        "INSERT INTO citizen_chats (auth_user_id, state) VALUES (%s, %s::jsonb) ON CONFLICT DO NOTHING",
+                        (owner, text),
+                    )
+                else:
+                    done = conn.execute(
+                        "UPDATE citizen_chats SET state = %s::jsonb, version = version + 1, updated_at = NOW()"
+                        " WHERE auth_user_id = %s AND version = %s",
+                        (text, owner, version),
+                    )
+                return done.rowcount == 1
+        with self._lock:
+            row = self._chats.get(owner)
+            if (row["version"] if row else 0) != version:
+                return False
+            self._chats[owner] = {"version": version + 1, "state": text, "updated_at": datetime.now(timezone.utc)}
+            return True
+
+    def delete_chat(self, owner: str) -> None:
+        if self._pool is not None:
+            with self._connection() as conn:
+                conn.execute("DELETE FROM citizen_chats WHERE auth_user_id = %s", (owner,))
+            return
+        with self._lock:
+            self._chats.pop(owner, None)
+
+    def purge_old_chats(self, *, days: int) -> int:
+        """Forget conversations nobody continued. Filed cases stay. Returns how many were deleted."""
+        limit = datetime.now(timezone.utc) - timedelta(days=days)
+        if self._pool is not None:
+            with self._connection() as conn:
+                return conn.execute("DELETE FROM citizen_chats WHERE updated_at < %s", (limit,)).rowcount
+        with self._lock:
+            old = [owner for owner, row in self._chats.items() if row["updated_at"] < limit]
+            for owner in old:
+                del self._chats[owner]
+            return len(old)
 
     def create_supervisor_alert(self, grievance_id: str, level: str, reopened_count: int) -> bool:
         """Returns False when the supervisor was already told about this."""

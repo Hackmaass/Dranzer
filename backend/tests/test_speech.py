@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -24,20 +25,21 @@ def _fresh_providers():
 
 @pytest.fixture()
 def sarvam(settings, monkeypatch):
-    """A fake Sarvam. Tests set the reply; every request is recorded."""
+    """A fake Sarvam. Tests set the reply (JSON or raw sound); every request is recorded."""
     settings.sarvam_api_key = "fake-key"
     calls: list[tuple[str, dict]] = []
-    replies: dict[str, tuple[int, dict]] = {}
+    replies: dict[str, tuple[int, dict | bytes]] = {}
 
     def post(url, **kwargs):
         calls.append((url, kwargs))
-        name = url.rsplit("/", 1)[1]
+        name = url.removeprefix("https://api.sarvam.ai/")
         if name not in replies:
             raise httpx.ConnectTimeout("timeout")
         code, body = replies[name]
-        return httpx.Response(code, json=body, request=httpx.Request("POST", url))
+        content = {"content": body} if isinstance(body, bytes) else {"json": body}
+        return httpx.Response(code, **content, request=httpx.Request("POST", url))
 
-    monkeypatch.setattr(sarvam_service.httpx, "post", post)
+    monkeypatch.setattr(sarvam_service, "_client", lambda: SimpleNamespace(post=post))
     return calls, replies
 
 
@@ -113,7 +115,7 @@ def test_bad_audio_does_not_pause_the_service(settings, sarvam):
 @pytest.mark.parametrize("language,code", [("mr", "mr-IN"), ("hi", "hi-IN"), ("en", "en-IN")])
 def test_text_is_spoken_in_three_languages(client, citizen_headers, sarvam, language, code):
     calls, replies = sarvam
-    replies["text-to-speech"] = (200, {"audios": [base64.b64encode(MP3).decode()]})
+    replies["text-to-speech/stream"] = (200, MP3)
     text = "Status is known." if language == "en" else "नमस्कार"
     res = client.post("/api/tts", headers=citizen_headers, json={"text": text, "language": language})
     assert res.status_code == 200 and res.content == MP3
@@ -123,10 +125,10 @@ def test_text_is_spoken_in_three_languages(client, citizen_headers, sarvam, lang
     assert f"_{language}_" in calls[0][1]["json"]["speaker"]
 
 
-@pytest.mark.parametrize("reply", [(402, {}), (429, {}), (200, {"audios": []}), (200, {"audios": ["bm90IGF1ZGlv"]}), None])
+@pytest.mark.parametrize("reply", [(402, {}), (429, {}), (200, b""), (200, b"not audio"), None])
 def test_the_phone_speaks_when_sarvam_cannot(client, citizen_headers, sarvam, reply):
     if reply:
-        sarvam[1]["text-to-speech"] = reply
+        sarvam[1]["text-to-speech/stream"] = reply
     res = client.post("/api/tts", headers=citizen_headers, json={"text": "नमस्कार", "language": "mr"})
     assert res.status_code == 503
     assert res.json()["detail"] == {"code": "SPEECH_UNAVAILABLE", "text": "नमस्कार", "language": "mr"}
@@ -141,6 +143,6 @@ def test_marathi_is_never_read_by_a_voice_that_does_not_know_it(settings, monkey
 
 
 def test_nothing_is_sent_without_a_key(settings, monkeypatch):
-    monkeypatch.setattr(sarvam_service.httpx, "post", lambda *a, **k: pytest.fail("no key, no call"))
+    monkeypatch.setattr(sarvam_service, "_client", lambda: pytest.fail("no key, no call"))
     assert sarvam_service.transcribe(settings, b"\x00" * 4000, "audio/mp4", "mr", seconds=5) is None
     assert sarvam_service.speak(settings, "नमस्कार", "mr") is None

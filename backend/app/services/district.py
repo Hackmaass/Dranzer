@@ -7,6 +7,8 @@ from pathlib import Path
 from pydantic import BaseModel, Field
 
 DISTRICT_FILE = Path(__file__).resolve().parents[3] / "data" / "district.json"
+# The letters of Marathi and Hindi, for the inside of [...]. "।" ends a sentence and belongs to no word.
+DEVANAGARI = "\u0900-\u0963\u0966-\u097f"
 
 
 class DistrictName(BaseModel):
@@ -18,6 +20,7 @@ class DistrictName(BaseModel):
 class Taluka(BaseModel):
     name: str = Field(min_length=1)
     local_name: str = Field(min_length=1)
+    also: list[str] = Field(default_factory=list, exclude=True)  # Other ways people write it.
     lat: float = Field(ge=-90, le=90)
     lng: float = Field(ge=-180, le=180)
 

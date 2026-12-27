@@ -57,7 +57,7 @@ def main() -> int:
             "Langfuse traces",
             cfg.langfuse_public_key and cfg.langfuse_secret_key,
             lambda: httpx.get(
-                f"{cfg.langfuse_host.rstrip('/')}/api/public/projects",
+                f"{cfg.langfuse_address}/api/public/projects",
                 auth=(cfg.langfuse_public_key.strip(), cfg.langfuse_secret_key.strip()),
                 timeout=20,
             ),

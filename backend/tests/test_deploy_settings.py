@@ -13,10 +13,20 @@ ROOT = Path(__file__).resolve().parents[2]
 FROM_GITHUB = [
     "DEMO_OFFICER_PASSCODE",
     "SARVAM_API_KEY",
+    "GEMINI_API_KEY",
     "TWILIO_API_KEY_SID",
     "TWILIO_API_KEY_SECRET",
     "TWILIO_VERIFY_SERVICE_SID",
+    "LANGFUSE_PUBLIC_KEY",
+    "LANGFUSE_SECRET_KEY",
+    "LANGFUSE_BASE_URL",
 ]
+# Langfuse keys are told apart by how they begin.
+MADE_UP = {
+    "LANGFUSE_PUBLIC_KEY": "pk-lf-a-new-made-up-value",
+    "LANGFUSE_SECRET_KEY": "sk-lf-a-new-made-up-value",
+    "LANGFUSE_BASE_URL": "https://made-up.langfuse.invalid",
+}
 OLD_ENV = """APP_ENV=production
 JWT_SECRET=made-up-made-up-made-up-made-up-1
 CITIZEN_IDENTITY_PEPPER=made-up-made-up-made-up-made-up-2
@@ -33,6 +43,12 @@ DEMO_OFFICER_PASSCODE=the-old-made-up-passcode
 DOCKER = """#!/usr/bin/env bash
 echo "$*" >> "$HOME/docker-calls"
 case "$*" in *validate_security_config*) [ -z "${BAD_SETTINGS:-}" ] ;; *) echo an-answer ;; esac
+"""
+# Google, asked whether it knows the new Gemini key.
+CURL = """#!/usr/bin/env bash
+echo "$*" >> "$HOME/curl-calls"
+cat > "$HOME/curl-input"
+printf %s "${GOOGLE_SAYS:-200}"
 """
 
 
@@ -56,12 +72,15 @@ class Server:
             (scripts / script.name).write_bytes(script.read_bytes().replace(b"\r\n", b"\n"))
         (self.app / ".env").write_bytes(OLD_ENV.encode())
         (home / "tools").mkdir()
-        (home / "tools/docker").write_bytes(DOCKER.encode())
-        (home / "tools/docker").chmod(0o755)
+        for name, script in (("docker", DOCKER), ("curl", CURL)):
+            (home / "tools" / name).write_bytes(script.encode())
+            (home / "tools" / name).chmod(0o755)
+        # Bash on Windows puts its own programs first. This is read at the start of every script.
+        (home / "first.sh").write_bytes(b'export PATH="$HOME/tools:$PATH"\n')
 
     def deploy(self, **secrets: str) -> subprocess.CompletedProcess:
-        path = f"{self.home / 'tools'}{os.pathsep}{os.environ['PATH']}"
-        env = {**os.environ, "HOME": str(self.home), "PATH": path, **dict.fromkeys(FROM_GITHUB, ""), **secrets}
+        pretend = {"HOME": str(self.home), "BASH_ENV": str(self.home / "first.sh")}
+        env = {**os.environ, **pretend, **dict.fromkeys(FROM_GITHUB, ""), **secrets}
         script = str(self.app / ".github/scripts/ec2_deploy.sh")
         return subprocess.run(
             [BASH, script, "true", "false"], env=env, capture_output=True, encoding="utf-8", errors="replace", timeout=90
@@ -90,7 +109,7 @@ def server(tmp_path: Path) -> Server:
 
 
 def test_github_secrets_replace_the_servers_values(server: Server) -> None:
-    new = {name: f"a-new-made-up-value-{number}" for number, name in enumerate(FROM_GITHUB)}
+    new = {name: f"a-new-made-up-value-{number}" for number, name in enumerate(FROM_GITHUB)} | MADE_UP
     run = server.deploy(**new)
     assert run.returncode == 0, run.stdout + run.stderr
     now = dotenv_values(server.app / ".env", interpolate=False)
@@ -100,10 +119,36 @@ def test_github_secrets_replace_the_servers_values(server: Server) -> None:
     assert "a-new-made-up-value" not in run.stdout + run.stderr
 
 
+def test_the_browser_version_of_the_app_may_call_the_server(server: Server) -> None:
+    address = "https://nivaran-nanded.vercel.app"
+    old = f"{OLD_ENV}ALLOWED_ORIGINS=https://dashboard.invalid,http://localhost:8081\n"
+    (server.app / ".env").write_bytes(old.encode())
+    for _ in range(2):  # The second deploy changes nothing any more.
+        assert server.deploy().returncode == 0
+        assert server.env_text == f"{old}ALLOWED_ORIGINS=https://dashboard.invalid,http://localhost:8081,{address}\n"
+
+
 def test_a_missing_secret_keeps_the_servers_value(server: Server) -> None:
     run = server.deploy(DEMO_OFFICER_PASSCODE="  \n")
     assert run.returncode == 0, run.stdout + run.stderr
     assert server.env_text == OLD_ENV
+
+
+@pytest.mark.parametrize("answer", ["400", "401", "403", "000"])
+def test_a_gemini_key_that_google_does_not_accept_is_not_copied(server: Server, answer: str) -> None:
+    run = server.deploy(GEMINI_API_KEY="a-made-up-gemini-key", SARVAM_API_KEY="a-new-made-up-value", GOOGLE_SAYS=answer)
+    assert run.returncode == 0, run.stdout + run.stderr
+    now = dotenv_values(server.app / ".env", interpolate=False)
+    assert "GEMINI_API_KEY" not in now and now["SARVAM_API_KEY"] == "a-new-made-up-value"
+    assert "::warning::" in run.stdout and "GEMINI_API_KEY" in run.stdout
+
+
+def test_a_good_gemini_key_is_copied_and_never_shown(server: Server) -> None:
+    run = server.deploy(GEMINI_API_KEY="a-made-up-gemini-key")
+    assert dotenv_values(server.app / ".env", interpolate=False)["GEMINI_API_KEY"] == "a-made-up-gemini-key"
+    assert "a-made-up-gemini-key" in (server.home / "curl-input").read_text(), "Google was asked about this key"
+    seen = run.stdout + run.stderr + (server.home / "curl-calls").read_text()
+    assert "a-made-up-gemini-key" not in seen, "other programs on the server could read a command line"
 
 
 @pytest.mark.parametrize("passcode", ["fifteen-letters", "   too-short   \n"])
@@ -120,6 +165,23 @@ def test_special_characters_in_the_passcode_arrive_unchanged(server: Server) -> 
     passcode = 'Nanded $made #up "2026"'
     assert server.deploy(DEMO_OFFICER_PASSCODE=f" {passcode}\n").returncode == 0
     assert server.env_text == f"{OLD_ENV}DEMO_OFFICER_PASSCODE='{passcode}'\n"
+
+
+@pytest.mark.parametrize(
+    "name, wrong",
+    [
+        ("LANGFUSE_PUBLIC_KEY", "cmmadeupprojectid0000000"),
+        ("LANGFUSE_PUBLIC_KEY", "sk-lf-made-up"),
+        ("LANGFUSE_SECRET_KEY", "pk-lf-made-up"),
+    ],
+)
+def test_a_project_id_instead_of_a_langfuse_key_is_not_copied(server: Server, name: str, wrong: str) -> None:
+    """Traces are not worth stopping a deploy for, but the wrong value must be easy to notice."""
+    run = server.deploy(**{**MADE_UP, name: wrong})
+    assert run.returncode == 0, run.stdout + run.stderr
+    now = dotenv_values(server.app / ".env", interpolate=False)
+    assert name not in now and all(now[other] == value for other, value in MADE_UP.items() if other != name)
+    assert f"::warning::{name}" in run.stdout and "API Keys" in run.stdout and wrong not in run.stdout + run.stderr
 
 
 @pytest.mark.parametrize("sign", ["'", "\\", "\n"])

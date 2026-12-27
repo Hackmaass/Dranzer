@@ -33,8 +33,9 @@ class Settings(BaseSettings):
     # One passcode per department desk: "D002:passcode, D016:passcode". demo_officer_passcode is the supervisor.
     department_officer_passcodes: str = ""
     officer_token_expire_hours: int = 8
-    citizen_token_expire_hours: int = 24
-    anonymous_token_expire_hours: int = 8
+    # A complaint can take weeks, and nobody should lose sight of it because a session ran out.
+    citizen_token_expire_hours: int = 24 * 90
+    anonymous_token_expire_hours: int = 24 * 90
     officer_login_max_attempts: int = 5
     officer_login_window_seconds: int = 300
     citizen_otp_max_attempts: int = 5
@@ -48,7 +49,7 @@ class Settings(BaseSettings):
     media_upload_window_seconds: int = 300
     # Calls that spend Gemini, Sarvam or ElevenLabs credit. The network limit is higher because
     # many people can share one address (public Wi-Fi, mobile networks).
-    ai_requests_per_user: int = 30
+    ai_requests_per_user: int = 60  # A person who talks with the helper sends about one message every ten seconds.
     ai_requests_per_network: int = 300
     ai_requests_window_seconds: int = 300
     max_unattached_attachments_per_user: int = 5
@@ -90,6 +91,14 @@ class Settings(BaseSettings):
     sarvam_api_key: str = ""
     sarvam_timeout_seconds: float = 12.0
 
+    # The citizen chat. Which model words the replies first ("sarvam" or "gemini"); the other one helps when it is slow.
+    chat_writer: str = "sarvam"
+    chat_writer_seconds: float = 3.5
+    chat_keep_days: int = 90  # A conversation that nobody continued is deleted after this time.
+
+    # Google Maps: names the area of a GPS point. The chat works without it.
+    google_maps_api_key: str = ""
+
     # ElevenLabs TTS
     elevenlabs_api_key: str = ""
     elevenlabs_voice_id: str = "JBFqnCBsd6RMkjVDRZzb"
@@ -98,6 +107,8 @@ class Settings(BaseSettings):
     # Langfuse Observability
     langfuse_public_key: str = ""
     langfuse_secret_key: str = ""
+    # The address is only needed for another region. Langfuse calls it LANGFUSE_BASE_URL, older versions LANGFUSE_HOST.
+    langfuse_base_url: str = ""
     langfuse_host: str = "https://cloud.langfuse.com"
 
     # Citizen Notifications
@@ -147,6 +158,10 @@ class Settings(BaseSettings):
         return bool(self.sarvam_api_key.strip()) and not is_placeholder_secret(self.sarvam_api_key)
 
     @property
+    def has_google_maps(self) -> bool:
+        return bool(self.google_maps_api_key.strip()) and not is_placeholder_secret(self.google_maps_api_key)
+
+    @property
     def has_elevenlabs(self) -> bool:
         return bool(self.elevenlabs_api_key.strip())
 
@@ -161,6 +176,10 @@ class Settings(BaseSettings):
     @property
     def has_modal(self) -> bool:
         return bool(self.modal_ml_endpoint.strip())
+
+    @property
+    def langfuse_address(self) -> str:
+        return (self.langfuse_base_url.strip() or self.langfuse_host.strip()).rstrip("/")
 
     @property
     def has_langfuse(self) -> bool:

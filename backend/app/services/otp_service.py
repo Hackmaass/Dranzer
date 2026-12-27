@@ -21,6 +21,9 @@ _SERVICE_SID_RE = re.compile(r"^VA[0-9a-fA-F]{32}$")
 class CitizenOtpProvider(Protocol):
     """Abstraction over SMS OTP verification to allow deterministic test injection."""
 
+    def is_ready(self) -> bool:
+        ...
+
     def start_verification(self, phone_e164: str) -> None:
         ...
 
@@ -48,6 +51,13 @@ class TwilioVerifyProvider:
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="Citizen OTP verification provider configuration is invalid.",
             )
+
+    def is_ready(self) -> bool:
+        try:
+            self._require_configured()
+        except HTTPException:
+            return False
+        return True
 
     def start_verification(self, phone_e164: str) -> None:
         self._require_configured()
@@ -157,6 +167,9 @@ class DevMockOtpProvider:
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="Development mock OTP code is not configured.",
             )
+
+    def is_ready(self) -> bool:
+        return True
 
     @staticmethod
     def _prune_expired_locked(now: float) -> None:

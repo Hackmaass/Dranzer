@@ -13,7 +13,7 @@ from app.config import Settings
 from app.db import DatabaseRepository
 from app.security import twilio_signature
 from app.services.gemini_service import GeminiService
-from app.services.routing_service import alleges_corruption, sign_draft, suggest_route
+from app.services.routing_service import alleges_corruption, screen_safety, sign_draft, suggest_route
 
 
 def _user_id(headers: dict[str, str]) -> str:
@@ -287,3 +287,23 @@ def test_queue_shows_old_critical_case_before_newer_routine_cases(
     for text in ("Garbage is dumped in the open plot.", "Ration shop gives less grain."):
         _submit(client, citizen_headers, text, "C007" if "Garbage" in text else "C025")
     assert repo.list_grievances(limit=1)[0]["grievance_id"] == critical["grievance_id"]
+
+
+@pytest.mark.parametrize(
+    "text, category_id",
+    [
+        ("मुझे रोज़ पीटता है मेरा पति", "C017"),
+        ("रोज़ मारता है मेरा पति", "C017"),
+        ("सड़क पर गिरा है बिजली का तार", "C010"),
+        ("तलाठी मांगता है रिश्वत", None),
+    ],
+)
+@pytest.mark.parametrize("end", ["", ".", "।", "॥", " ।", "?"])
+def test_a_sentence_sign_hides_no_danger(repo: DatabaseRepository, text: str, category_id: str | None, end: str) -> None:
+    """Hindi speech recognition ends every sentence with "।". It is not a letter of the last word."""
+    found = screen_safety(text + end, repo.get_categories())
+    assert (found and found.category_id) == category_id
+    if category_id is None:
+        assert alleges_corruption(text + end)
+    else:
+        assert ("spouse" in found.signals) == (category_id == "C017") and ("wire" in found.signals) == (category_id == "C010")

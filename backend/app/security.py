@@ -25,6 +25,11 @@ ALGORITHM = "HS256"
 bearer_scheme = HTTPBearer(auto_error=False)
 
 
+# "unverified": the person gave a number, but nobody checked that it is theirs.
+AuthType = Literal["registered", "unverified", "anonymous", "officer"]
+_CITIZEN_TYPES = {"registered", "unverified", "anonymous"}
+
+
 @dataclass(frozen=True)
 class AuthenticatedUser:
     """Represents the verified caller extracted from a JWT token."""
@@ -34,8 +39,9 @@ class AuthenticatedUser:
     display_name: str
     phone: str | None = None
     department_id: str | None = None
-    auth_type: Literal["registered", "anonymous", "officer"] | None = None
+    auth_type: AuthType | None = None
     is_anonymous: bool = False
+    contact_phone: str | None = None  # Told by the person, not checked. Never opens anything and is never messaged.
 
     def __post_init__(self) -> None:
         resolved = self.auth_type
@@ -48,12 +54,14 @@ class AuthenticatedUser:
         if self.role == "officer":
             if resolved != "officer" or self.is_anonymous:
                 raise ValueError("Officer identity must have auth_type='officer' and is_anonymous=False.")
-        elif resolved not in {"registered", "anonymous"}:
-            raise ValueError("Citizen identity must use auth_type 'registered' or 'anonymous'.")
+        elif resolved not in _CITIZEN_TYPES:
+            raise ValueError("Citizen identity must use a citizen auth_type.")
         elif self.is_anonymous != (resolved == "anonymous"):
             raise ValueError("Citizen is_anonymous flag must match auth_type.")
-        if self.is_anonymous and self.phone is not None:
-            raise ValueError("Anonymous identities cannot carry a verified phone number.")
+        if resolved in {"anonymous", "unverified"} and self.phone is not None:
+            raise ValueError("Anonymous and unverified identities cannot carry a verified phone number.")
+        if self.contact_phone is not None and resolved != "unverified":
+            raise ValueError("Only an unverified identity carries an unchecked number.")
 
 
 def create_access_token(
@@ -61,8 +69,9 @@ def create_access_token(
     user_id: str,
     role: Literal["citizen", "officer"],
     display_name: str,
-    auth_type: Literal["registered", "anonymous", "officer"],
+    auth_type: AuthType,
     phone: str | None = None,
+    contact_phone: str | None = None,
     department_id: str | None = None,
     settings: Settings | None = None,
     expires_hours: int = 24,
@@ -74,10 +83,10 @@ def create_access_token(
             raise ValueError("Officer tokens must specify auth_type='officer'.")
         is_anon = False
     else:
-        if auth_type not in {"registered", "anonymous"}:
-            raise ValueError("Citizen tokens must specify auth_type 'registered' or 'anonymous'.")
+        if auth_type not in _CITIZEN_TYPES:
+            raise ValueError("Citizen tokens must specify a citizen auth_type.")
         is_anon = auth_type == "anonymous"
-        if not is_anon and (not phone or not phone.strip()):
+        if auth_type == "registered" and (not phone or not phone.strip()):
             raise ValueError("Registered citizen tokens require a verified phone number.")
 
     now = datetime.now(timezone.utc)
@@ -87,7 +96,8 @@ def create_access_token(
         "auth_type": auth_type,
         "is_anonymous": is_anon,
         "name": display_name,
-        "phone": None if is_anon else phone,
+        "phone": phone if auth_type in {"registered", "officer"} else None,
+        **({"contact_phone": contact_phone} if auth_type == "unverified" and contact_phone else {}),
         "department_id": department_id,
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(hours=expires_hours)).timestamp()),
@@ -138,10 +148,10 @@ def decode_access_token(token: str, settings: Settings | None = None) -> Authent
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Inconsistent officer authentication claims",
             )
-        resolved_auth_type: Literal["registered", "anonymous", "officer"] = "officer"
+        resolved_auth_type: AuthType = "officer"
         is_anon = False
     else:
-        if raw_auth_type not in {"registered", "anonymous"} or not isinstance(raw_anon, bool):
+        if raw_auth_type not in _CITIZEN_TYPES or not isinstance(raw_anon, bool):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Malformed citizen authentication claims",
@@ -151,12 +161,12 @@ def decode_access_token(token: str, settings: Settings | None = None) -> Authent
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Inconsistent citizen authentication claims",
             )
-        if raw_anon and raw_phone is not None:
+        if raw_auth_type != "registered" and raw_phone is not None:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Anonymous citizen token cannot contain a phone claim",
+                detail="Only a verified citizen token can contain a phone claim",
             )
-        if not raw_anon and (not isinstance(raw_phone, str) or not raw_phone.strip()):
+        if raw_auth_type == "registered" and (not isinstance(raw_phone, str) or not raw_phone.strip()):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Registered citizen token missing verified phone claim",
@@ -172,6 +182,7 @@ def decode_access_token(token: str, settings: Settings | None = None) -> Authent
         department_id=payload.get("department_id"),
         auth_type=resolved_auth_type,
         is_anonymous=is_anon,
+        contact_phone=str(payload["contact_phone"]) if resolved_auth_type == "unverified" and payload.get("contact_phone") else None,
     )
 
 

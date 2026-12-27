@@ -2,8 +2,9 @@ import React, { useState } from "react";
 import { Linking, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { citizenApi, type CategoryItem, type CitizenGrievance } from "../api/client";
 import { AuthenticatedTicketImage } from "../components/AuthenticatedTicketImage";
-import { TtsPlayButton } from "../components/TtsPlayButton";
+import { ListenButton } from "../components/ListenButton";
 import { Button, Notice } from "../components/ui";
+import { useReader } from "../chat/useTalk";
 import { useCitizenAuth } from "../context/CitizenAuthContext";
 import {
   categoryName,
@@ -29,6 +30,7 @@ interface TicketDetailScreenProps {
 export function TicketDetailScreen({ ticket, language, categories, onBack, onChanged }: TicketDetailScreenProps) {
   const { baseUrl, getSessionId, isSessionCurrent, getActiveToken } = useCitizenAuth();
   const t = TRANSLATIONS[language];
+  const reader = useReader(language);
   const [reopening, setReopening] = useState(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -138,10 +140,17 @@ export function TicketDetailScreen({ ticket, language, categories, onBack, onCha
           </View>
         ) : null}
         {error ? <Notice tone="attention">{typeof error === "string" ? t[error] : errorText(error, language)}</Notice> : null}
-        <TtsPlayButton
-          language={language}
-          text={`${name}. ${status.label}. ${status.sentence} ${open ? `${t.targetDate}: ${formatDate(ticket.due_at, language)}.` : ""}`}
+        <ListenButton
+          t={t}
+          on={reader.reading !== null}
+          onPress={() =>
+            void reader.read(
+              ticket.grievance_id,
+              `${name}. ${status.label}. ${status.sentence} ${open ? `${t.targetDate}: ${formatDate(ticket.due_at, language)}.` : ""}`
+            )
+          }
         />
+        {reader.silent ? <Text style={ui.small}>{t.noVoice}</Text> : null}
       </View>
 
       {ticket.resolution_text && (stage === "fixed" || stage === "closed") ? (

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.services.routing_service import UNSURE, fallback_category_id
+from app.services.routing_service import UNSURE, concepts_in, fallback_category_id
 
 NOT_HEARD = "[Voice recording needs manual text verification]"
 
@@ -18,6 +18,11 @@ _AGAIN = {
     "mr": "रेकॉर्डिंग ऐकू आले नाही. पुन्हा सांगाल का, किंवा थोडे लिहाल का?",
     "hi": "रिकॉर्डिंग सुनाई नहीं दी। क्या आप दोबारा बोलेंगे, या थोड़ा लिखेंगे?",
 }
+
+
+def heard_nothing(text: str) -> bool:
+    """Speech services make up a name or a place from silence. One or two words count only if they name a problem."""
+    return len(text.split()) <= 2 and not concepts_in(text)
 
 
 def follow_up_question(

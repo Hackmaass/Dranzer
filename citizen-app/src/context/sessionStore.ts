@@ -4,17 +4,20 @@ import { Platform } from "react-native";
 export interface SavedSession {
   baseUrl: string;
   token: string;
-  authMode: "registered" | "anonymous";
+  authMode: "registered" | "unverified" | "anonymous";
   name: string;
   phone: string;
 }
 
 const KEY = "nivaran.session";
 
-/** Phone: encrypted storage. Web: this browser tab only, so a shared computer forgets it. */
+/** In a phone's browser the session stays. On a computer it lasts for this tab only, so a shared computer forgets it. */
+const browserStore = () => (window.matchMedia("(pointer: coarse)").matches ? window.localStorage : window.sessionStorage);
+
+/** The Android app uses encrypted storage. */
 export async function readSession(): Promise<SavedSession | null> {
   try {
-    const raw = Platform.OS === "web" ? window.sessionStorage.getItem(KEY) : await SecureStore.getItemAsync(KEY);
+    const raw = Platform.OS === "web" ? browserStore().getItem(KEY) : await SecureStore.getItemAsync(KEY);
     return raw ? (JSON.parse(raw) as SavedSession) : null;
   } catch {
     return null;
@@ -44,8 +47,8 @@ export async function writeLanguage(language: string): Promise<void> {
 export async function writeSession(session: SavedSession | null): Promise<void> {
   try {
     if (Platform.OS === "web") {
-      if (session) window.sessionStorage.setItem(KEY, JSON.stringify(session));
-      else window.sessionStorage.removeItem(KEY);
+      if (session) browserStore().setItem(KEY, JSON.stringify(session));
+      else browserStore().removeItem(KEY);
     } else if (session) {
       await SecureStore.setItemAsync(KEY, JSON.stringify(session));
     } else {

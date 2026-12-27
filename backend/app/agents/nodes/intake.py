@@ -54,6 +54,8 @@ def make_intake_node(repo: DatabaseRepository, tracer: TraceSession):
                     "category_id": category_row["category_id"],
                     "department_id": dept_row["department_id"],
                     "service": category_row["subcategory"],
+                    "sorted_by": state.get("sorted_by"),
+                    "confidence_score": state.get("confidence_score"),
                 }
             )
             return out

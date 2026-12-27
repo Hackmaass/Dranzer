@@ -1,0 +1,442 @@
+{
+  "note": "Every fixed sentence of the chat helper. She is a woman, talks like a helpful neighbour and asks one thing at a time. Give two or more versions of a sentence that can come back, so that nobody hears the same words twice. Words in {brackets} are filled in by the server. Never promise a repair or a date here.",
+  "sentences": {
+    "hello": {
+      "mr": ["नमस्कार{name}! काही नवीन तक्रार आहे का? बोला, लिहा किंवा फोटो पाठवा."],
+      "hi": ["नमस्ते{name}! कोई नई शिकायत है? बोलिए, लिखिए या फ़ोटो भेजिए।"],
+      "en": ["Hi{name}, do you have a new complaint? You can talk, type or send a photo."]
+    },
+    "greet": {
+      "mr": ["नमस्कार! सांगा, काय अडचण आहे?", "राम राम! बोला, काय झालंय?"],
+      "hi": ["नमस्ते! बताइए, क्या दिक्कत है?", "जी नमस्ते! बोलिए, क्या हुआ है?"],
+      "en": ["Hello! Tell me, what is the problem?", "Hi there! What is troubling you?"]
+    },
+    "greet_voice": {
+      "mr": ["नमस्कार! जरा मोठ्या आवाजात सांगा, काय अडचण आहे?", "आवाज थोडा कमी येतोय. सांगा, काय झालंय?"],
+      "hi": ["नमस्ते! ज़रा ज़ोर से बताइए, क्या दिक्कत है?", "आवाज़ थोड़ी धीमी आ रही है। बताइए, क्या हुआ है?"],
+      "en": ["Hello! Please speak up a little. What is the problem?", "Your voice is a bit low. Tell me, what happened?"]
+    },
+    "thanks": {
+      "mr": ["बरं वाटलं! अजून काही अडचण असेल तर इथेच सांगा.", "ठीक आहे! गरज लागली की परत बोलू."],
+      "hi": ["अच्छा लगा! और कोई दिक्कत हो तो यहीं बताइए।", "ठीक है! ज़रूरत हो तो फिर बात करेंगे।"],
+      "en": ["Glad to help! If anything else is wrong, tell me here.", "All right! Come back whenever you need me."]
+    },
+    "nothing_new": {
+      "mr": ["ठीक आहे. गरज लागली की इथेच सांगा."],
+      "hi": ["ठीक है। ज़रूरत हो तो यहीं बता दीजिए।"],
+      "en": ["All right. Tell me here whenever you need something."]
+    },
+    "tell_me": {
+      "mr": ["बोला, काय झालंय?", "हो, सांगा. मी ऐकतेय."],
+      "hi": ["बोलिए, क्या हुआ है?", "जी, बताइए। मैं सुन रही हूँ।"],
+      "en": ["Go ahead, what happened?", "Yes, tell me. I am listening."]
+    },
+    "got_it": {
+      "mr": ["बरं.", "समजलं.", "ठीक आहे.", "हो, लक्षात आलं."],
+      "hi": ["अच्छा।", "समझ गई।", "ठीक है।", "जी, समझ में आया।"],
+      "en": ["I see.", "Got it.", "All right.", "Okay, I understand."]
+    },
+    "ask_what": {
+      "mr": ["नेमकं काय झालंय, थोडं सांगाल का?", "म्हणजे नक्की काय बिघडलंय?", "काय त्रास होतोय, एक-दोन वाक्यात सांगाल का?"],
+      "hi": ["ठीक-ठीक क्या हुआ है, थोड़ा बताएँगे?", "मतलब, क्या ख़राब हुआ है?", "क्या परेशानी है, एक-दो वाक्य में बताएँगे?"],
+      "en": ["What exactly is wrong there?", "Can you tell me a little more about what happened?", "What is the trouble, in a sentence or two?"]
+    },
+    "ask_here": {
+      "mr": ["तुम्ही आत्ता जिथे आहात, तिथेच ही अडचण आहे का?", "ही अडचण आत्ता तुम्ही आहात तिथलीच आहे का?", "हे इथलंच आहे का, म्हणजे तुम्ही आत्ता जिथे आहात तिथलं?"],
+      "hi": ["आप अभी जहाँ हैं, क्या यह दिक्कत वहीं की है?", "क्या यह उसी जगह की बात है जहाँ आप अभी हैं?", "यह यहीं का है क्या, यानी जहाँ आप अभी हैं?"],
+      "en": ["Is the problem where you are now?", "Is it at the place where you are right now?", "Is that right here, where you are at the moment?"]
+    },
+    "ask_place": {
+      "mr": ["मग हे कुठे आहे? गाव आणि जवळची एखादी खूण सांगा.", "कोणत्या गावात किंवा भागात आहे ते सांगाल का, जवळच्या खुणेसह?", "ते ठिकाण कुठलं आहे? गाव किंवा भागाचं नाव सांगा."],
+      "hi": ["फिर यह कहाँ है? गाँव और पास की कोई पहचान बताइए।", "किस गाँव या इलाक़े में है, पास की पहचान के साथ बताएँगे?", "वह जगह कौन सी है? गाँव या इलाक़े का नाम बताइए।"],
+      "en": ["Then where is it? Tell me the village or area, and something nearby.", "Which village or area is it in, and near what?", "What is the name of that place?"]
+    },
+    "ask_landmark": {
+      "mr": ["जवळ कोणती शाळा, मंदिर किंवा दुकान आहे?", "तिथे ओळखीची खूण कोणती आहे? शाळा, मंदिर किंवा दुकान सांगा.", "ते ठिकाण सापडावं म्हणून जवळचं एखादं मंदिर, शाळा किंवा दुकान सांगाल का?"],
+      "hi": ["पास में कौन सा स्कूल, मंदिर या दुकान है?", "वहाँ की पहचान क्या है? कोई स्कूल, मंदिर या दुकान बताइए।", "जगह मिल जाए, इसलिए पास का कोई मंदिर, स्कूल या दुकान बताएँगे?"],
+      "en": ["Which school, temple or shop is near it?", "What is a well-known spot nearby? A school, a temple or a shop?", "To help people find it, what is right next to it?"]
+    },
+    "ask_taluka": {
+      "mr": ["हे कोणत्या तालुक्यात आहे?", "तालुका कोणता, तेवढं सांगाल का?"],
+      "hi": ["यह किस तालुका में है?", "तालुका कौन सा है, बस इतना बताएँगे?"],
+      "en": ["Which taluka is that in?", "And which taluka is it?"]
+    },
+    "ask_taluka_you": {
+      "mr": ["तुम्ही आत्ता कोणत्या तालुक्यात आहात?"],
+      "hi": ["आप अभी किस तालुका में हैं?"],
+      "en": ["Which taluka are you in right now?"]
+    },
+    "ask_since": {
+      "mr": ["हे कधीपासून चालू आहे?", "याला किती दिवस झाले?", "कधीपासून असं आहे?"],
+      "hi": ["यह कब से चल रहा है?", "इसको कितने दिन हो गए?", "कब से ऐसा है?"],
+      "en": ["Since when is it like this?", "How long has it been like this?", "When did it start?"]
+    },
+    "looking": {
+      "mr": ["ठीक आहे, ठिकाण बघते."],
+      "hi": ["ठीक है, जगह देखती हूँ।"],
+      "en": ["All right, let me look up the place."]
+    },
+    "moment": {
+      "mr": ["एक मिनिट हं, बघते."],
+      "hi": ["एक मिनट, देखती हूँ।"],
+      "en": ["One moment, please."]
+    },
+    "outside": {
+      "mr": ["तुम्ही आत्ता {district} सोडून बाहेर आहात असं दिसतंय. ही अडचण कोणत्या गावात आहे?"],
+      "hi": ["लगता है आप अभी {district} के बाहर हैं। यह दिक्कत किस गाँव में है?"],
+      "en": ["It looks like you are outside {district} district right now. Which village is the problem in?"]
+    },
+    "summary": {
+      "mr": ["मी असं लिहिलंय. बरोबर असेल तर नोंदवू का?", "हे सगळं मी लिहून घेतलंय. बरोबर आहे ना, नोंदवू का?"],
+      "hi": ["मैंने यह लिखा है। सही हो तो दर्ज कर दूँ?", "यह सब मैंने लिख लिया है। सही है न, दर्ज कर दूँ?"],
+      "en": ["This is what I wrote. If it is right, shall I register it?", "I have written it down like this. Shall I register it?"]
+    },
+    "summary_spoken": {
+      "mr": ["मी असं लिहिलंय: {facts}. बरोबर असेल तर नोंदवू का?"],
+      "hi": ["मैंने यह लिखा है: {facts}। सही हो तो दर्ज कर दूँ?"],
+      "en": ["This is what I wrote: {facts}. If it is right, shall I register it?"]
+    },
+    "summary_again": {
+      "mr": ["बदललं. आता बरोबर असेल तर नोंदवू का?", "हो, बदल केला. आता नोंदवू का?"],
+      "hi": ["बदल दिया। अब सही हो तो दर्ज कर दूँ?", "जी, बदल दिया है। अब दर्ज कर दूँ?"],
+      "en": ["I changed that. If it is right now, shall I register it?", "Done, I changed it. Shall I register it now?"]
+    },
+    "sure": {
+      "mr": ["म्हणजे ही तक्रार नोंदवू ना?", "नक्की विचारते, ही तक्रार नोंदवू का?"],
+      "hi": ["यानी यह शिकायत दर्ज कर दूँ न?", "बस पक्का कर लूँ, यह शिकायत दर्ज करूँ?"],
+      "en": ["So, shall I register this complaint?", "Just to be sure, do you want me to register it?"]
+    },
+    "ask_change": {
+      "mr": ["काय बदलू? बोला किंवा लिहा.", "कुठे चुकलं? सांगा, मी बदलते."],
+      "hi": ["क्या बदलूँ? बोलिए या लिखिए।", "कहाँ ग़लती हुई? बताइए, मैं बदल देती हूँ।"],
+      "en": ["What should I change? Say it or type it.", "Which part is wrong? Tell me and I will change it."]
+    },
+    "name_hidden": {
+      "mr": ["ठीक आहे, तुमचं नाव लपवलं. तक्रार नोंदवू का?"],
+      "hi": ["ठीक है, आपका नाम छिपा दिया। शिकायत दर्ज कर दूँ?"],
+      "en": ["All right, your name is hidden. Shall I register the complaint?"]
+    },
+    "stopped": {
+      "mr": ["ठीक आहे, तक्रार नोंदवली नाही. विचार बदलला तर सांगा."],
+      "hi": ["ठीक है, शिकायत दर्ज नहीं की। मन बदले तो बताइए।"],
+      "en": ["All right, I did not register it. Tell me if you change your mind."]
+    },
+    "filed_sent": {
+      "mr": ["झालं, तक्रार नोंदवली! ती योग्य विभागाकडे गेली आहे. कामाची मुदत {days} दिवस आहे. पुढे काय होतंय ते मी इथेच सांगेन."],
+      "hi": ["हो गया, शिकायत दर्ज हो गई! वह सही विभाग के पास पहुँच गई है। काम की समय सीमा {days} दिन है। आगे क्या होता है, मैं यहीं बताऊँगी।"],
+      "en": ["Done, your complaint is registered! It has gone to the right department. Their time limit is {days} days. I will tell you here what happens next."]
+    },
+    "filed_review": {
+      "mr": ["झालं, तक्रार नोंदवली! आधी एक अधिकारी ती वाचतील. कामाची मुदत {days} दिवस आहे. पुढे काय होतंय ते मी इथेच सांगेन."],
+      "hi": ["हो गया, शिकायत दर्ज हो गई! पहले एक अधिकारी इसे पढ़ेंगे। काम की समय सीमा {days} दिन है। आगे क्या होता है, मैं यहीं बताऊँगी।"],
+      "en": ["Done, your complaint is registered! First an officer will read it. The time limit is {days} days. I will tell you here what happens next."]
+    },
+    "filed_private": {
+      "mr": ["हे मी अधिकाऱ्यांना कळवलं आहे आणि ते गुप्त ठेवलं आहे. तुमचं नाव कुणालाही दिसणार नाही."],
+      "hi": ["मैंने यह अधिकारी को बता दिया है और इसे गुप्त रखा है। आपका नाम किसी को नहीं दिखेगा।"],
+      "en": ["I have told an officer about this and kept it private. Nobody will see your name."]
+    },
+    "filed_linked": {
+      "mr": ["इथल्या अजून काही लोकांनीही हीच अडचण सांगितली आहे. अधिकारी सगळ्यांचं एकत्र बघतील."],
+      "hi": ["यहाँ के कुछ और लोगों ने भी यही दिक्कत बताई है। अधिकारी सबको एक साथ देखेंगे।"],
+      "en": ["Other people here reported the same problem. An officer will look at all of them together."]
+    },
+    "file_failed": {
+      "mr": ["आत्ता तक्रार नोंदवता आली नाही. तुम्ही सांगितलेलं सगळं माझ्याकडे आहे. थोड्या वेळाने पुन्हा नोंदवू का?"],
+      "hi": ["अभी शिकायत दर्ज नहीं हो पाई। आपकी बताई सब बातें मेरे पास हैं। थोड़ी देर में फिर कोशिश करूँ?"],
+      "en": ["I could not register it just now. I still have everything you told me. Shall I try again in a little while?"]
+    },
+    "photo_got": {
+      "mr": ["फोटो मिळाला.", "हो, फोटो आला."],
+      "hi": ["फ़ोटो मिल गया।", "जी, फ़ोटो आ गया।"],
+      "en": ["I got the photo.", "The photo is here, thank you."]
+    },
+    "photo_seen": {
+      "mr": ["फोटोत मला हे दिसतंय: {seen}. याचीच तक्रार करायची आहे का?"],
+      "hi": ["फ़ोटो में मुझे यह दिख रहा है: {seen}. क्या इसी की शिकायत करनी है?"],
+      "en": ["In the photo I see this: {seen}. Is that what you want to report?"]
+    },
+    "photo_unclear": {
+      "mr": ["फोटो मिळाला, पण त्यातली अडचण मला कळली नाही. काय झालंय ते सांगाल का?"],
+      "hi": ["फ़ोटो मिल गया, पर उसमें दिक्कत मुझे समझ नहीं आई। क्या हुआ है, बताएँगे?"],
+      "en": ["I got the photo, but I cannot see the problem in it. Can you tell me what is wrong?"]
+    },
+    "photo_gone": {
+      "mr": ["फोटो आता मिळत नाही. तो पुन्हा पाठवा, किंवा फोटोशिवाय नोंदवू का?"],
+      "hi": ["वह फ़ोटो अब नहीं मिल रहा। फिर से भेजिए, या बिना फ़ोटो के दर्ज कर दूँ?"],
+      "en": ["I no longer have that photo. Send it again, or shall I register it without the photo?"]
+    },
+    "help_danger": {
+      "mr": ["हे ऐकून काळजी वाटली. कुणीही धोक्यात असेल तर आत्ताच 112 ला फोन करा."],
+      "hi": ["यह सुनकर चिंता हुई। अगर कोई भी ख़तरे में है तो अभी 112 पर फ़ोन कीजिए।"],
+      "en": ["That worries me. If anyone is in danger, please call 112 right now."]
+    },
+    "help_electric": {
+      "mr": ["हे धोक्याचं आहे. तारेपासून लांब राहा आणि कुणालाही जवळ जाऊ देऊ नका. कुणाला शॉक लागला असेल तर आत्ताच 112 ला फोन करा."],
+      "hi": ["यह ख़तरनाक है। तार से दूर रहिए और किसी को पास मत जाने दीजिए। किसी को करंट लगा हो तो अभी 112 पर फ़ोन कीजिए।"],
+      "en": ["That is dangerous. Stay away from the wire and keep others away too. If someone got a shock, call 112 right now."]
+    },
+    "help_self": {
+      "mr": ["तुम्ही हे मला सांगितलंत, खूप बरं केलंत. तुम्ही एकटे नाही आहात. आत्ता लगेच 14416 ला फोन करा, तिथे कुणीतरी तुमच्याशी बोलेल. फोन मोफत आहे आणि रात्रीही चालू असतो. जिवाला धोका असेल तर 112."],
+      "hi": ["आपने मुझे बताया, बहुत अच्छा किया। आप अकेले नहीं हैं। अभी 14416 पर फ़ोन कीजिए, वहाँ कोई आपसे बात करेगा। फ़ोन मुफ़्त है और रात में भी चालू रहता है। जान का ख़तरा हो तो 112।"],
+      "en": ["Thank you for telling me. You are not alone. Please call 14416 now, someone there will talk with you. It is free, day and night. If your life is in danger, call 112."]
+    },
+    "keep_private": {
+      "mr": ["हे खाजगी आहे, मी ते गुप्त ठेवते."],
+      "hi": ["यह निजी बात है, मैं इसे गुप्त रखूँगी।"],
+      "en": ["This is private, and I will keep it private."]
+    },
+    "tell_officer": {
+      "mr": ["हे मी लगेच एका अधिकाऱ्याला कळवू का?", "अधिकाऱ्यांना आत्ताच सांगू का?"],
+      "hi": ["क्या मैं यह अभी एक अधिकारी को बता दूँ?", "अधिकारी को अभी बता दूँ?"],
+      "en": ["Shall I tell an officer about this right away?", "Do you want me to tell an officer now?"]
+    },
+    "offer_help": {
+      "mr": ["हवं असेल तर हे मी एका अधिकाऱ्याला कळवू का, म्हणजे ते तुमची विचारपूस करतील?"],
+      "hi": ["अगर आप चाहें तो क्या मैं यह एक अधिकारी को बता दूँ, ताकि वे आपका हाल पूछ सकें?"],
+      "en": ["If you like, shall I tell an officer, so that a person can check on you?"]
+    },
+    "no_officer": {
+      "mr": ["ठीक आहे, मी कुणालाही सांगत नाही. पण 14416 ला एकदा नक्की फोन करा. मी इथेच आहे."],
+      "hi": ["ठीक है, मैं किसी को नहीं बताती। पर 14416 पर एक बार फ़ोन ज़रूर कीजिए। मैं यहीं हूँ।"],
+      "en": ["All right, I will not tell anyone. But please do call 14416 once. I am here."]
+    },
+    "not_heard": {
+      "mr": ["मला ऐकू आलं नाही. पुन्हा एकदा बोलाल का?", "आवाज नीट आला नाही. जरा जवळून बोलाल का?", "अजूनही ऐकू येत नाही. हवं तर लिहून पाठवाल का?"],
+      "hi": ["मुझे सुनाई नहीं दिया। एक बार फिर बोलेंगे?", "आवाज़ साफ़ नहीं आई। ज़रा पास से बोलेंगे?", "अब भी सुनाई नहीं दे रहा। चाहें तो लिखकर भेजेंगे?"],
+      "en": ["I could not hear you. Can you say it once more?", "The sound was not clear. Can you speak a little closer?", "I still cannot hear you. Would you like to type it?"]
+    },
+    "cannot_hear": {
+      "mr": ["आत्ता मला आवाज ऐकता येत नाहीये. थोडं लिहून सांगाल का?"],
+      "hi": ["अभी मैं आवाज़ नहीं सुन पा रही। थोड़ा लिखकर बताएँगे?"],
+      "en": ["I cannot listen to recordings right now. Can you type a few words?"]
+    },
+    "joke": {
+      "mr": ["हा हा, छान! पण पाणी, रस्ता, वीज अशी खरी अडचण असेल तर मला सांगा.", "हसवलंत! खरंच काही बिघडलं असेल तर बोला."],
+      "hi": ["हा हा, बढ़िया! पर पानी, सड़क, बिजली जैसी सच्ची दिक्कत हो तो मुझे बताइए।", "हँसा दिया! सच में कुछ ख़राब हो तो बोलिए।"],
+      "en": ["Ha ha, good one! But if there is a real problem with water, roads or power, tell me.", "That made me smile! If something is really wrong, tell me."]
+    },
+    "only_complaints": {
+      "mr": ["मी फक्त तुमची तक्रार लिहून घेऊ शकते. काय अडचण आहे?", "तसं मला करता येत नाही. तुमची अडचण सांगा, ती मी लिहून घेते."],
+      "hi": ["मैं सिर्फ़ आपकी शिकायत लिख सकती हूँ। क्या दिक्कत है?", "वह मैं नहीं कर सकती। अपनी दिक्कत बताइए, मैं लिख लेती हूँ।"],
+      "en": ["I can only write down your complaint. What is the problem?", "I cannot do that. Tell me what is wrong and I will write it down."]
+    },
+    "who_am_i": {
+      "mr": ["मी माणूस नाही, संगणकावरची मदतनीस आहे. तुमची तक्रार मी लिहून घेते आणि खरे अधिकारी ती वाचतात."],
+      "hi": ["मैं इंसान नहीं, कंप्यूटर की मददगार हूँ। आपकी शिकायत मैं लिखती हूँ और असली अधिकारी उसे पढ़ते हैं।"],
+      "en": ["I am not a person, I am a computer helper. I write down your complaint and real officers read it."]
+    },
+    "dont_know": {
+      "mr": ["ते मला नक्की माहीत नाही. पण तुमची तक्रार मी लिहून घेऊ शकते.", "याचं उत्तर माझ्याकडे नाही. काही बिघडलं असेल तर ते सांगा."],
+      "hi": ["वह मुझे ठीक से पता नहीं। पर आपकी शिकायत मैं लिख सकती हूँ।", "इसका जवाब मेरे पास नहीं है। कुछ ख़राब हो तो वह बताइए।"],
+      "en": ["I do not know that for sure. But I can write down your complaint.", "I have no answer to that. If something is wrong, tell me about it."]
+    },
+    "how_long": {
+      "mr": ["प्रत्येक कामाची मुदत वेगळी असते. तक्रार नोंदवली की मी तुम्हाला मुदत सांगते."],
+      "hi": ["हर काम की समय सीमा अलग होती है। शिकायत दर्ज होते ही मैं आपको समय सीमा बता दूँगी।"],
+      "en": ["Every kind of work has its own time limit. I will tell you yours as soon as the complaint is registered."]
+    },
+    "why_ask": {
+      "mr": ["काम करणाऱ्या माणसाला जागा सापडावी म्हणून विचारते."],
+      "hi": ["काम करने वाले को जगह मिल जाए, इसलिए पूछ रही हूँ।"],
+      "en": ["I ask so that the workers can find the place."]
+    },
+    "why_ask_what": {
+      "mr": ["नक्की काय दुरुस्त करायचं ते कळावं म्हणून विचारते."],
+      "hi": ["ठीक-ठीक क्या करना है यह पता चले, इसलिए पूछ रही हूँ।"],
+      "en": ["I ask so that the right people know what to do."]
+    },
+    "why_ask_detail": {
+      "mr": ["कोणाला पाठवायचं ते अधिकाऱ्यांना कळावं म्हणून विचारते."],
+      "hi": ["अधिकारी समझ सकें कि किसे भेजना है, इसलिए पूछ रही हूँ।"],
+      "en": ["I ask so that the officer knows whom to send."]
+    },
+    "why_ask_since": {
+      "mr": ["त्रास किती दिवसांपासून आहे ते अधिकाऱ्यांना कळावं म्हणून विचारते."],
+      "hi": ["परेशानी कब से है यह अधिकारी को पता चले, इसलिए पूछ रही हूँ।"],
+      "en": ["I ask so that the officer knows how long you have had this trouble."]
+    },
+    "why_ask_confirm": {
+      "mr": ["तुमच्या होकाराशिवाय मी काहीच नोंदवत नाही, म्हणून विचारते."],
+      "hi": ["आपकी हाँ के बिना मैं कुछ दर्ज नहीं करती, इसलिए पूछ रही हूँ।"],
+      "en": ["I never register anything without your yes, so I ask."]
+    },
+    "about_name": {
+      "mr": ["तुमचं नाव फक्त तक्रार बघणाऱ्या अधिकाऱ्यांना दिसतं. नको असेल तर मी ते लपवते."],
+      "hi": ["आपका नाम सिर्फ़ शिकायत देखने वाले अधिकारी को दिखता है। न चाहें तो मैं उसे छिपा देती हूँ।"],
+      "en": ["Only the officer who handles the complaint sees your name. If you like, I will hide it."]
+    },
+    "it_is_free": {
+      "mr": ["याला काही पैसे लागत नाहीत."],
+      "hi": ["इसके कोई पैसे नहीं लगते।"],
+      "en": ["This does not cost anything."]
+    },
+    "directory": {
+      "mr": ["{service}: हे काम {department} बघतो. कामाची मुदत {days} दिवस आहे. ही माहिती जिल्ह्याच्या यादीतली आहे."],
+      "hi": ["{service}: यह काम {department} देखता है। काम की समय सीमा {days} दिन है। यह जानकारी ज़िले की सूची से है।"],
+      "en": ["{service}: this is handled by the {department}. The time limit is {days} days. This comes from the district's own list."]
+    },
+    "directory_office": {
+      "mr": ["हे काम {department} बघतो. काम कोणतं आहे त्यानुसार {days} दिवसांची मुदत असते. ही माहिती जिल्ह्याच्या यादीतली आहे."],
+      "hi": ["यह काम {department} देखता है। काम के हिसाब से {days} दिन की समय सीमा होती है। यह जानकारी ज़िले की सूची से है।"],
+      "en": ["This is handled by the {department}. The time limit is {days} days, depending on the work. This comes from the district's own list."]
+    },
+    "save_question": {
+      "mr": ["हा प्रश्न आणि उत्तर जपून ठेवू का? उत्तर चुकलं असेल तर अधिकारी बघतील.", "म्हणजे हा प्रश्न उत्तरासह जपून ठेवू का?"],
+      "hi": ["यह सवाल और जवाब सँभालकर रख दूँ? जवाब ग़लत हो तो अधिकारी देखेंगे।", "यानी यह सवाल जवाब के साथ रख दूँ?"],
+      "en": ["Shall I save this question with its answer? If the answer is wrong, an officer will look at it.", "So, shall I save this question with its answer?"]
+    },
+    "question_saved": {
+      "mr": ["जपून ठेवलं."],
+      "hi": ["सँभालकर रख दिया।"],
+      "en": ["Saved."]
+    },
+    "ask_helped": {
+      "mr": ["या उत्तराचा उपयोग झाला का?", "उत्तर बरोबर होतं का?"],
+      "hi": ["क्या इस जवाब से मदद मिली?", "क्या जवाब सही था?"],
+      "en": ["Did this answer help you?", "Was the answer right?"]
+    },
+    "answer_helped": {
+      "mr": ["छान! हा प्रश्न मी बंद केला. अजून काही असेल तर विचारा."],
+      "hi": ["बहुत अच्छा! यह सवाल मैंने बंद कर दिया। और कुछ हो तो पूछिए।"],
+      "en": ["Good! I have closed this question. Ask me if there is anything else."]
+    },
+    "answer_was_wrong": {
+      "mr": ["ठीक आहे. आता एक अधिकारी तुमचा प्रश्न बघतील. पुढे काय होतंय ते मी इथेच सांगेन."],
+      "hi": ["ठीक है। अब एक अधिकारी आपका सवाल देखेंगे। आगे क्या होता है, मैं यहीं बताऊँगी।"],
+      "en": ["All right. An officer will look at your question now. I will tell you here what happens next."]
+    },
+    "a_question": {
+      "mr": ["तुमचा प्रश्न"],
+      "hi": ["आपका सवाल"],
+      "en": ["Your question"]
+    },
+    "status_answered": {
+      "mr": ["या प्रश्नाचं उत्तर दिलंय आणि तो बंद आहे."],
+      "hi": ["इस सवाल का जवाब दे दिया गया है और यह बंद है।"],
+      "en": ["This question was answered and is closed."]
+    },
+    "status_none": {
+      "mr": ["मला तुमची एकही तक्रार दिसत नाही. नवीन तक्रार करायची आहे का?"],
+      "hi": ["मुझे आपकी कोई शिकायत नहीं दिख रही। क्या नई शिकायत करनी है?"],
+      "en": ["I cannot see any complaint of yours. Do you want to make a new one?"]
+    },
+    "status_none_unchecked": {
+      "mr": ["मला तुमची एकही तक्रार दिसत नाही. तुमचा नंबर तपासलेला नाही, म्हणून आधीच्या तक्रारी मी दाखवू शकत नाही."],
+      "hi": ["मुझे आपकी कोई शिकायत नहीं दिख रही। आपका नंबर जाँचा नहीं गया है, इसलिए पुरानी शिकायतें मैं नहीं दिखा सकती।"],
+      "en": ["I cannot see any complaint of yours. Your number was not checked, so I cannot show older ones."]
+    },
+    "status_which": {
+      "mr": ["कोणत्या तक्रारीबद्दल विचारताय?"],
+      "hi": ["किस शिकायत के बारे में पूछ रहे हैं?"],
+      "en": ["Which complaint do you mean?"]
+    },
+    "private_case": {
+      "mr": ["खाजगी तक्रार"],
+      "hi": ["निजी शिकायत"],
+      "en": ["Private complaint"]
+    },
+    "status_received": {
+      "mr": ["{service}: एक अधिकारी तुमची तक्रार बघत आहेत. मुदत {date} पर्यंत आहे."],
+      "hi": ["{service}: एक अधिकारी आपकी शिकायत देख रहे हैं। समय सीमा {date} तक है।"],
+      "en": ["{service}: an officer is looking at your complaint. The time limit is {date}."]
+    },
+    "status_working": {
+      "mr": ["{service}: तक्रार विभागाकडे आहे, काम अजून बाकी आहे. मुदत {date} पर्यंत आहे."],
+      "hi": ["{service}: शिकायत विभाग के पास है, काम अभी बाक़ी है। समय सीमा {date} तक है।"],
+      "en": ["{service}: the department has it, and the work is not done yet. The time limit is {date}."]
+    },
+    "status_late": {
+      "mr": ["{service}: मुदत {date} ला संपली, पण काम अजून झालं नाही. उशीर झाल्याचं वरच्या अधिकाऱ्यांना कळलं आहे."],
+      "hi": ["{service}: समय सीमा {date} को ख़त्म हो गई, पर काम अभी नहीं हुआ। देरी की ख़बर बड़े अधिकारियों को मिल गई है।"],
+      "en": ["{service}: the time limit ended on {date} and the work is still not done. The senior officers know that it is late."]
+    },
+    "status_fixed": {
+      "mr": ["{service}: विभाग म्हणतो की काम झालं आहे. खरंच झालं का?"],
+      "hi": ["{service}: विभाग कहता है कि काम हो गया है। क्या सच में हो गया?"],
+      "en": ["{service}: the department says the work is done. Is it really fixed?"]
+    },
+    "status_closed": {
+      "mr": ["{service}: काम झाल्याचं तुम्ही सांगितलं, म्हणून ही तक्रार बंद आहे."],
+      "hi": ["{service}: आपने बताया कि काम हो गया, इसलिए यह शिकायत बंद है।"],
+      "en": ["{service}: you said it is fixed, so this complaint is closed."]
+    },
+    "status_reopened": {
+      "mr": ["{service}: काम झालं नाही म्हणून तक्रार परत उघडली आहे. अधिकारी ती पुन्हा बघत आहेत."],
+      "hi": ["{service}: काम नहीं हुआ, इसलिए शिकायत फिर से खोली गई है। अधिकारी इसे दोबारा देख रहे हैं।"],
+      "en": ["{service}: it was not fixed, so the complaint is open again. An officer is looking at it once more."]
+    },
+    "fixed_thanks": {
+      "mr": ["छान झालं! मी ही तक्रार बंद केली. परत त्रास झाला तर सांगा."],
+      "hi": ["बहुत अच्छा! मैंने यह शिकायत बंद कर दी। फिर परेशानी हो तो बताइए।"],
+      "en": ["Good to hear! I have closed this complaint. If it comes back, tell me."]
+    },
+    "fixed_early": {
+      "mr": ["चांगली बातमी आहे! हे मी अधिकाऱ्यांसाठी लिहून ठेवलं."],
+      "hi": ["यह तो अच्छी ख़बर है! मैंने यह अधिकारी के लिए लिख दिया।"],
+      "en": ["That is good news! I wrote it down for the officer."]
+    },
+    "reopened": {
+      "mr": ["वाईट वाटलं ऐकून. मी तक्रार परत उघडली आहे. आता वरचे अधिकारी ती बघतील."],
+      "hi": ["सुनकर बुरा लगा। मैंने शिकायत फिर से खोल दी है। अब बड़े अधिकारी इसे देखेंगे।"],
+      "en": ["I am sorry to hear that. I opened the complaint again. A senior officer will look at it now."]
+    },
+    "still_waiting": {
+      "mr": ["काम अजून बाकी आहे. तुम्ही वाट बघताय हे मी अधिकाऱ्यांसाठी लिहून ठेवलं. मुदत {date} पर्यंत आहे."],
+      "hi": ["काम अभी बाक़ी है। आप इंतज़ार कर रहे हैं, यह मैंने अधिकारी के लिए लिख दिया। समय सीमा {date} तक है।"],
+      "en": ["The work is not done yet. I wrote down for the officer that you are still waiting. The time limit is {date}."]
+    },
+    "ask_fixed": {
+      "mr": ["काम खरंच झालं का?", "मग तिथली अडचण सुटली का?"],
+      "hi": ["क्या काम सच में हो गया?", "तो क्या वहाँ की दिक्कत दूर हुई?"],
+      "en": ["Is it really fixed?", "So, is the problem gone now?"]
+    },
+    "changed_meanwhile": {
+      "mr": ["या तक्रारीत आत्ताच काहीतरी बदललं आहे. पुन्हा एकदा विचाराल का?"],
+      "hi": ["इस शिकायत में अभी-अभी कुछ बदला है। एक बार फिर पूछेंगे?"],
+      "en": ["Something in this complaint has just changed. Can you ask me once more?"]
+    },
+    "same_case": {
+      "mr": ["अशीच तुमची एक तक्रार आधीच चालू आहे. तुम्ही तिच्याबद्दलच सांगताय का?"],
+      "hi": ["ऐसी ही आपकी एक शिकायत पहले से चल रही है। क्या आप उसी के बारे में बता रहे हैं?"],
+      "en": ["You already have an open complaint like this. Is it about the same one?"]
+    }
+  },
+  "buttons": {
+    "yes": {"mr": "हो", "hi": "हाँ", "en": "Yes"},
+    "no": {"mr": "नाही", "hi": "नहीं", "en": "No"},
+    "register": {"mr": "हो, नोंदवा", "hi": "हाँ, दर्ज करें", "en": "Yes, register it"},
+    "change": {"mr": "काही बदलायचं आहे", "hi": "कुछ बदलना है", "en": "Change something"},
+    "hide_name": {"mr": "माझं नाव लपवा", "hi": "मेरा नाम छिपाइए", "en": "Hide my name"},
+    "stop": {"mr": "राहू दे", "hi": "रहने दीजिए", "en": "Do not register"},
+    "here": {"mr": "हो, इथेच आहे", "hi": "हाँ, यहीं है", "en": "Yes, it is here"},
+    "where_i_am": {"mr": "मी आत्ता आहे तिथे", "hi": "मैं अभी जहाँ हूँ", "en": "Where I am now"},
+    "elsewhere": {"mr": "नाही, दुसरीकडे आहे", "hi": "नहीं, कहीं और है", "en": "No, somewhere else"},
+    "unknown": {"mr": "माहीत नाही", "hi": "पता नहीं", "en": "I don't know"},
+    "today": {"mr": "आजपासून", "hi": "आज से", "en": "Since today"},
+    "days": {"mr": "काही दिवस झाले", "hi": "कुछ दिन हो गए", "en": "A few days"},
+    "weeks": {"mr": "काही आठवडे झाले", "hi": "कुछ हफ़्ते हो गए", "en": "A few weeks"},
+    "months": {"mr": "बरेच महिने झाले", "hi": "कई महीने हो गए", "en": "Many months"},
+    "tell": {"mr": "हो, कळवा", "hi": "हाँ, बता दीजिए", "en": "Yes, tell them"},
+    "do_not_tell": {"mr": "नको", "hi": "नहीं", "en": "No"},
+    "resume": {"mr": "तक्रार पुढे चालू ठेवा", "hi": "शिकायत जारी रखिए", "en": "Go on with the complaint"},
+    "save_it": {"mr": "हो, ठेवा", "hi": "हाँ, रख दीजिए", "en": "Yes, save it"},
+    "helped": {"mr": "हो, उपयोग झाला", "hi": "हाँ, मदद मिली", "en": "Yes, it helped"},
+    "not_helped": {"mr": "नाही, अधिकाऱ्यांना विचारा", "hi": "नहीं, अधिकारी से पूछिए", "en": "No, ask an officer"},
+    "new": {"mr": "नवीन तक्रार", "hi": "नई शिकायत", "en": "New complaint"},
+    "status": {"mr": "माझ्या तक्रारीचं काय झालं?", "hi": "मेरी शिकायत का क्या हुआ?", "en": "What happened to my complaint?"},
+    "fixed": {"mr": "हो, झालं", "hi": "हाँ, हो गया", "en": "Yes, it is fixed"},
+    "not_fixed": {"mr": "नाही, अजून तसंच आहे", "hi": "नहीं, अभी भी वैसा ही है", "en": "No, not fixed"},
+    "same": {"mr": "हो, तीच", "hi": "हाँ, वही", "en": "Yes, the same one"},
+    "different": {"mr": "नाही, वेगळी आहे", "hi": "नहीं, अलग है", "en": "No, a different one"}
+  },
+  "help": {
+    "112": {"mr": "पोलीस, रुग्णवाहिका, अग्निशमन", "hi": "पुलिस, एम्बुलेंस, दमकल", "en": "Police, ambulance, fire service"},
+    "14416": {"mr": "टेलि-मानस: मनाला आधार, मोफत, दिवसरात्र", "hi": "टेली-मानस: मन की बात, मुफ़्त, दिन-रात", "en": "Tele-MANAS: someone to talk to, free, day and night"}
+  },
+  "months": {
+    "mr": ["जानेवारी", "फेब्रुवारी", "मार्च", "एप्रिल", "मे", "जून", "जुलै", "ऑगस्ट", "सप्टेंबर", "ऑक्टोबर", "नोव्हेंबर", "डिसेंबर"],
+    "hi": ["जनवरी", "फ़रवरी", "मार्च", "अप्रैल", "मई", "जून", "जुलाई", "अगस्त", "सितंबर", "अक्टूबर", "नवंबर", "दिसंबर"],
+    "en": ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+  }
+}

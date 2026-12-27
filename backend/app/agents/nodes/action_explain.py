@@ -1,4 +1,4 @@
-"""LangGraph Node 5: Admin explanation generation, work-order dispatch, & AI_SYSTEM audit log."""
+"""LangGraph Node 5: officer explanation, work-order dispatch and the AI_SYSTEM audit log."""
 
 from __future__ import annotations
 
@@ -9,10 +9,57 @@ from app.agents.state import GrievanceAgentState
 from app.config import Settings
 from app.db import DatabaseRepository
 from app.services.audit_service import record_audit_event
+from app.services.embedding_service import EmbeddingService
 from app.services.gemini_service import GeminiService
 from app.services.notification_service import dispatch_citizen_notification
 from app.services.observability import TraceSession
 from app.services.webhook_service import dispatch_department_work_order
+
+
+def explain(gemini: GeminiService, state: GrievanceAgentState, *, by_ai: bool = True) -> str:
+    """What the officer reads. Without the AI: the same facts in a fixed form."""
+    text = gemini.generate_admin_explanation(
+        english_text=state["english_complaint_text"],
+        category=state["category_row"],
+        department=state["department_row"],
+        taluka=state["broad_location_taluka"],
+        locality=state["broad_location_locality"],
+        retrieved_cases=state.get("retrieved_cases", []),
+        policy_gate_reason=state["policy_gate_reason"],
+        sla_risk_score=float(state["sla_risk_score"]),
+        private=not by_ai or bool(state["sensitive"] or state.get("safety_hold_reason")),
+    )
+    return f"{text}\nSLA Watchdog: {state['sla_rationale']}"
+
+
+def write_explanation(repo: DatabaseRepository, settings: Settings, state: GrievanceAgentState) -> None:
+    """The AI's text for a case that is saved already. If it fails, the fixed text stays."""
+    kind = state["category_row"]
+    if kind["sensitive"] or kind["identity_hiding"] or state.get("safety_hold_reason") or not settings.has_gemini:
+        return
+    gid = state["grievance_id"]
+    if not state.get("embedding"):  # They did not come in time. With them, later cases find this one.
+        numbers = EmbeddingService(settings).embed_complaint(english_text=state["english_complaint_text"])
+        if numbers:
+            repo.update_grievance(gid, {"embedding": numbers})
+    fixed, text = state["ai_explanation"], explain(GeminiService(settings), state)
+    if text == fixed:
+        return
+    with repo.transaction():
+        # Not over a text that an officer or another run changed in the meantime.
+        if repo.update_grievance(gid, {"ai_explanation": text}, only_if={"ai_explanation": fixed}):
+            record_audit_event(
+                repo,
+                grievance_id=gid,
+                actor="AI_SYSTEM",
+                agent_or_user_name="Nivaran-Explainer",
+                model_name=settings.gemini_model,
+                confidence_score=float(state.get("confidence_score", 0.0)),
+                action="EXPLANATION_WRITTEN",
+                policy_rule_applied=policy_rule(state["policy_gate_reason"]),
+                decision_summary="Wrote a short text for the officer from the complaint and similar past cases. A suggestion, not a fact.",
+                metadata={"retrieved_cases": [c["grievance_id"] for c in state.get("retrieved_case_ids", [])]},
+            )
 
 
 def make_action_explain_node(
@@ -36,18 +83,7 @@ def make_action_explain_node(
                 "sla_alert_status": state["sla_alert_status"],
             },
         ) as span_out:
-            explanation = gemini.generate_admin_explanation(
-                english_text=state["english_complaint_text"],
-                category=cat,
-                department=dept,
-                taluka=state["broad_location_taluka"],
-                locality=state["broad_location_locality"],
-                retrieved_cases=state.get("retrieved_cases", []),
-                policy_gate_reason=state["policy_gate_reason"],
-                sla_risk_score=float(state["sla_risk_score"]),
-                private=bool(state["sensitive"] or state.get("safety_hold_reason")),
-            )
-            full_explanation = f"{explanation}\nSLA Watchdog: {state['sla_rationale']}"
+            full_explanation = explain(gemini, state, by_ai=not state.get("explain_later"))
 
             # The case, its work order, the message and the audit entry are saved together. Sending comes after.
             with repo.transaction():
@@ -90,6 +126,7 @@ def make_action_explain_node(
                         "resolution_text": state.get("resolution_text"),
                         "ai_auto_closed": bool(state["ai_auto_closed"]),
                         "embedding": state.get("embedding"),
+                        "case_notes": state.get("case_notes") or {},
                     },
                     vault_payload=state.get("vault_payload"),
                     attachment_id=state.get("attachment_id"),
@@ -130,7 +167,7 @@ def make_action_explain_node(
                     grievance_id=state["grievance_id"],
                     actor="AI_SYSTEM",
                     agent_or_user_name="Nivaran-PolicyGate-Router",
-                    model_name=settings.gemini_model,
+                    model_name=state.get("sorted_by") or settings.gemini_model,
                     confidence_score=float(state.get("confidence_score", 0.85)),
                     action="TRIAGE_AND_ROUTE",
                     policy_rule_applied=state["policy_gate_reason"],

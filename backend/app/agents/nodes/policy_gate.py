@@ -12,7 +12,7 @@ from app.services.observability import TraceSession
 from app.services.priority_service import explain_priority
 
 
-RULES_VERSION = "2026-12"  # Change this whenever a rule here or in priority_service changes.
+RULES_VERSION = "2026-12-27"  # Change this whenever a rule here or in priority_service changes.
 
 
 def policy_rule(reason: str) -> str:
@@ -30,6 +30,7 @@ def evaluate_policy_gate(
     safety_hold_reason: str | None = None,
     official_answer: str | None = None,
     complaint_text: str = "",
+    urgent: bool = False,
 ) -> dict[str, Any]:
     """Deterministic policy enforcement — never delegates safety gates to an LLM."""
     sensitive = bool(category_row["sensitive"])
@@ -42,6 +43,7 @@ def evaluate_policy_gate(
         text=complaint_text,
         linked_reports=duplicate_cluster_size,
         safety_hold=bool(safety_hold_reason),
+        urgent=urgent,
     )
     priority = explained["level"]
 
@@ -69,6 +71,24 @@ def evaluate_policy_gate(
                     )
                     if part
                 )
+            ),
+        }
+
+    if urgent:
+        return {
+            "sensitive": False,
+            "identity_hiding": effective_identity_hiding,
+            "auto_resolution_allowed": auto_allowed,
+            "human_review_required": True,
+            "ai_auto_closed": False,
+            "status": "In Review",
+            "priority": priority,
+            "priority_explained": explained,
+            "resolution_actor": "NOT_RESOLVED",
+            "resolution_text": None,
+            "policy_gate_reason": (
+                f"URGENT_REVIEW ({category_row['category_id']}): Somebody may need help right now; "
+                "an officer must look at this first."
             ),
         }
 
@@ -172,6 +192,7 @@ def make_policy_gate_node(settings: Settings, tracer: TraceSession):
                 safety_hold_reason=state.get("safety_hold_reason"),
                 official_answer=state.get("official_answer"),
                 complaint_text=f"{state['raw_complaint_text']}\n{state['english_complaint_text']}",
+                urgent=bool(state.get("urgent")),
             )
 
             geo = resolve_location_with_privacy(

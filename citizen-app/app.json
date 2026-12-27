@@ -2,7 +2,7 @@
   "expo": {
     "name": "Nivaran Citizen",
     "slug": "nivaran-citizen",
-    "version": "1.0.0",
+    "version": "2.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -11,6 +11,7 @@
     },
     "android": {
       "package": "com.nivaran.citizen",
+      "versionCode": 2,
       "permissions": [
         "RECORD_AUDIO",
         "ACCESS_FINE_LOCATION",

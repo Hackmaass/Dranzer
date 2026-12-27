@@ -4,7 +4,8 @@
 set -euo pipefail
 ENV_FILE="${1:-.env}"
 # ci-cd.yml hands these over. One that is not saved on GitHub arrives empty and keeps the server's value.
-FROM_GITHUB="DEMO_OFFICER_PASSCODE SARVAM_API_KEY TWILIO_API_KEY_SID TWILIO_API_KEY_SECRET TWILIO_VERIFY_SERVICE_SID"
+FROM_GITHUB="DEMO_OFFICER_PASSCODE SARVAM_API_KEY GEMINI_API_KEY TWILIO_API_KEY_SID TWILIO_API_KEY_SECRET TWILIO_VERIFY_SERVICE_SID \
+LANGFUSE_PUBLIC_KEY LANGFUSE_SECRET_KEY LANGFUSE_BASE_URL"
 
 last_line() {
   { grep -E "^$1=" "$ENV_FILE" || true; } | tail -n 1
@@ -34,6 +35,32 @@ if [ -n "$DEMO_OFFICER_PASSCODE" ] && [ "${#DEMO_OFFICER_PASSCODE}" -lt 16 ]; th
   stop "DEMO_OFFICER_PASSCODE has fewer than 16 characters."
 fi
 
+# must_begin NAME START HINT: a value of the wrong kind is not copied. It is not worth stopping the deploy for.
+must_begin() {
+  if [ -n "${!1}" ] && [[ "${!1}" != "$2"* ]]; then
+    echo "::warning::$1 does not begin with $2 and was not copied. $3"
+    printf -v "$1" '%s' ""
+  fi
+}
+LANGFUSE_HINT="Take it from Langfuse, Settings, API Keys. The project ID from the web address is not a key."
+must_begin LANGFUSE_PUBLIC_KEY pk-lf- "$LANGFUSE_HINT"
+must_begin LANGFUSE_SECRET_KEY sk-lf- "$LANGFUSE_HINT"
+must_begin LANGFUSE_BASE_URL https:// "It is only needed for another region, for example https://us.cloud.langfuse.com"
+
+# A Gemini key that Google refuses would switch off photos and explanations, so ask Google first.
+# The key goes in through the input, because other programs can read a command line.
+if [ -n "$GEMINI_API_KEY" ]; then
+  ANSWER="$(printf 'header = "x-goog-api-key: %s"\n' "$GEMINI_API_KEY" | curl -s -K - -o /dev/null -m 15 -w '%{http_code}' \
+    'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1' || true)"
+  case "$ANSWER" in
+    200 | 429) ;;
+    *)
+      echo "::warning::Google did not accept GEMINI_API_KEY (answer ${ANSWER:-none}). It was not copied, the server's value stays."
+      GEMINI_API_KEY=""
+      ;;
+  esac
+fi
+
 # ensure NAME VALUE [BAD]: set it when it is missing, empty, an example, or equal to BAD. The last line wins.
 ensure() {
   local now
@@ -57,6 +84,14 @@ ensure GEMINI_MODEL gemini-3.5-flash-lite gemini-2.5-flash
 # Everyone at the venue shares one Wi-Fi.
 ensure ANONYMOUS_SESSION_MAX_REQUESTS 200
 ensure CITIZEN_OTP_NETWORK_MAX_ATTEMPTS 200
+
+# The browser version of the citizen app calls this server from its own address.
+CITIZEN_WEB="https://nivaran-nanded.vercel.app"
+ORIGINS="$(last_value ALLOWED_ORIGINS)"
+if [ -n "$ORIGINS" ] && [[ ",$ORIGINS," != *",$CITIZEN_WEB,"* ]]; then
+  printf 'ALLOWED_ORIGINS=%s\n' "$ORIGINS,$CITIZEN_WEB" >> "$ENV_FILE"
+  echo "  ALLOWED_ORIGINS: $CITIZEN_WEB added"
+fi
 
 # Between single quotes Docker Compose takes $ and # as they are.
 for name in $FROM_GITHUB; do
