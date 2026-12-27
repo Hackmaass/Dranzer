@@ -246,6 +246,32 @@ def test_a_reply_that_breaks_the_form_changes_nothing(client, talk, repo, settin
     assert case["ai_summary"] == before and "9876543210" not in json.dumps(case["case_notes"])
 
 
+@pytest.mark.parametrize("step", ["Sanitation inspection added to the mock work queue.", "Record it in the demo backend.", "Send it to the sample desk."])
+def test_a_first_step_copied_from_the_practice_data_is_not_shown(client, talk, repo, settings, monkeypatch, step):
+    """Found by the final test: the past cases speak of a "mock queue", and nobody can do that at the place."""
+    prompts = helpers_at_work(monkeypatch, settings, brief=f"WHAT: No water in one lane.\nSINCE: -\nAFFECTED: -\nFIRST STEP: {step}")
+    talk.say(EVERYTHING)
+    while not talk.helper.get("draft"):
+        talk.tap("unknown")
+    talk.tap("yes")
+    chat_service.finish_background_work()
+    brief = repo.get_grievance(talk.cases()[0]["grievance_id"])["case_notes"]["brief"]
+    assert brief["by"] == "fixed rules" and step not in json.dumps(brief)
+    assert "queue" in next(p for p in prompts if "FIRST STEP:" in p), "the model is told not to write about queues"
+
+
+def test_a_place_is_not_shown_as_the_people_who_are_affected(client, talk, repo, settings, monkeypatch):
+    """Found by the final test: "Affected: near the old school" says nothing about who is affected."""
+    helpers_at_work(monkeypatch, settings, brief="WHAT: No water in one lane.\nSINCE: -\nAFFECTED: Near the old school\nFIRST STEP: Look at the pipe in the lane.")
+    talk.say(EVERYTHING)
+    while not talk.helper.get("draft"):
+        talk.tap("unknown")
+    talk.tap("yes")
+    chat_service.finish_background_work()
+    brief = repo.get_grievance(talk.cases()[0]["grievance_id"])["case_notes"]["brief"]
+    assert brief["affected"] == "Not told" and brief["first_step"] == "Look at the pipe in the lane."
+
+
 def test_the_words_of_a_private_case_reach_no_model_again(client, citizen_headers, repo, settings, monkeypatch):
     prompts = helpers_at_work(monkeypatch, settings, category_id="C017")
     gid = submit(client, citizen_headers, "A man follows my daughter every day", "C017").json()["grievance_id"]

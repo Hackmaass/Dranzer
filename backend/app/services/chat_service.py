@@ -472,11 +472,11 @@ class _Turn:
         if len(fold(text)) < 3 or self.step in (*_IDLE, "what") and says_nothing(text):
             return self._ask_again()
         guessing = None if meaning else start(lambda: self._understand(text))
-        reading = (
-            Reading(check_danger(self.cfg, text, self.categories))
-            if self.step in (*_DETAILS, "officer_asks")
-            else read_words(self.cfg, text, self.categories)
-        )
+        if self.step in (*_DETAILS, "officer_asks"):
+            asked = f"The helper asked: {self.state['question']}\nThe person answered: {text}"
+            reading = Reading(check_danger(self.cfg, text, self.categories, about=asked))
+        else:
+            reading = read_words(self.cfg, text, self.categories)
         meaning = meaning or guessing.result()
         if self._is_news(reading.danger, meaning):
             return self._danger(text, reading.danger, meaning)

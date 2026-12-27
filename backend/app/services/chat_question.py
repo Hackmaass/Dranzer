@@ -35,11 +35,13 @@ _OPEN = re.compile(
     re.IGNORECASE,
 )
 _WHERE = re.compile(
-    r"कुठे|कुठं|(?:कोणत्या|कुठल्या) (?:गाव|भाग|ठिकाण|जाग|रस्त|तालुक|गल्ल|चौक|वॉर्ड|वार्ड)|कहाँ|कहां"
-    r"|(?:किस|कौन से|कौन सी) (?:गाँव|गांव|इलाक|जगह|सड़क|तालुक|गली|चौक|मोहल्ल|वार्ड)|\bwhere\b"
-    r"|\bwh(?:ich|at) (?:area|village|place|street|road|taluka|location|lane|ward)\b",
+    r"कुठे|कुठं|(?:कोणत्या|कुठल्या) (?:गाव|भाग|ठिकाण|जाग|रस्त|तालुक|गल्ल|चौक|वॉर्ड|वार्ड|शाळ)|कहाँ|कहां"
+    r"|(?:किस|कौन से|कौन सी) (?:गाँव|गांव|इलाक|जगह|सड़क|तालुक|गली|चौक|मोहल्ल|वार्ड|स्कूल)|\bwhere\b"
+    r"|\bwh(?:ich|at) (?:[a-z]+ or )?(?:public )?(?:area|village|place|street|road|taluka|location|lane|ward|school|spot)\b",
     re.IGNORECASE,
 )
+# Some answers of a model end in a stray "you": "पाणी किती खोल आहे तुम्ही?"
+_STRAY_YOU = re.compile(r"\s+(?:तुम्ही|आप)\s*\?$")
 
 
 def _same_letters(text: str) -> str:
@@ -159,7 +161,7 @@ def choose(settings: Settings, language: str, words: list[str], since: str, befo
         lines = _read(text or "")
         if "MISSING" not in lines:
             return None
-        question = lines.get("ASK", "")
+        question = _STRAY_YOU.sub("?", lines.get("ASK", ""))
         if not lines["MISSING"]:
             return NOTHING
         if not _keeps_the_rules(question, language, words, since, before) or said(lines.get("ANSWERED", ""), *words):

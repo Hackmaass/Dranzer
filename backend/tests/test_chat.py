@@ -1005,6 +1005,26 @@ def test_our_village_is_not_part_of_the_name_of_a_place(said, place):
     assert place_in(said) == place
 
 
+@pytest.mark.parametrize(
+    "said",
+    ["पानी की टंकी के पास", "पानी टंकी के पास", "पाणी पुरवठा कार्यालयाजवळ", "पाण्याच्या टाकीजवळ", "राशन की दुकान के सामने", "लाइट के खंभे के पास",
+     "near the water tank", "गाँव के बाहर मंदिर के पास", "बस स्टैंड के पीछे"],
+)
+def test_a_landmark_keeps_its_whole_name(said):
+    """Found by the final test: "near the water tank" had lost the water."""
+    from app.services.chat_rules import place_told
+
+    assert place_told(said, answers=True) == said and place_in(f"{said} खड्डा" if " " in said else said).startswith(said)
+
+
+@pytest.mark.parametrize(
+    "said, place",
+    [("नांदेड के स्टेशन के पास", "स्टेशन के पास"), ("मेरे घर के पास", None), ("पाणी मंदिराजवळ साचलंय", "मंदिराजवळ"), ("गली के सामने", None)],
+)
+def test_what_stands_before_a_landmark_is_no_part_of_it(said, place):
+    assert place_in(said) == place
+
+
 @pytest.mark.parametrize("end", ["।", "॥", ".", " ।"])
 def test_a_sentence_sign_is_no_part_of_a_word(end):
     """Spoken Hindi arrives as "हाँ।" and "तरोड़ा गाँव, नांदेड़।"."""

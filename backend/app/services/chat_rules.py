@@ -306,7 +306,8 @@ _WORD = rf"[{_DEV}a-zA-Z0-9.'-]+"
 _NEAR = r"(?:जवळ|समोर|मागे|शेजारी|बाजूला|पाशी|लगत|पलीकडे|अलीकडे)"
 _PLACES = (
     _plain(rf"(?:{_WORD} ){{0,2}}[{_DEV}]+{_NEAR}[{_DEV}]*|(?:{_WORD} ){{1,3}}{_NEAR}[{_DEV}]*"),  # मारुती मंदिराजवळ
-    _plain(rf"(?:{_WORD} ){{1,2}}(?:के|की) (?:पास|सामने|पीछे|बगल|नज़दीक|नजदीक)[{_DEV}]*"),  # मारुति मंदिर के पास
+    # मारुति मंदिर के पास, पानी की टंकी के पास
+    _plain(rf"(?:{_WORD} (?:के|की|का) )?(?:{_WORD} ){{1,2}}(?:के|की) (?:पास|सामने|पीछे|बगल|नज़दीक|नजदीक)[{_DEV}]*"),
     _plain(rf"\b(?:near|behind|opposite|beside|in front of|next to|close to|outside)\b(?: (?!(?:in|at|for|since|from|and|but|because|where|that|which|is|are|was|were|has|have|had|not|no|does|do|did|we|it|there)\b){_WORD}){{1,4}}"),
     _plain(rf"(?:{_WORD} )(?:नगर|चौक|कॉलनी|कॉलोनी|पेठ|रोड|वस्ती|बस्ती|मोहल्ला|वाडी|तांडा|गल्ली|गली|nagar|chowk|colony|peth|road|galli)(?![a-z])[{_DEV}]*"),
     _plain(rf"(?:बाजार|बाज़ार|मार्केट|मंडी|किल्ल|बस ?स्थानक|स्टेशन)[{_DEV}]*(?:ात| में)(?![{_DEV}])"),
@@ -348,10 +349,18 @@ _NOT_THERE = _plain(rf"^\s*(?:नाही|नहीं|नव्हे)(?![{_DE
 _NOT_AT = _plain(r"\bnot (?:at |in |right )?$")
 
 
-def _names_nothing(word: str) -> bool:
-    """In "आमच्या गावात शाळेजवळ" only the school helps to find the place."""
-    word = fold(word)
-    return word in _NOT_PART_OF_IT or word in _OURS or bool(_NO_NAME.match(word))
+_OF = _phrases("के|की|का")
+_WATER_WORKS = _folded(r"^(?:पाणी|पानी|water) (?:टाक|टंक|पुरव|आपूर्ति|tank|supply)")
+
+
+def _begins_with_nothing(words: list[str]) -> bool:
+    """In "आमच्या गावात शाळेजवळ" only the school helps to find the place, but "पानी की टंकी" keeps its water."""
+    first, following = fold(words[0]), fold(" ".join(words[1:2]))
+    if first in _OF:
+        return True
+    if following in _OF or _WATER_WORKS.match(f"{first} {following}"):
+        return False
+    return first in _NOT_PART_OF_IT or first in _OURS or bool(_NO_NAME.match(first))
 
 
 def _sounds(place: str) -> str:
@@ -376,7 +385,7 @@ def place_in(text: str) -> str | None:
     for pattern in _PLACES:
         for match in pattern.finditer(text):
             start, words = match.start(), match.group().split(" ")
-            while len(words) > 1 and (_names_nothing(words[0]) or taluka_in(words[0])):
+            while len(words) > 1 and (_begins_with_nothing(words) or taluka_in(words[0])):
                 start += len(words.pop(0)) + 1
             name = " ".join(words)
             if _PEOPLE.search(fold(name)) or _NOT_THERE.match(text[match.end():]) or _NOT_AT.search(text[:start]):
@@ -417,7 +426,7 @@ def place_told(text: str, *, answers: bool) -> str:
     for part in re.split(r"[,;।॥\n]|\.(?:\s|$)", unicodedata.normalize("NFC", text)):
         when = time_in(part)
         words = (part.replace(when, " ") if when else part).split()
-        while words and (fold(words[0]) in _AROUND_A_PLACE or _names_nothing(words[0])):
+        while words and (fold(words[0]) in _AROUND_A_PLACE or _begins_with_nothing(words)):
             words.pop(0)
         while words and fold(words[-1]) in _AROUND_A_PLACE:
             words.pop()

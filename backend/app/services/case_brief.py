@@ -99,13 +99,22 @@ def of(case: dict[str, Any], category: dict[str, Any] | None) -> dict[str, Any]:
     return {**saved, "where": now["where"], **({} if keeps else {"first_step": now["first_step"]})}
 
 
+_PRACTICE = re.compile(r"\b(?:mock|demo|sample|queue|backend)\b", re.IGNORECASE)
+_A_PLACE = re.compile(r"(?:near|at|in|on|opposite|behind|beside|outside)\b", re.IGNORECASE)
+
+
 def read_lines(text: str) -> dict[str, str]:
-    """The model's four lines, each one checked. Empty when the form is broken or a number or name slipped in."""
+    """The model's four lines, each one checked. Empty when the form is broken, a number or name slipped in, or the first
+    step only repeats the practice data ("added to the mock work queue")."""
     lines: dict[str, str] = {}
     for name, value in re.findall(r"^\W*(WHAT|SINCE|AFFECTED|FIRST STEP)\W*?:[ \t]*(.*)$", text, re.MULTILINE):
         value = " ".join(value.strip(" *\"“”").split())
         if value.strip(" -–."):
             lines.setdefault(name.lower().replace(" ", "_"), value)
+    if _PRACTICE.search(lines.get("first_step", "")):
+        return {}
+    if _A_PLACE.match(lines.get("affected", "")):
+        del lines["affected"]  # "Near the old school" does not say who is affected.
     good = {name: value for name, value in lines.items() if len(value) <= 220 and scrub_pii(value) == value}
     return good if {"what", "first_step"} <= good.keys() else {}
 

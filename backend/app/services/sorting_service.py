@@ -57,11 +57,15 @@ class Reading:
     clear: bool = False  # An office would know what to repair or check.
 
 
-def check_danger(settings: Settings, text: str, categories: list[dict[str, Any]]) -> Danger:
-    """Rules first, without any network. Then Prism, which also understands words the rules do not know."""
+def check_danger(settings: Settings, text: str, categories: list[dict[str, Any]], about: str = "") -> Danger:
+    """Rules first, without any network. Then Prism, which also understands words the rules do not know.
+
+    ``about``: the question and these words as its answer. A short answer means nothing to Prism without its question:
+    it took the word "Both" for a wish to die. The fixed rules read only what the person said.
+    """
     rules = screen_safety(text, categories)
     questions = {name: {"type": "noul", "instructions": words} for name, (words, _) in {**_DANGER, "now": _NOW}.items()}
-    answers = sarvam_service.decide(settings, text, questions, seconds=DANGER_SECONDS)
+    answers = sarvam_service.decide(settings, about or text, questions, seconds=DANGER_SECONDS)
     found = [name for name, (_, limit) in _DANGER.items() if sarvam_service.yes(answers, name) >= limit]
     urgent = sarvam_service.yes(answers, "now") >= _NOW[1]
     kinds = tuple(_KIND.get(name, name) for name in found) + (("now",) if urgent else ())

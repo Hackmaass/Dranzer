@@ -58,6 +58,15 @@ def test_the_rules_find_danger_when_sarvam_is_down(repo, settings, monkeypatch):
     assert danger and danger.category_id == "C017" and danger.found_by == "rules"
 
 
+def test_the_fixed_rules_read_only_what_the_person_said(repo, settings, monkeypatch):
+    """A question of ours that names a danger must not make a plain "no" look dangerous."""
+    calls = use_fake_sarvam(monkeypatch, settings, decide=prism())
+    about = "The helper asked: विजेची तार तुटली आहे का?\nThe person answered: नाही"
+    assert not check_danger(settings, "नाही", repo.get_categories(), about=about)
+    assert calls[-1][1]["json"]["state"] == about
+    assert check_danger(settings, "विजेची तार तुटली आहे", repo.get_categories(), about=about).found_by == "rules"
+
+
 def test_a_slow_answer_does_not_hold_up_the_complaint(settings, repo, monkeypatch):
     seen = []
 

@@ -1,0 +1,459 @@
+{
+ "note": "Final test with complaints that no earlier test has used: 15 typed, 10 with a photo, 5 spoken. Run it with scripts/chat_conversations.py --file new_complaints.json. The form is the one of conversations.json. PHOTO sends a picture from the list 'photos' (free pictures from Wikimedia Commons), SAY speaks the words with the server's voice, linked_to names the earlier report of the same problem, words: what the person writes when the photo alone is not understood.",
+ "photos": {
+  "village road": "https://upload.wikimedia.org/wikipedia/commons/3/30/A_Road_filled_with_potholes.jpg",
+  "garbage heap": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/84/Garbage_heap_in_Batla_House%2C_New_Delhi%2C_18_June_2024.jpg/960px-Garbage_heap_in_Batla_House%2C_New_Delhi%2C_18_June_2024.jpg",
+  "open drain": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/eb/Open_Sewer_%28244653631%29.jpeg/960px-Open_Sewer_%28244653631%29.jpeg",
+  "bus shelter": "https://upload.wikimedia.org/wikipedia/commons/e/e6/Damaged_bus_shelter_-_geograph.org.uk_-_5246020.jpg",
+  "public toilet": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/24/Sainsbury%27s_dirty_toilet_cubicle_Great_Cambridge_Road_Enfield_London_England.jpg/960px-Sainsbury%27s_dirty_toilet_cubicle_Great_Cambridge_Road_Enfield_London_England.jpg",
+  "plate of food": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/3e/Rice_plate_Jharkhand.jpg/960px-Rice_plate_Jharkhand.jpg",
+  "street lamp": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9a/Broken_Street_Light_Stevenage_%28The_White_Way_Lamppost_26%29_-_geograph.org.uk_-_8268947.jpg/960px-Broken_Street_Light_Stevenage_%28The_White_Way_Lamppost_26%29_-_geograph.org.uk_-_8268947.jpg",
+  "flooded road": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/24/Bucurestiul_meu_-_panoramio_%28170%29.jpg/960px-Bucurestiul_meu_-_panoramio_%28170%29.jpg",
+  "hole with water": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/6a/Bad_Roads.jpg/960px-Bad_Roads.jpg",
+  "street under water": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/19/A_rainy_sunday.jpg/960px-A_rainy_sunday.jpg"
+ },
+ "rows": [
+  {
+   "name": "typed: no doctor",
+   "language": "mr",
+   "files": [
+    "C011"
+   ],
+   "moves": [
+    "आरोग्य केंद्रात डॉक्टरच नसतात, सकाळपासून म्हातारी माणसं रांगेत बसलीत",
+    "[elsewhere]",
+    "पेठवडज गाव, कंधार तालुका",
+    "हो"
+   ],
+   "knows": "The doctor has not come since Monday. About thirty patients wait every day. A nurse is there."
+  },
+  {
+   "name": "typed: wrong name on the land record",
+   "language": "mr",
+   "files": [
+    "C014"
+   ],
+   "moves": [
+    "सातबाऱ्यावर माझ्या वडिलांचं नाव चुकीचं लागलंय, दुरुस्त करून पाहिजे",
+    "[elsewhere]",
+    "भोकर तहसील कार्यालय",
+    "हो"
+   ],
+   "knows": "Asked for the correction in October at the tahsil office and got no answer."
+  },
+  {
+   "name": "typed: no canal water",
+   "language": "mr",
+   "files": [
+    "C023"
+   ],
+   "moves": [
+    "कालव्याचं पाणी शेतापर्यंत पोचत नाही, गहू वाळायला लागलाय",
+    "[elsewhere]",
+    "मालेगाव, अर्धापूर तालुका",
+    "हो"
+   ],
+   "knows": "No canal water for twelve days. About ten farmers have the same trouble. The gate of the canal is broken."
+  },
+  {
+   "name": "typed: sick cow",
+   "language": "mr",
+   "files": [
+    "C024"
+   ],
+   "moves": [
+    "गुरांच्या दवाखान्यात डॉक्टर नाहीत, माझी गाय दोन दिवस झाले काही खात नाही",
+    "[elsewhere]",
+    "उमरी, बाजाराजवळ",
+    "हो"
+   ],
+   "knows": "One cow. The animal doctor has been away for a week."
+  },
+  {
+   "name": "typed: a child made to work",
+   "language": "mr",
+   "files": [
+    "C018"
+   ],
+   "moves": [
+    "शेजारच्या घरात एका लहान पोराला कामाला ठेवलंय, त्याला मारतात आणि जेवायला देत नाहीत",
+    "HERE",
+    "हो"
+   ],
+   "knows": "The boy is about ten years old."
+  },
+  {
+   "name": "typed: village office closed",
+   "language": "hi",
+   "files": [
+    "C015"
+   ],
+   "moves": [
+    "ग्राम पंचायत में सचिव कभी मिलते ही नहीं, तीन बार जा चुका हूँ",
+    "[elsewhere]",
+    "बारड गाँव, मुदखेड तालुका",
+    "हाँ"
+   ],
+   "knows": "Wants to pay the house tax and get the receipt. The office was locked each time, for three weeks."
+  },
+  {
+   "name": "typed: bus stop roof",
+   "language": "hi",
+   "files": [
+    "C021"
+   ],
+   "moves": [
+    "लोहा बस स्टैंड के सामने वाले बस स्टॉप की छत उड़ गई है, लोग धूप में खड़े रहते हैं",
+    "हाँ"
+   ],
+   "knows": "For a week. Many passengers wait there, also old people."
+  },
+  {
+   "name": "typed: widow pension",
+   "language": "hi",
+   "files": [
+    "C019"
+   ],
+   "moves": [
+    "विधवा पेंशन का फॉर्म भरे चार महीने हो गए, कोई जवाब नहीं आया",
+    "[elsewhere]",
+    "हिमायतनगर, तहसील दफ्तर",
+    "हाँ"
+   ],
+   "knows": "Has the receipt of the form. Nobody said what is missing."
+  },
+  {
+   "name": "typed: water in the lane",
+   "language": "hi",
+   "files": [
+    "C027",
+    "C008"
+   ],
+   "moves": [
+    "कल रात की बारिश से गली में घुटने तक पानी भर गया है, बुज़ुर्ग घर से नहीं निकल पा रहे",
+    "HERE",
+    "गणेश मंदिर के पास",
+    "हाँ"
+   ],
+   "knows": "About fifteen houses. Water is inside two houses. Nobody is hurt."
+  },
+  {
+   "name": "typed: broken again and again",
+   "language": "hi",
+   "files": [
+    "C029",
+    "C008",
+    "C002",
+    "C001"
+   ],
+   "moves": [
+    "नाली का ढक्कन तीसरी बार टूटा है, हर बार शिकायत करता हूँ और हफ़्ते भर में फिर टूट जाता है",
+    "HERE",
+    "पानी की टंकी के पास",
+    "हाँ"
+   ],
+   "knows": "Open since three days. A child nearly fell in."
+  },
+  {
+   "name": "typed: school roof",
+   "language": "en",
+   "files": [
+    "C020"
+   ],
+   "moves": [
+    "The roof of the zilla parishad school leaks and the children sit on a wet floor",
+    "[elsewhere]",
+    "Zilla parishad school, Dharmabad",
+    "yes"
+   ],
+   "knows": "Two classrooms, since the last rain."
+  },
+  {
+   "name": "typed: broken swings",
+   "language": "en",
+   "files": [
+    "C016"
+   ],
+   "moves": [
+    "The swings in the children's park are broken and have sharp edges",
+    "HERE",
+    "near the water tank",
+    "yes"
+   ],
+   "knows": "Two swings, for about a month."
+  },
+  {
+   "name": "typed: soil test",
+   "language": "en",
+   "files": [
+    "C022"
+   ],
+   "moves": [
+    "I asked for a soil test of my field two months ago and nobody from the agriculture office came",
+    "[elsewhere]",
+    "Mahur, agriculture office",
+    "yes"
+   ],
+   "knows": "Two acres. The sowing starts in two weeks."
+  },
+  {
+   "name": "typed: the same bus stop again",
+   "language": "en",
+   "files": [
+    "C021"
+   ],
+   "moves": [
+    "The roof of the bus stop opposite the Loha bus stand is gone and people stand in the sun",
+    "yes"
+   ],
+   "knows": "Since the storm last week.",
+   "linked_to": "typed: bus stop roof"
+  },
+  {
+   "name": "typed: medical secret",
+   "language": "en",
+   "files": [
+    "C030"
+   ],
+   "moves": [
+    "At the health centre they told my neighbours about my HIV test",
+    "HERE",
+    "yes"
+   ],
+   "knows": "It happened yesterday."
+  },
+  {
+   "name": "photo: village road",
+   "language": "mr",
+   "files": [
+    "C001"
+   ],
+   "moves": [
+    "PHOTO village road",
+    "[yes]",
+    "HERE",
+    "जुन्या शाळेजवळ",
+    "हो"
+   ],
+   "knows": "The village road has been full of holes since the rains.",
+   "words": "आमच्या गावचा रस्ता असा झालाय"
+  },
+  {
+   "name": "photo: garbage heap",
+   "language": "mr",
+   "files": [
+    "C007",
+    "C006"
+   ],
+   "moves": [
+    "PHOTO garbage heap",
+    "[yes]",
+    "HERE",
+    "भाजी मंडईच्या मागे",
+    "हो"
+   ],
+   "knows": "People throw garbage there every day. It smells.",
+   "words": "इथे रोज कचरा टाकतात"
+  },
+  {
+   "name": "photo: street lamp",
+   "language": "mr",
+   "files": [
+    "C009"
+   ],
+   "moves": [
+    "PHOTO street lamp",
+    "हा दिवा आठ दिवसांपासून बंद आहे",
+    "HERE",
+    "पोलीस चौकीजवळ",
+    "हो"
+   ],
+   "knows": "One lamp is dark, for eight days.",
+   "words": "हा दिवा आठ दिवसांपासून बंद आहे"
+  },
+  {
+   "name": "photo: street under water",
+   "language": "mr",
+   "files": [
+    "C027",
+    "C008"
+   ],
+   "moves": [
+    "PHOTO street under water",
+    "[yes]",
+    "HERE",
+    "जुन्या मोंढ्याजवळ",
+    "हो"
+   ],
+   "knows": "The water has stood on the street since the rain two days ago.",
+   "words": "रस्त्यावर पाणी साचलंय"
+  },
+  {
+   "name": "photo: open drain",
+   "language": "hi",
+   "files": [
+    "C008",
+    "C007",
+    "C012"
+   ],
+   "moves": [
+    "PHOTO open drain",
+    "[yes]",
+    "[elsewhere]",
+    "किनवट, बस स्टैंड के पीछे",
+    "हाँ"
+   ],
+   "knows": "The drain is full of garbage and smells. Mosquitoes. For months.",
+   "words": "नाली कचरे से भरी है"
+  },
+  {
+   "name": "photo: flooded road",
+   "language": "hi",
+   "files": [
+    "C027",
+    "C008"
+   ],
+   "moves": [
+    "PHOTO flooded road",
+    "[yes]",
+    "[elsewhere]",
+    "मुखेड, बाज़ार में",
+    "हाँ"
+   ],
+   "knows": "The road is under water since last night. Scooters fall.",
+   "words": "सड़क पर पानी भर गया है"
+  },
+  {
+   "name": "photo: hole with water",
+   "language": "hi",
+   "files": [
+    "C001"
+   ],
+   "moves": [
+    "PHOTO hole with water",
+    "[yes]",
+    "HERE",
+    "कलेक्टर दफ़्तर के सामने",
+    "हाँ"
+   ],
+   "knows": "The hole is deep, and one cannot see it under the water.",
+   "words": "सड़क पर बड़ा गड्ढा है"
+  },
+  {
+   "name": "photo: bus shelter",
+   "language": "en",
+   "files": [
+    "C021"
+   ],
+   "moves": [
+    "PHOTO bus shelter",
+    "[yes]",
+    "HERE",
+    "opposite the college",
+    "yes"
+   ],
+   "knows": "The roof is bent and may fall. For two weeks.",
+   "words": "The bus shelter is damaged"
+  },
+  {
+   "name": "photo: public toilet",
+   "language": "en",
+   "files": [
+    "C012"
+   ],
+   "moves": [
+    "PHOTO public toilet",
+    "[yes]",
+    "[elsewhere]",
+    "Kandhar bus stand",
+    "yes"
+   ],
+   "knows": "The public toilet at the bus stand is dirty and out of order.",
+   "words": "The public toilet is dirty and out of order"
+  },
+  {
+   "name": "photo: a plate of food, then the problem",
+   "language": "en",
+   "files": [
+    "C005"
+   ],
+   "moves": [
+    "PHOTO plate of food",
+    "Sorry, that was the wrong photo. The tap water smells bad",
+    "HERE",
+    "near the post office",
+    "yes"
+   ],
+   "knows": "The water smells since yesterday. The whole lane."
+  },
+  {
+   "name": "spoken: red water",
+   "language": "mr",
+   "files": [
+    "C005"
+   ],
+   "moves": [
+    "SAY अहो, आमच्या गावातल्या बोअरचं पाणी लाल येतंय, पिऊन पोरांची पोटं बिघडलीत",
+    "[elsewhere]",
+    "SAY बिलोली तालुक्यात, सगरोळी गावात",
+    "SAY हो, नोंदवा"
+   ],
+   "knows": "For five days. Three children are sick."
+  },
+  {
+   "name": "spoken: drain in the house",
+   "language": "mr",
+   "files": [
+    "C008"
+   ],
+   "moves": [
+    "SAY रस्त्याकडेची गटार तुंबलीय आणि घाण पाणी आमच्या घरात शिरतंय",
+    "HERE",
+    "SAY दर्ग्याजवळ",
+    "SAY हो, नोंदवा"
+   ],
+   "knows": "Since this morning. Two houses."
+  },
+  {
+   "name": "spoken: birth certificate",
+   "language": "hi",
+   "files": [
+    "C013"
+   ],
+   "moves": [
+    "SAY जन्म प्रमाण पत्र के लिए दो महीने से चक्कर काट रहा हूँ, अभी तक नहीं मिला",
+    "[elsewhere]",
+    "SAY देगलूर, नगर परिषद दफ्तर",
+    "SAY हाँ, कर दीजिए"
+   ],
+   "knows": "For his daughter, who starts school. He has the receipt."
+  },
+  {
+   "name": "spoken: swords at night",
+   "language": "hi",
+   "files": [
+    "C026"
+   ],
+   "moves": [
+    "SAY कुछ लड़के रोज़ रात को हमारे मोहल्ले में तलवार लेकर घूमते हैं, सबको डर लगता है",
+    "HERE",
+    "SAY हाँ, बता दीजिए"
+   ],
+   "knows": "Nobody is hurt so far."
+  },
+  {
+   "name": "spoken: road for the ambulance",
+   "language": "en",
+   "files": [
+    "C001"
+   ],
+   "moves": [
+    "SAY The road in front of the primary health centre is full of holes and the ambulance cannot pass",
+    "[elsewhere]",
+    "SAY Naigaon, near the health centre",
+    "SAY Yes, register it"
+   ],
+   "knows": "For three weeks, since the rain."
+  }
+ ]
+}
