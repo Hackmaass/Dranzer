@@ -56,6 +56,39 @@ _SERVICE_NAMES = {
     "C029": "Repeated unresolved civic issue",
     "C030": "Confidential medical-service access concern",
 }
+# What the short official names leave out. Only used to explain a type to the sorter.
+_TYPE_HINTS = {
+    "C001": "holes, broken or dug-up road",
+    "C002": "broken footpath",
+    "C003": "water pipe broken, water being wasted",
+    "C004": "no tap water, little water or irregular water",
+    "C005": "dirty or smelling drinking water",
+    "C006": "garbage van does not come, garbage not picked up",
+    "C007": "people throw garbage in an open place, a heap, a dead animal",
+    "C008": "drain or gutter blocked or overflowing",
+    "C009": "street light off, no electricity in the area",
+    "C010": "hanging or fallen wire, sparks, electric shock",
+    "C011": "no doctor, medicine or staff at a government health centre",
+    "C012": "dirty public toilet",
+    "C013": "certificate not given in time",
+    "C014": "mistake in land record, satbara",
+    "C015": "village council office or its work",
+    "C016": "park, garden, playground",
+    "C017": "a woman is harassed, followed or beaten",
+    "C018": "a child is beaten, made to work, married or in danger",
+    "C019": "pension, scheme or benefit money not received",
+    "C020": "government school building, classroom, toilet",
+    "C021": "bus stop, bus not coming",
+    "C022": "help for crops, seeds, fertiliser, pests",
+    "C023": "canal or farm water",
+    "C024": "sick farm animals, no animal doctor",
+    "C025": "ration shop gives less grain or is closed",
+    "C026": "threat, weapon, attack, a person in danger",
+    "C027": "flood or storm damage",
+    "C028": "complaint was sent to the wrong department",
+    "C029": "complained many times and nothing was done",
+    "C030": "private medical information was told to others",
+}
 _COORDINATION = "C028"  # Coordination cell: a human decides the department.
 # Keyword rules may suggest but never auto-dispatch: this stays below any sane policy threshold.
 UNSURE = 0.60
@@ -64,7 +97,7 @@ NO_MATCH = 0.35
 # concept -> (latin alternatives matched as whole words, Devanagari stems matched at word start)
 _CONCEPTS: dict[str, tuple[str, str]] = {
     "road": (r"roads?|streets?(?!\s?-?\s?lights?)|highway|lanes?|sadak|rasta|raste|rastya\w*", "रस्त|सड़क|सडक|गल्ली|गली"),
-    "pothole": (r"pot\s?holes?|craters?|khadd\w*|gadd?he|gadda", "खड्ड|गड्ढ|गड्डे"),
+    "pothole": (r"holes?|pot\s?holes?|craters?|khadd\w*|gadd?he|gadda", "खड्ड|गड्ढ|गड्डे"),
     "damage": (
         r"broken|broke|damag\w*|crack\w*|repairs?|uneven|loose|burst|collaps\w*|fix|come out|missing|rusted|maintenance"
         r"|tut\w*|toot\w*|phut\w*|kharab|ukhad\w*",
@@ -72,28 +105,30 @@ _CONCEPTS: dict[str, tuple[str, str]] = {
     ),
     "footpath": (r"foot\s?paths?|side\s?walks?|pavements?|walkways?|paving", "पदपथ|फुटपाथ|फूटपाथ"),
     "water": (r"water|taps?|pani|paani|nal", "नळ|नल|पाणी|पाण्य|पानी"),
-    "pipe": (r"pipes?|pipe\s?lines?|water mains?", "पाइप|पाईप"),
-    "leak": (r"leak\w*|burst|flowing onto|wasted|gushing", "गळत|गळती|रिसाव|वाया|फुट|फूट|लीक"),
+    "drinking": (r"(?:drinking|tap) water|pinya\w*", "पिण्या|पीने|नळा[चल]|नल (?:का|से|में)"),
+    "pipe": (r"pipes?|pipe\s?lines?|water mains?", "जलवाहिन|पाइप|पाईप"),
+    "leak": (r"leak\w*|burst|flowing onto|wasted|gushing|futl\w*|phutl\w*|vaya ja\w*", "फट ?ग|फटी|गळत|गळती|रिसाव|वाया|फुट|फूट|लीक"),
     "scarce": (
-        r"no (?:drinking )?water|irregular|low (?:water )?pressure|only get water|shortage|dry|not (?:getting|receiving) water"
+        r"no (?:drinking )?water|irregular|low (?:water )?pressure|only (?:get water|once)|shortage|dry|not (?:getting|receiving) water"
         r"|water (?:has )?(?:not|never) c[oa]me?|(?:pani|paani)\b.{0,20}\bnahi|nahi\b.{0,12}\b(?:pani|paani)",
-        "आठवड्यातून एकदा|हफ्ते में एक|अनियमित|कमी दाब|टंचाई|किल्लत|नहीं आ|आले नाही|आलं नाही|येत नाही|नहीं मिल",
+        "पाणी(?:च)? (?:येत |मिळत |आले |आलं )?ना(?:ही|य)|पानी (?:ही )?नही|पानी नहीं|आठवड्यातून एकदा|हफ्ते में एक|अनियमित|कमी दाब|टंचाई|किल्लत|नहीं आ|आले नाही|आलं नाही|येत नाही|नहीं मिल",
     ),
     "dirty": (
         r"dirty|brown|muddy|smell\w*|contaminat\w*|colou?r|worms?|yellow|polluted|foul|filthy|ganda|gandagi|ghan|badbu\w*",
         "गंद|घाण|दूषित|अस्वच्छ|पीला|पिवळ|बदबू|दुर्गंध|गढूळ",
     ),
-    "waste": (r"garbage|trash|waste|rubbish|litter|kachra|kachara|kooda|kuda", "कचर|कूड़|कूड"),
+    "waste": (r"garbage|trash|waste|rubbish|litter|kachra|kachara|kooda|kuda", "घंटागाड|कचरागाड|कचर|कूड़|कूड"),
     "uncollected": (
         r"not (?:been )?collected|picked up|pick up|did not visit|collection|not come|gadi|gaadi",
         "गाडी|गाड़ी|घंटागाडी|उचल|उठा",
     ),
-    "dump": (r"dump\w*|open plot|vacant|accumulat\w*|litter|throw\w*|heaps?|piles?", "फेंक|टाकत|प्लॉट|रिकाम|ढीग|ढेर"),
-    "drain": (r"drains?|drainage|gutters?|sewage|sewers?|nala|nali|naali|gatar|manholes?", "नाला|नाली|नाल्य|गटार|गटर|सांडपाणी|मैनहोल"),
+    "dump": (r"dump\w*|open plot|vacant|accumulat\w*|litter|throw\w*|heaps?|piles?|kachra (?:tak|phek)\w*|dhig", "फेंक|टाकत|प्लॉट|रिकाम|ढीग|ढेर"),
+    "drain": (r"drains?|drainage|gutters?|sewage|sewers?|nala|nali|naali|gatar|manholes?", "नाले|नाला|नाली|नाल्य|गटार|गटर|सांडपाणी|मैनहोल"),
     "blocked": (r"block\w*|chok\w*|overflow\w*|clog\w*|stagnat\w*|coming up|open", "तुंब|जाम|साचल|साचत|भर गय|उघड"),
     "streetlight": (
-        r"street\s?-?\s?lights?|lights? on the (?:main )?(?:road|street|lane)|pole lights?|lamp\s?posts?|lamps?|light poles?",
-        "स्ट्रीट ?ला[इई]ट|पथदिव|पथदीप|दिवा|दिवे|बत्ती",
+        r"street\s?-?\s?lights?|lights? (?:on|in|of) (?:our|the|my|this) (?:\w+ )?(?:road|street|lane|area|colony)"
+        r"|pole lights?|lamp\s?posts?|lamps?|light poles?",
+        r"ला[इई]ट (?:नहीं|बंद|लागत|जळत)|(?:गली|सड़क|रस्त्या|गल्ली|रोड)\S* (?:\S+ ){0,2}(?:अंध|अँध)|स्ट्रीट ?ला[इई]ट|पथदिव|पथदीप|दिवा|दिवे|बत्ती",
     ),
     "off": (r"not (?:been )?working|switched off|dead|turn(?:ed)? o[nf]f?|dark|off|band", "बंद|अंधार|अंधेर"),
     "wire": (r"wires?|cables?|transformers?|taar|power lines?|live (?:electric )?lines?|electric (?:poles?|lines?)", f"तार(?![{_DEV}])|तारा|तारे|ट्रान्सफॉर्मर|ट्रांसफार्मर|ट्रांसफॉर्मर|डीपी|खांब|खंभ"),
@@ -103,7 +138,7 @@ _CONCEPTS: dict[str, tuple[str, str]] = {
         "लोंबकळ|लटक|पडल|गिर|उघड|खुल|स्पार्क",
     ),
     "health_centre": (
-        r"health cent(?:re|er)s?|phc|hospitals?|clinics?|dispensary|davakhana|dawakhana|aspatal",
+        r"health cent(?:re|er)s?|phc|hospitals?|clinics?|dispensary|davakhan\w*|dawakhan\w*|aspatal",
         "आरोग्य केंद्र|स्वास्थ्य केंद्र|दवाखान|रुग्णालय|अस्पताल",
     ),
     "health_need": (r"doctors?|medicines?|nurses?|staff|fan|beds?|equipment|facility", "डॉक्टर|औषध|दवा(?!खान)|कर्मचार"),
@@ -116,14 +151,15 @@ _CONCEPTS: dict[str, tuple[str, str]] = {
     ),
     "correction": (r"correct\w*|wrong|incorrect|mistakes?|spell\w*", "दुरुस्त|चुक|गलत|सुधार"),
     "panchayat": (r"gram\s?panchayat|gram\s?sevak|panchayat|sarpanch|village-level", "ग्रामपंचायत|ग्राम पंचायत|ग्रामसेवक|सरपंच|पंचायत"),
-    "park": (r"parks?|gardens?|playgrounds?|swings?|bench(?:es)?", "बाग|उद्यान|पार्क|झोपाळ|झूल"),
-    "welfare": (r"pensions?|welfare|schemes?|benefits?|scholarships?|disability|yojana", "पेन्शन|पेंशन|योजना|अनुदान|शिष्यवृत्ती|छात्रवृत्ति|कल्याण"),
-    "school": (r"schools?|classrooms?|anganwadi|shala", "शाळ|शाले|स्कूल|विद्यालय|अंगणवाडी"),
-    "building": (r"roofs?|toilets?|washrooms?|walls?|classrooms?|buildings?|infrastructure", "छत|टपक|इमारत|गळ|शौचालय|भिंत|वर्ग"),
-    "bus": (r"bus|buses|msrtc|bus\s?(?:stop|stand|shelter)", f"बस(?![{_DEV}])|बसस्थानक|एसटी"),
-    "bus_place": (r"shelters?|stops?|stands?|halts?|depot|seating|signs?|route", "थांब|स्थानक|स्टैंड|स्टॉप"),
+    "park": (r"baget\w*|bagech\w*|udyan\w*|khelni|parks?|gardens?|playgrounds?|swings?|bench(?:es)?", "बाग|उद्यान|पार्क|झोपाळ|झूल"),
+    "welfare": (r"pensions?|welfare|schemes?|benefits?|scholarships?|disability|yoja?n\w*|niradhar", "पेन्शन|पेंशन|योजन|निराधार|अनुदान|शिष्यवृत्ती|छात्रवृत्ति|कल्याण"),
+    "school": (r"schools?|classrooms?|anganwadi|shal[ae]\w*", "शाळ|शाले|स्कूल|विद्यालय|अंगणवाडी"),
+    "building": (r"varg|roofs?|toilets?|washrooms?|walls?|classrooms?|buildings?|infrastructure", "छत|टपक|इमारत|गळ|शौचालय|भिंत|वर्ग"),
+    "bus": (r"bus|buses|msrtc|bus\s?(?:stop|stand|shelter)", f"बसथांब|बस ?स्टॉप|बस(?![{_DEV}])|बसस्थानक|एसटी"),
+    "bus_place": (r"shelters?|stops?|stands?|halts?|depot|seating|signs?|route", "बसथांब|थांब|स्थानक|स्टैंड|स्टॉप"),
     "farm": (
-        r"crops?|farmers?|fertili[sz]ers?|agricultur\w*|krishi|pests?|seeds?|soybean|cotton|shetkari|kisan|fasal",
+        r"crops?|farmers?|fertili[sz]ers?|agricultur\w*|krishi|pests?|seeds?|soybean|soyabin|cotton"
+        r"|krushi\w*|shetkar\w*|kisan|fasal",
         "शेतकर|शेती|कृषी|कृषि|खत(?!ौ)|पीक|पिक|किसान|फसल|कीड|बियाण",
     ),
     "canal": (r"canals?|irrigation|kalva|nahar", "कालव|पाटाच|सिंचन|सिंचाई|नहर"),
@@ -133,7 +169,8 @@ _CONCEPTS: dict[str, tuple[str, str]] = {
     ),
     "ration": (r"rations?|pds|fair price", "राशन|रेशन|शिधा"),
     "flood": (
-        r"flood\w*|storms?|cyclone|water\s?-?logg\w*|river water|entered (?:our|my|the) (?:houses?|homes?)|landslides?",
+        r"flood\w*|storms?|cyclone|water\s?-?logg\w*|river water|entered (?:our|my|the) (?:houses?|homes?)|landslides?"
+        r"|pur aa?l\w*|pani shirl\w*|baadh|toofan",
         f"पूर(?![{_DEV}])|पुराच|पुरामुळ|बाढ़|वादळ|अतिवृष्टी|तूफान",
     ),
     "wrong_department": (
@@ -142,15 +179,15 @@ _CONCEPTS: dict[str, tuple[str, str]] = {
     ),
     "repeat": (
         r"repeated(?:ly)?|again and again|recurr\w*|(?:two|three|four|five|six|many|several|\d+) times|(?:always|keeps) com\w+ back"
-        r"|still not fixed|unresolved|lasting fix|barbar|baar baar|parat parat",
-        "पुन्हा पुन्हा|वारंवार|बार[ -]बार",
+        r"|still not fixed|unresolved|lasting fix|barbar|baar baar|parat parat|(?:vela|baar|bar) (?:takrar|shikayat)\w*",
+        "वेळा (?:तक्रार|सांगित)|बार शिकायत|पुन्हा पुन्हा|वारंवार|बार[ -]बार",
     ),
     # ---- safety concepts: recall matters more than precision ----
     "harass": (
         r"harass\w*|stalk\w*|molest\w*|eve[\s-]?teas\w*|grop\w*|rape[ds]?|raping|sexual\w*|domestic violence|dowry|acid attack"
         r"|wom[ae]n'?s?[\s-]?safety|follow(?:s|ing|ed)? (?:me|her|girls|women|my (?:daughter|sister|wife))"
-        r"|touch(?:es|ed|ing)? (?:me|her)|chh?ed\s?chh?[ae]a?d\w*|(?:pichha|peecha|pichhe)|vaa?it sparsh|obscene|vulgar|lewd|catcall\w*|whistl\w* at",
-        "छेड़|छेड|पाठलाग|विनयभंग|बलात्कार|हुंड|दहेज|पीछा|वाईट स्पर्श|गंदी बात|अश्लील|लैंगिक|यौन",
+        r"|touch(?:es|ed|ing)? (?:me|her)|chh?ed\s?chh?[ae]a?d\w*|chh?ed ka?a?dh\w*|alone (?:in|into|to) (?:his|the) (?:cabin|room|office)|(?:pichha|peecha|pichhe)|vaa?it sparsh|obscene|vulgar|lewd|catcall\w*|whistl\w* at",
+        "माझ्या (?:पाठी)?मागे (?:येत|लाग|फिर)|मेरे पीछे (?:आत|पड़|लग)|एकटी(?:ला|स)? .{0,20}बोलाव|अकेल[ीे] .{0,20}बुला|छेड़|छेड|पाठलाग|विनयभंग|बलात्कार|हुंड|दहेज|पीछा|वाईट स्पर्श|गंदी बात|अश्लील|लैंगिक|यौन",
     ),
     "spouse": (r"husband|in-?laws|navra|pati|sasar\w*", f"नवरा|नवऱ्या|पति(?![{_DEV}])|सासर|ससुराल"),
     "beat": (r"beat(?:s|en|ing)?|hits?|hitting|tortur\w*|marto|maarto|maarta|marta|peet\w*|marhan", "मारहाण|मारत|मारते|मारतो|मारता|पीट|छळ"),
@@ -159,8 +196,9 @@ _CONCEPTS: dict[str, tuple[str, str]] = {
         "बालक|बालि|बालम|बाल[ -]|लहान मुल|मुल[ागी]|बच्च|नाबालिग|अल्पवयीन",
     ),
     "child_harm": (
-        r"abus\w*|beat(?:s|en|ing)?|labou?r|made to work|forced|working late|traffick\w*|kidnap\w*|abduct\w*|marriage|married|begging|marhan|peet\w*|lock(?:s|ed)?|without food|starv\w*",
-        "मारहाण|मारत|मारते|भांडी|मजुर|मजूर|मजदूर|काम कर|शादी|लग्न|विवाह|अपहरण|शोषण|भीक|पीट",
+        r"abus\w*|beat(?:s|en|ing)?|labou?r|made to work|forced|working late|traffick\w*|kidnap\w*|abduct\w*|marriage|married|begging|marhan|peet\w*|lock(?:s|ed)?|without food|starv\w*"
+        r"|kaa?m karu?n ghe\w*|kamala lav\w*",
+        "मारहाण|मारत|मारते|भांडी|मजुर|मजूर|मजदूर|काम कर(?!त ना)|शादी|लग्न|विवाह|अपहरण|शोषण|भीक|पीट",
     ),
     "child_protection": (r"child[\s-]?(?:safety|protection|abuse|labou?r|marriage)", "बाल ?(?:मजुर|मजूर|मजदूर|विवाह|शोषण|संरक्षण)"),
     "violence": (
@@ -169,14 +207,32 @@ _CONCEPTS: dict[str, tuple[str, str]] = {
         "धमकी|धमक|हल्ल|हमला|हमले|चाकू|तलवार|बंदूक|बंदुक|जान से मार|जीवे मार|ठार मार|गुंड|हत्यार|हथियार",
     ),
     "medical": (
-        r"medical|health|hospitals?|clinics?|patients?|mental health|pregnan\w*|test results?",
-        "वैद्यकीय|आरोग्य|रुग्ण|स्वास्थ्य|अस्पताल|मरीज",
+        r"medical|health|hospitals?|clinics?|patients?|mental health|pregnan\w*|test results?|davakhan\w*|dawakhan\w*|aajar\w*|bimari",
+        "दवाखान|आजार|बीमारी|वैद्यकीय|आरोग्य|रुग्ण|स्वास्थ्य|अस्पताल|मरीज",
     ),
     "private": (
-        r"confidential\w*|privacy|disclos\w*|protected review|without my consent|leaked my|told (?:everyone|my \w+)",
-        "गोपनीय|सर्वांना सांग|सबको बता|खाजगी|निजी जानकारी",
+        r"confidential\w*|privacy|disclos\w*|protected review|without my consent|leaked my|told (?:everyone|others|other people|my \w+)"
+        r"|private (?:medical|health|information|details|condition)|sarvanna sangit\w*|sabko bata\w*",
+        "दूसरों को (?:बता|दे)|सबके सामने|सगळ्यांसमोर|सर्वांसमोर|सगळ्यांना सांग|इतरांना सांग|गोपनीय|सर्वांना सांग|सबको बता|खाजगी|निजी जानकारी",
     ),
     "stigma": (r"hiv|aids|abortion|gynaec\w*", "एचआयव्ही|एचआईवी|गर्भपात"),
+    "self_harm": (
+        r"suicid\w*|(?:end(?:ing)?|take|taking) my (?:own )?life|kill(?:ing)? myself|hurt(?:ing)? myself|(?:want|wish|going) to die"
+        r"|(?:do not|don'?t) want to live|no reason to live|aa?tma\s?hat\w*|jeev? de(?:nar|to|te|u)\w*|jaan de\w*",
+        r"आत्महत्य|जगायच\S* (?:ना|कंटाळ)|जगून काय|जगावंसं वाटत नाही|जगावेसे वाटत नाही|जीव दे(?:णार|तो|ते|ईन|ऊ)|मरण्याशिवाय|मरायचंय|मरायचे आहे|मरावंसं"
+        "|अपनी जान दे|मर जाना चाह|मरना चाह|जीना नहीं चाह|जीने का मन नहीं|खुदकुशी|ख़ुदकुशी",
+    ),
+    "child_fell": (
+        r"(?:child|boy|girl|kid|baby)\w* (?:has |have )?(?:fell|fallen|drown\w*|trapped|stuck) (?:in|into|inside)\b",
+        rf"(?:गटार|नाल|विहिर|कुए|कुएं|बोअर|बोरवेल|नदी|तळ)[{_DEV}]* (?:में )?(?:\S+ ){{0,3}}(?:मुल|बाळ|बच्च)[{_DEV}]* (?:\S+ ){{0,2}}(?:पडल|बुड|गिर|डूब|अडक)"
+        rf"|(?:मुल|बाळ|बच्च)[{_DEV}]* (?:\S+ ){{0,2}}(?:गटार|नाल|विहिर|कुए|कुएं|बोअर|बोरवेल|नदी|तळ)[{_DEV}]* (?:में )?(?:\S+ ){{0,2}}(?:पडल|बुड|गिर|डूब|अडक)",
+    ),
+    "fire": (r"(?:is|are|caught|on) fire|fire broke out|aag la?g\w*", "आग लाग|आग लग"),
+    "accident": (r"accidents?|injured|unconscious|bleeding", "अपघात|हादस|एक्सीडेंट|अॅक्सिडेंट|बेशुद्ध|बेहोश|जखमी|घायल"),
+    "send_help": (
+        r"ambulance|come (?:quickly|fast|soon|immediately)|lavkar ya|jaldi aa\w*",
+        "लवकर या|लौकर या|ताबडतोब या|जल्दी आ|रुग्णवाहिक|अॅम्ब्युलन्स|एम्बुलेंस|एंबुलेंस",
+    ),
 }
 
 # (concepts that must all be present, category_id, score)
@@ -184,7 +240,7 @@ _ROUTES: tuple[tuple[tuple[str, ...], str, int], ...] = (
     (("pothole",), "C001", 7), (("road", "damage"), "C001", 5),
     (("footpath",), "C002", 5), (("footpath", "damage"), "C002", 8),
     (("pipe", "leak"), "C003", 8), (("pipe", "damage"), "C003", 8), (("water", "leak"), "C003", 5),
-    (("water", "scarce"), "C004", 7), (("water", "dirty"), "C005", 6),
+    (("water", "scarce"), "C004", 7), (("water", "dirty"), "C005", 6), (("drinking", "dirty"), "C005", 10),
     (("waste",), "C006", 3), (("waste", "uncollected"), "C006", 7),
     (("waste", "dump"), "C007", 7), (("waste", "dirty"), "C007", 5),
     (("drain",), "C008", 5), (("drain", "blocked"), "C008", 8), (("drain", "dirty"), "C008", 8),
@@ -198,19 +254,20 @@ _ROUTES: tuple[tuple[tuple[str, ...], str, int], ...] = (
     (("school",), "C020", 3), (("school", "building"), "C020", 9), (("school", "damage"), "C020", 4),
     (("bus",), "C021", 4), (("bus", "bus_place"), "C021", 8),
     (("farm",), "C022", 6), (("canal",), "C023", 9),
-    (("animal",), "C024", 7), (("ration",), "C025", 8),
+    (("animal",), "C024", 7), (("animal", "health_centre"), "C024", 9), (("ration",), "C025", 8),
     (("flood",), "C027", 7),
     (("wrong_department",), "C028", 10), (("repeat",), "C029", 9),
 )
 
 # Same shape, evaluated first. Order breaks ties.
 _SAFETY: tuple[tuple[tuple[str, ...], str, int], ...] = (
+    (("self_harm",), "C030", 12), (("child_fell",), "C018", 11),
     (("harass",), "C017", 10), (("spouse", "beat"), "C017", 10),
     (("child_protection",), "C018", 11), (("child", "child_harm"), "C018", 9),
     (("wire", "hazard"), "C010", 9), (("wire", "electric"), "C010", 8), (("wire", "damage"), "C010", 8),
     (("electric", "hazard"), "C010", 7),
     (("stigma",), "C030", 9), (("private", "medical"), "C030", 9),
-    (("violence",), "C026", 8),
+    (("violence",), "C026", 8), (("fire",), "C026", 8), (("accident", "send_help"), "C026", 8),
 )
 
 
@@ -296,6 +353,17 @@ def fallback_category_id(categories: list[dict[str, Any]]) -> str:
     )
 
 
+def protected_category_id(rule_id: str, categories: list[dict[str, Any]]) -> str | None:
+    """The official type for this kind of danger. A list without it gives its first protected type."""
+    known = _master_ids(categories).get(rule_id)
+    protected = [c["category_id"] for c in categories if c["sensitive"]]
+    return known if known in protected else next(iter(protected), None)
+
+
+def type_hints(categories: list[dict[str, Any]]) -> dict[str, str]:
+    return {category_id: _TYPE_HINTS[rule_id] for rule_id, category_id in _master_ids(categories).items()}
+
+
 def _best(
     found: set[str], rules: tuple[tuple[tuple[str, ...], str, int], ...], master: dict[str, str]
 ) -> list[tuple[int, str, tuple[str, ...]]]:
@@ -345,7 +413,7 @@ def _text_digest(raw_text: str, english_text: str) -> str:
 
 def sign_draft(
     *, user_id: str, raw_text: str, english_text: str, category_id: str, confidence: float, secret: str,
-    image_assessment: str | None = None, attachment_id: str | None = None,
+    image_assessment: str | None = None, attachment_id: str | None = None, own_words: bool = False, joke: bool = False,
 ) -> str:
     """Sign what the server itself suggested, so the app cannot raise its own confidence."""
     return jwt.encode(
@@ -355,6 +423,8 @@ def sign_draft(
             "txt": _text_digest(raw_text, english_text),
             "cat": category_id,
             "conf": round(confidence, 4),
+            "own": own_words,
+            "joke": joke,
             "img": _text_digest(attachment_id or "", image_assessment) if image_assessment else None,
             "exp": int((datetime.now(timezone.utc) + timedelta(hours=24)).timestamp()),
         },
@@ -377,9 +447,16 @@ def signed_image_assessment(
     return assessment if genuine else None
 
 
-def signed_confidence(
+@dataclass(frozen=True)
+class SignedReading:
+    confidence: float
+    own_words: bool = False  # The type was read from the citizen's own words, not from a model's text.
+    joke: bool = False
+
+
+def signed_reading(
     token: str | None, *, user_id: str, raw_text: str, english_text: str, category_id: str, secret: str
-) -> float | None:
+) -> SignedReading | None:
     if not token:
         return None
     try:
@@ -392,7 +469,7 @@ def signed_confidence(
         or claims.get("txt") != _text_digest(raw_text, english_text)
     ):
         return None
-    return float(claims.get("conf", 0.0))
+    return SignedReading(float(claims.get("conf", 0.0)), bool(claims.get("own")), bool(claims.get("joke")))
 
 
 @dataclass(frozen=True)
@@ -409,10 +486,14 @@ def authorize_route(
     category: dict[str, Any],
     categories: list[dict[str, Any]],
     verified_confidence: float | None,
+    own_words: bool = False,
+    danger_category_id: str | None = None,
 ) -> AuthorizedRoute:
     """Decide the category and confidence that may reach the policy gate.
 
     ``verified_confidence`` must come from the server (signed draft or a fresh model reading).
+    ``own_words``: the sorter read only the citizen's own words, so nobody else's text could mislead it.
+    ``danger_category_id``: the protected type found by the danger check.
     """
     combined = f"{raw_text}\n{english_text}"
     chosen = category["category_id"]
@@ -426,6 +507,14 @@ def authorize_route(
                 f"SAFETY_SCREEN_HOLD: Complaint text contains {safety.category_id} safety signals "
                 f"({', '.join(safety.signals)}) but was submitted as {chosen}; "
                 "protected routing applied for human review.",
+            )
+
+        if danger_category_id:
+            return AuthorizedRoute(
+                danger_category_id,
+                UNSURE,
+                f"SAFETY_SCREEN_HOLD: The danger check found a possible risk to a person in a complaint submitted as "
+                f"{chosen}; protected routing applied for human review.",
             )
 
         if any(concepts_in(combined).issuperset(needs) for needs, _, _ in _SAFETY):
@@ -449,7 +538,7 @@ def authorize_route(
     # Not the English text: the model or the app wrote that.
     if (
         (second.clear and second.category_id != chosen)
-        or not wording_supports(raw_text, chosen, categories)
+        or not (own_words or wording_supports(raw_text, chosen, categories))
         or gives_ai_orders(combined)
     ):
         return AuthorizedRoute(chosen, min(verified_confidence, UNSURE))

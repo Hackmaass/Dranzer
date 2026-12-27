@@ -39,7 +39,7 @@ from app.security import (
     twilio_signature,
     to_auth_uuid,
 )
-from app.services.ai_client import time_budget
+from app.services.ai_client import start, time_budget
 from app.services.access import officer_case, require_mover
 from app.services.audit_service import record_audit_event
 from app.services.embedding_service import EmbeddingService
@@ -52,19 +52,23 @@ from app.services.case_lifecycle import (
     confirm_fixed,
     reopen_for_citizen,
 )
-from app.services.follow_up import follow_up_question
+from app.services.follow_up import NOT_HEARD, follow_up_question, heard_nothing
 from app.services.holds import INTEGRITY_HOLD, released_reason, visible_department, waits_for_supervisor
 from app.services.geo_service import find_taluka, local_coordinates, resolve_location_with_privacy
 from app.services.idempotency import IdempotencyStore
 from app.services.media_service import ALLOWED_IMAGE_TYPES, decode_audio_payload
 from app.services.priority_service import explain_priority
 from app.services.routing_service import (
+    NO_MATCH,
+    UNSURE,
     alleges_corruption,
     authorize_route,
+    fallback_category_id,
+    gives_ai_orders,
     screen_safety,
     sign_draft,
-    signed_confidence,
     signed_image_assessment,
+    signed_reading,
 )
 from app.services.information_service import official_answer
 from app.services.notification_service import (
@@ -73,6 +77,7 @@ from app.services.notification_service import (
 )
 
 from app.services.sarvam_service import transcribe
+from app.services.sorting_service import Reading, check_danger, read_words
 from app.services.webhook_service import active_work_orders, dispatch_department_work_order
 
 logger = logging.getLogger(__name__)
@@ -183,6 +188,8 @@ def create_intake_draft(
     audio_base64 = body.audio_base64
     clip = decode_audio_payload(audio_base64, body.audio_mime_type)
     heard = transcribe(cfg, *clip, body.language, seconds=body.audio_seconds) if clip else None
+    if heard and heard_nothing(heard.text):
+        heard = None  # Probably silence. Gemini listens again, or the citizen is asked to say it again.
     if heard:
         audio_base64 = None
     spoken = heard.text if heard else ""
@@ -190,41 +197,61 @@ def create_intake_draft(
     known_names = [name for name in [_own_name(user)] if name]
     known_phones = [user.phone] if user.phone else []
     locality = clean_place(body.locality, known_names=known_names)
-    analysis = gemini.analyze_intake(
-        complaint_text=scrub_pii(complaint_text, known_names=known_names, known_phones=known_phones),
-        categories=categories,
-        taluka=body.taluka,
-        locality=locality,
-        language=heard.language if heard and heard.language and body.language == "auto" else body.language,
-        audio_base64=audio_base64,
-        audio_mime_type=body.audio_mime_type,
-        image_bytes=img_bytes,
-        image_mime_type=img_mime,
-    )
 
     def cleaned(text: Any) -> str:
         return scrub_pii(str(text), known_names=known_names, known_phones=known_phones)
 
-    transcript = cleaned(analysis.get("transcript_text") or complaint_text)
-    english = cleaned(analysis.get("english_complaint_text") or transcript)
-    cat = repo.get_category(str(analysis.get("suggested_category_id"))) or repo.get_category(
-        fallback_category_id(categories)
+    # Typed words, or speech that Sarvam wrote down. They stay as they are; no model rewrites them.
+    own_words = "" if audio_base64 else cleaned(complaint_text)
+    translating = start(
+        lambda: gemini.analyze_intake(
+            complaint_text=cleaned(complaint_text),
+            categories=categories,
+            taluka=body.taluka,
+            locality=locality,
+            language=heard.language if heard and heard.language and body.language == "auto" else body.language,
+            audio_base64=audio_base64,
+            audio_mime_type=body.audio_mime_type,
+            image_bytes=img_bytes,
+            image_mime_type=img_mime,
+        )
     )
+    reading = read_words(cfg, own_words, categories) if own_words else Reading()
+    analysis = translating.result()
+    transcript = own_words or cleaned(analysis.get("transcript_text") or complaint_text)
+    silent = bool(body.audio_base64 and not complaint_text.strip() and transcript != NOT_HEARD and heard_nothing(transcript))
+    if silent:
+        transcript = NOT_HEARD
+    elif not own_words and transcript and transcript != NOT_HEARD:
+        reading = read_words(cfg, transcript, categories)
+    english = transcript if silent else cleaned(analysis.get("english_complaint_text") or transcript)
+    # The sorter read the words. Only a photo can say more than an unclear sentence.
+    sorted_from_words = reading.category_id is not None and (reading.clear or not img_bytes)
+    category_id, conf_score = (
+        (reading.category_id, reading.confidence)
+        if sorted_from_words
+        else (str(analysis.get("suggested_category_id")), float(analysis.get("confidence_score", 0.0)))
+    )
+    if silent:
+        category_id, conf_score = fallback_category_id(categories), NO_MATCH
+    if reading.joke or gives_ai_orders(f"{complaint_text}\n{transcript}"):
+        conf_score = min(conf_score, UNSURE)
+    cat = repo.get_category(str(category_id)) or repo.get_category(fallback_category_id(categories))
     if cat is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Category Master is not loaded."
         )
     if not (cat["sensitive"] or cat["identity_hiding"]):
         safety = screen_safety(f"{complaint_text}\n{transcript}\n{english}", categories)
-        if safety:
-            cat = repo.get_category(safety.category_id) or cat
+        protected_id = safety.category_id if safety else reading.danger.category_id
+        if protected_id:
+            cat = repo.get_category(protected_id) or cat
     hide_identity = bool(
         cat["identity_hiding"]
         or body.anonymous
         or user.is_anonymous
         or user.auth_type == "anonymous"
     )
-    conf_score = float(analysis.get("confidence_score", 0.85))
     geo = resolve_location_with_privacy(
         taluka=body.taluka,
         locality=locality,
@@ -282,6 +309,7 @@ def create_intake_draft(
             or cat["identity_hiding"]
             or not cat["auto_resolution_allowed"]
             or conf_score < cfg.auto_resolve_confidence_threshold
+            or reading.danger
             or alleges_corruption(f"{transcript}\n{english}")
         ),
         identity_hiding_preview=hide_identity,
@@ -296,6 +324,8 @@ def create_intake_draft(
             secret=cfg.jwt_secret,
             image_assessment=image_assessment,
             attachment_id=body.attachment_id,
+            own_words=sorted_from_words,
+            joke=reading.joke,
         ),
     )
 
@@ -372,7 +402,10 @@ def _file_grievance(
     # The app's category and confidence are hints; the server decides what the policy gate sees.
     categories = repo.get_categories()
     english_text = body.english_complaint_text
-    verified = signed_confidence(
+    words = scrub_pii(
+        body.raw_complaint_text, known_names=known_names, known_phones=known_phones, known_emails=known_emails
+    )
+    signed = signed_reading(
         body.draft_token,
         user_id=user.user_id,
         raw_text=body.raw_complaint_text,
@@ -381,19 +414,30 @@ def _file_grievance(
         secret=cfg.jwt_secret,
     )
     gemini = GeminiService(cfg)
-    if verified is None and cfg.has_gemini:
+    if signed:
+        verified, own_words, joke = signed.confidence, signed.own_words, signed.joke
+        danger, sorted_by = check_danger(cfg, words, categories), "sarvam-prism" if own_words else cfg.gemini_model
+    else:
         # Edited text, a changed category, or an older app: read the final text again on the server.
-        fresh = gemini.analyze_intake(
-            complaint_text=scrub_pii(
-                body.raw_complaint_text, known_names=known_names, known_phones=known_phones, known_emails=known_emails
-            ),
-            categories=categories,
-            taluka=body.broad_location_taluka,
-            locality=locality,
+        fresh_job = (
+            start(
+                lambda: gemini.analyze_intake(
+                    complaint_text=words, categories=categories, taluka=body.broad_location_taluka, locality=locality
+                )
+            )
+            if cfg.has_gemini
+            else None
         )
-        english_text = str(fresh.get("english_complaint_text") or english_text)
-        if fresh["suggested_category_id"] == cat["category_id"]:
-            verified = float(fresh["confidence_score"])
+        reading = read_words(cfg, words, categories)
+        verified, own_words, joke, danger = None, reading.category_id is not None, reading.joke, reading.danger
+        sorted_by = "sarvam-prism" if own_words else "fixed-rules"
+        if reading.category_id == cat["category_id"]:
+            verified = min(reading.confidence, UNSURE) if joke else reading.confidence
+        if fresh_job:
+            fresh = fresh_job.result()
+            english_text = str(fresh.get("english_complaint_text") or english_text)
+            if not own_words and fresh["suggested_category_id"] == cat["category_id"]:
+                verified, sorted_by = float(fresh["confidence_score"]), cfg.gemini_model
     taluka = find_taluka(body.broad_location_taluka, body.geo_lat, body.geo_lng)
     if not taluka or len(locality) < 2:
         raise HTTPException(
@@ -406,6 +450,8 @@ def _file_grievance(
         category=cat,
         categories=categories,
         verified_confidence=verified,
+        own_words=own_words,
+        danger_category_id=danger.category_id,
     )
     cat = repo.get_category(route.category_id) or cat
     if cat["sensitive"] or cat["identity_hiding"] or route.hold_reason:
@@ -502,6 +548,14 @@ def _file_grievance(
                 "sentiment": body.sentiment,
                 "confidence_score": route.confidence,
                 "safety_hold_reason": route.hold_reason,
+                "urgent": "now" in danger.kinds,
+                "sorted_by": sorted_by,
+                "case_notes": {
+                    "sorted_by": sorted_by,
+                    **({"danger": list(danger.kinds)} if danger else {}),
+                    # Only a hint for the officer. The AI never rejects or closes a complaint.
+                    **({"suggestion": "NOT_A_COMPLAINT"} if joke and not (danger or route.hold_reason) else {}),
+                },
                 # Worked out again here from the final words; the app cannot supply an answer.
                 "official_answer": official_answer(
                     raw_text=body.raw_complaint_text,

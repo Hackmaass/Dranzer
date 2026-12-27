@@ -1,0 +1,207 @@
+{
+ "note": "Marathi and Hindi words for the official English names. Missing names are shown in English.",
+ "services": {
+  "Potholes / damaged roads": {
+   "mr": "खड्डे / खराब रस्ते",
+   "hi": "गड्ढे / खराब सड़क"
+  },
+  "Footpath / sidewalk damage": {
+   "mr": "पदपथाचे नुकसान",
+   "hi": "टूटा फुटपाथ"
+  },
+  "Pipeline leakage": {
+   "mr": "पाईपलाईन गळती",
+   "hi": "पाइपलाइन लीक"
+  },
+  "Irregular water supply": {
+   "mr": "अनियमित पाणीपुरवठा",
+   "hi": "अनियमित पानी की आपूर्ति"
+  },
+  "Water quality concern": {
+   "mr": "पाण्याच्या गुणवत्तेची समस्या",
+   "hi": "पानी की गुणवत्ता की समस्या"
+  },
+  "Missed waste collection": {
+   "mr": "कचरा उचलला नाही",
+   "hi": "कचरा नहीं उठाया गया"
+  },
+  "Open dumping / litter": {
+   "mr": "उघड्यावर कचरा",
+   "hi": "खुले में कचरा"
+  },
+  "Blocked drainage": {
+   "mr": "तुंबलेली गटारे",
+   "hi": "जाम नाली"
+  },
+  "Streetlight not working": {
+   "mr": "बंद पथदिवा",
+   "hi": "बंद स्ट्रीट लाइट"
+  },
+  "Exposed wire / electrical hazard": {
+   "mr": "उघडी वीजतार / विजेचा धोका",
+   "hi": "खुला बिजली तार / बिजली का खतरा"
+  },
+  "Public health centre facility issue": {
+   "mr": "सार्वजनिक आरोग्य केंद्रातील सुविधा",
+   "hi": "सार्वजनिक स्वास्थ्य केंद्र की सुविधा"
+  },
+  "Unsafe public sanitation condition": {
+   "mr": "सार्वजनिक ठिकाणी धोकादायक अस्वच्छता",
+   "hi": "सार्वजनिक जगह पर खतरनाक गंदगी"
+  },
+  "Delayed certificate / record service": {
+   "mr": "दाखला किंवा नोंदीला उशीर",
+   "hi": "प्रमाणपत्र या रिकॉर्ड में देरी"
+  },
+  "Land record correction request": {
+   "mr": "जमीन नोंद दुरुस्ती",
+   "hi": "भूमि रिकॉर्ड में सुधार"
+  },
+  "Gram panchayat service issue": {
+   "mr": "ग्रामपंचायत सेवेची समस्या",
+   "hi": "ग्राम पंचायत सेवा की समस्या"
+  },
+  "Public park / public space maintenance": {
+   "mr": "उद्यान किंवा सार्वजनिक जागेची देखभाल",
+   "hi": "पार्क या सार्वजनिक जगह का रखरखाव"
+  },
+  "Women safety / harassment concern": {
+   "mr": "महिला सुरक्षा / छळ",
+   "hi": "महिला सुरक्षा / उत्पीड़न"
+  },
+  "Child safety / protection concern": {
+   "mr": "बाल सुरक्षा",
+   "hi": "बाल सुरक्षा"
+  },
+  "Welfare scheme application delay": {
+   "mr": "कल्याण योजनेच्या अर्जाला उशीर",
+   "hi": "कल्याण योजना के आवेदन में देरी"
+  },
+  "Government school infrastructure issue": {
+   "mr": "सरकारी शाळेतील सुविधा",
+   "hi": "सरकारी स्कूल की सुविधा"
+  },
+  "Bus stop / public transport facility issue": {
+   "mr": "बस थांबा / सार्वजनिक वाहतूक सुविधा",
+   "hi": "बस स्टॉप / सार्वजनिक परिवहन सुविधा"
+  },
+  "Agricultural extension service request": {
+   "mr": "कृषी विस्तार सेवेची मागणी",
+   "hi": "कृषि विस्तार सेवा का अनुरोध"
+  },
+  "Irrigation support / canal maintenance": {
+   "mr": "सिंचन / कालवा देखभाल",
+   "hi": "सिंचाई / नहर का रखरखाव"
+  },
+  "Veterinary service access issue": {
+   "mr": "पशुवैद्यकीय सेवा",
+   "hi": "पशु चिकित्सा सेवा"
+  },
+  "Ration shop service grievance": {
+   "mr": "रेशन दुकानाची तक्रार",
+   "hi": "राशन दुकान की शिकायत"
+  },
+  "Threat / immediate public safety concern": {
+   "mr": "धमकी / तातडीचा सार्वजनिक धोका",
+   "hi": "धमकी / तत्काल सार्वजनिक खतरा"
+  },
+  "Localised flooding / storm damage": {
+   "mr": "पूर / वादळाचे नुकसान",
+   "hi": "बाढ़ / तूफ़ान से नुकसान"
+  },
+  "Complaint routed to wrong department": {
+   "mr": "तक्रार चुकीच्या विभागाकडे गेली",
+   "hi": "शिकायत गलत विभाग में गई"
+  },
+  "Repeated unresolved civic issue": {
+   "mr": "वारंवार न सुटलेली समस्या",
+   "hi": "बार-बार अनसुलझी समस्या"
+  },
+  "Confidential medical-service access concern": {
+   "mr": "गोपनीय वैद्यकीय सेवेची समस्या",
+   "hi": "गोपनीय चिकित्सा सेवा की समस्या"
+  }
+ },
+ "departments": {
+  "Public Works Department": {
+   "mr": "सार्वजनिक बांधकाम विभाग",
+   "hi": "लोक निर्माण विभाग"
+  },
+  "Water Supply Department": {
+   "mr": "पाणीपुरवठा विभाग",
+   "hi": "जल आपूर्ति विभाग"
+  },
+  "Sanitation Department": {
+   "mr": "स्वच्छता विभाग",
+   "hi": "स्वच्छता विभाग"
+  },
+  "Public Health Department": {
+   "mr": "सार्वजनिक आरोग्य विभाग",
+   "hi": "सार्वजनिक स्वास्थ्य विभाग"
+  },
+  "Electricity Distribution Department": {
+   "mr": "वीज वितरण विभाग",
+   "hi": "बिजली वितरण विभाग"
+  },
+  "Revenue Department": {
+   "mr": "महसूल विभाग",
+   "hi": "राजस्व विभाग"
+  },
+  "Rural Development Department": {
+   "mr": "ग्रामविकास विभाग",
+   "hi": "ग्रामीण विकास विभाग"
+  },
+  "Municipal Administration": {
+   "mr": "नगरपालिका प्रशासन",
+   "hi": "नगरपालिका प्रशासन"
+  },
+  "Women and Child Development Department": {
+   "mr": "महिला व बालविकास विभाग",
+   "hi": "महिला एवं बाल विकास विभाग"
+  },
+  "Social Justice Department": {
+   "mr": "सामाजिक न्याय विभाग",
+   "hi": "सामाजिक न्याय विभाग"
+  },
+  "Education Department": {
+   "mr": "शिक्षण विभाग",
+   "hi": "शिक्षा विभाग"
+  },
+  "Transport Department": {
+   "mr": "परिवहन विभाग",
+   "hi": "परिवहन विभाग"
+  },
+  "Agriculture Department": {
+   "mr": "कृषी विभाग",
+   "hi": "कृषि विभाग"
+  },
+  "Animal Husbandry Department": {
+   "mr": "पशुसंवर्धन विभाग",
+   "hi": "पशुपालन विभाग"
+  },
+  "Food and Civil Supplies Department": {
+   "mr": "अन्न व नागरी पुरवठा विभाग",
+   "hi": "खाद्य एवं नागरिक आपूर्ति विभाग"
+  },
+  "Police / Public Safety Liaison": {
+   "mr": "पोलीस / सार्वजनिक सुरक्षा",
+   "hi": "पुलिस / सार्वजनिक सुरक्षा"
+  },
+  "District Women Support Cell": {
+   "mr": "जिल्हा महिला सहाय्य कक्ष",
+   "hi": "ज़िला महिला सहायता कक्ष"
+  },
+  "District Child Protection Unit": {
+   "mr": "जिल्हा बाल संरक्षण कक्ष",
+   "hi": "ज़िला बाल संरक्षण इकाई"
+  },
+  "Disaster Management Cell": {
+   "mr": "आपत्ती व्यवस्थापन कक्ष",
+   "hi": "आपदा प्रबंधन कक्ष"
+  },
+  "District Grievance Coordination Cell": {
+   "mr": "जिल्हा तक्रार समन्वय कक्ष",
+   "hi": "ज़िला शिकायत समन्वय कक्ष"
+  }
+ }
+}

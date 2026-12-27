@@ -1255,7 +1255,7 @@ class DatabaseRepository:
                       AND created_at >= NOW() - make_interval(days => %(days)s)
                       AND status <> 'Closed' AND NOT ai_auto_closed AND NOT sensitive
                       AND policy_gate_reason NOT LIKE '%%SAFETY_SCREEN_HOLD%%'
-                      AND policy_gate_reason NOT LIKE '%%INTEGRITY\_%%'
+                      AND policy_gate_reason NOT LIKE '%%INTEGRITY\\_%%'
                     ORDER BY (category_id = %(cat)s) DESC NULLS LAST, similarity DESC, created_at DESC
                     LIMIT %(top)s
                     """,
@@ -1463,7 +1463,7 @@ class DatabaseRepository:
                             sla_days, due_at, sla_risk_score, sla_alert_status,
                             langfuse_trace_id, langfuse_trace_url,
                             resolution_actor, resolution_text, ai_auto_closed,
-                            embedding
+                            embedding, case_notes
                         ) VALUES (
                             %(grievance_id)s, %(vault_id)s, %(duplicate_group_id)s,
                             %(original_language)s, %(raw_complaint_text)s, %(english_complaint_text)s,
@@ -1477,13 +1477,14 @@ class DatabaseRepository:
                             %(sla_days)s, %(due_at)s, %(sla_risk_score)s, %(sla_alert_status)s,
                             %(langfuse_trace_id)s, %(langfuse_trace_url)s,
                             %(resolution_actor)s, %(resolution_text)s, %(ai_auto_closed)s,
-                            %(embedding)s
+                            %(embedding)s, %(case_notes_json)s
                         )
                         RETURNING *
                         """,
                         {
                             **record,
                             "retrieved_case_ids_json": Jsonb(record.get("retrieved_case_ids", [])),
+                            "case_notes_json": Jsonb(record.get("case_notes") or {}),
                         },
                     ).fetchone()
                     if normalized_att_id is not None:
@@ -1524,6 +1525,7 @@ class DatabaseRepository:
                     "created_at": now,
                 }
             stored = {
+                "case_notes": {},
                 **record,
                 "after_image_url": None,
                 "ai_verification_assessment": None,
@@ -1658,7 +1660,8 @@ class DatabaseRepository:
                         set_parts = [f"{k} = %s" for k in updates]
                         set_parts.append("updated_at = NOW()")
                         same = "".join(f" AND {k} IS NOT DISTINCT FROM %s" for k in only_if or {})
-                        params = [*updates.values(), grievance_id, *(only_if or {}).values()]
+                        values = [Jsonb(v) if isinstance(v, dict) else v for v in updates.values()]
+                        params = [*values, grievance_id, *(only_if or {}).values()]
                         sql = f"UPDATE grievances SET {', '.join(set_parts)} WHERE grievance_id = %s{same} RETURNING *"
                         row = conn.execute(sql, params).fetchone()
                     else:

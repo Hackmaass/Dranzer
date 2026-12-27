@@ -1,7 +1,8 @@
-"""Sarvam speech for Marathi, Hindi and English. Returns None when it cannot help, so a fallback runs.
+"""Sarvam: listens, speaks, decides and writes. Returns None when it cannot help, so a fallback runs.
 
 https://docs.sarvam.ai/api-reference-docs/speech-to-text/transcribe
 https://docs.sarvam.ai/api-reference-docs/text-to-speech/convert
+Limits per minute, for the whole account: https://docs.sarvam.ai/api/getting-started/rate-limits
 """
 
 from __future__ import annotations
@@ -9,8 +10,10 @@ from __future__ import annotations
 import base64
 import binascii
 from dataclasses import dataclass
+from functools import lru_cache
 import json
 import logging
+import math
 from typing import Any
 
 import httpx
@@ -37,7 +40,8 @@ _EXTENSIONS = {
 }
 MAX_CLIP_SECONDS = 30  # Limit of the direct API. Longer recordings go to Gemini.
 MAX_SPOKEN_CHARACTERS = 2500
-_BAD_INPUT = {400, 404, 413, 415, 422}  # Our request, not their service: do not pause the provider.
+# Our request, or a full minute (429): their service works, so do not pause the provider.
+_NOT_THEIR_FAULT = {400, 404, 413, 415, 422, 429}
 
 
 @dataclass(frozen=True)
@@ -46,25 +50,71 @@ class Heard:
     language: str | None
 
 
-def _post(settings: Settings, path: str, **body: Any) -> dict[str, Any] | None:
+@lru_cache(maxsize=1)
+def _client() -> httpx.Client:
+    """Keeps connections open. A new one to India costs about half a second."""
+    return httpx.Client(limits=httpx.Limits(max_connections=40, max_keepalive_connections=20, keepalive_expiry=120))
+
+
+def _post(
+    settings: Settings, path: str, *, provider: str = "sarvam", seconds: float | None = None, **body: Any
+) -> dict[str, Any] | None:
     def call() -> httpx.Response:
-        response = httpx.post(
+        response = _client().post(
             f"https://api.sarvam.ai/{path}",
             headers={"api-subscription-key": settings.sarvam_api_key.strip()},
-            timeout=httpx.Timeout(settings.sarvam_timeout_seconds, connect=3.0),
+            timeout=httpx.Timeout(seconds or settings.sarvam_timeout_seconds, connect=3.0),
             **body,
         )
-        if response.status_code not in _BAD_INPUT:
+        if response.status_code not in _NOT_THEIR_FAULT:
             response.raise_for_status()
         return response
 
     try:
-        response = guarded("sarvam", call)
+        response = guarded(provider, call)
         payload = response.json() if response.is_success else None
+        if payload is None:
+            logger.warning("Sarvam %s answered %s", path, response.status_code)
     except Exception as exc:  # The message could hold request details, so only the type is logged.
         logger.warning("Sarvam %s failed (%s)", path, type(exc).__name__)
         return None
     return payload if isinstance(payload, dict) else None
+
+
+def decide(
+    settings: Settings, text: str, questions: dict[str, dict[str, Any]], *, seconds: float
+) -> dict[str, Any] | None:
+    """Ask Sarvam Prism questions about a text. It only picks from the answers we allow; it writes nothing."""
+    if not settings.has_sarvam or not text.strip():
+        return None
+    payload = _post(
+        settings,
+        "v2/systemone",
+        provider="sarvam-prism",
+        seconds=seconds,
+        json={"model": "sarvam-prism", "state": text, "questions": questions},
+    )
+    answers = (payload or {}).get("answers")
+    return answers if isinstance(answers, dict) else None
+
+
+def _sure(value: Any) -> float:
+    usable = isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    return min(1.0, max(0.0, float(value))) if usable else 0.0
+
+
+def yes(answers: dict[str, Any] | None, name: str) -> float:
+    """How sure Prism is that the answer to this question is yes, from 0 to 1."""
+    answer = (answers or {}).get(name)
+    return _sure(answer.get("noul")) if isinstance(answer, dict) else 0.0
+
+
+def chosen(answers: dict[str, Any] | None, name: str) -> tuple[str | None, float]:
+    """The option Prism picked for this question, and how sure it is."""
+    answer = (answers or {}).get(name)
+    if not isinstance(answer, dict) or not isinstance(answer.get("choice"), str):
+        return None, 0.0
+    return answer["choice"], _sure(answer.get("confidence"))
 
 
 def transcribe(

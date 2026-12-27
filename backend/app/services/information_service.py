@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from app.services.local_names import department_name, service_name
 from app.services.routing_service import alleges_corruption, screen_safety, suggest_route
 
 _QUESTION = re.compile(
@@ -81,5 +82,7 @@ def official_answer(
     if not topic.clear or topic.category_id != category["category_id"] or not department:
         return None
     return _ANSWER.get(language, _ANSWER["en"]).format(
-        service=category["subcategory"], department=department["department_name"], days=category["sla_days"]
+        service=service_name(category, language),
+        department=department_name(department, language),
+        days=category["sla_days"],
     )

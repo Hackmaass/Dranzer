@@ -1,4 +1,4 @@
-"""A stand-in for Gemini. Tests see every prompt and choose every answer; nothing leaves the computer."""
+"""Stand-ins for Gemini and Sarvam. Tests see every request and choose every answer; nothing leaves the computer."""
 
 from __future__ import annotations
 
@@ -7,7 +7,9 @@ import json
 from types import SimpleNamespace
 from typing import Any
 
-from app.services import ai_client, command_assistant, embedding_service, gemini_service, tts_service
+import httpx
+
+from app.services import ai_client, command_assistant, embedding_service, gemini_service, sarvam_service, tts_service
 from app.services.ai_client import reset_providers
 
 
@@ -60,3 +62,49 @@ def use_fake_gemini(
     monkeypatch.setattr(ai_client.genai, "Client", _refuse)
     reset_providers()
     return prompts
+
+
+def prism(choice: str = "none", sure: float = 0.95, **yes: float) -> Callable[[dict[str, Any]], dict[str, Any]]:
+    """Answers of Sarvam Prism: one type, and the named questions with a high answer. Everything else is "no"."""
+
+    def reply(body: dict[str, Any]) -> dict[str, Any]:
+        answers: dict[str, Any] = {}
+        for name, question in body["questions"].items():
+            if question["type"] == "choice":
+                answers[name] = {"type": "choice", "choice": choice, "confidence": sure, "probabilities": {choice: sure}}
+            else:
+                answers[name] = {"type": "noul", "noul": yes.get(name, 0.03)}
+        return {"answers": answers}
+
+    return reply
+
+
+def use_fake_sarvam(monkeypatch: Any, settings: Any, **replies: Any) -> list[tuple[str, dict[str, Any]]]:
+    """Switch the fake on. Returns the list that collects every request as (address, content).
+
+    ``decide``, ``write``, ``listen`` and ``speak`` are each a function of the request, a ready answer, a status
+    number, or an exception to raise. An address without a reply behaves like a service that cannot be reached.
+    """
+    names = {
+        "v2/systemone": "decide",
+        "v1/chat/completions": "write",
+        "speech-to-text": "listen",
+        "text-to-speech": "speak",
+    }
+    calls: list[tuple[str, dict[str, Any]]] = []
+
+    def post(url: str, **request: Any) -> httpx.Response:
+        path = url.removeprefix("https://api.sarvam.ai/")
+        calls.append((path, request))
+        reply = replies.get(names[path], httpx.ConnectTimeout("no answer"))
+        if callable(reply):
+            reply = reply(request.get("json") or request.get("data"))
+        if isinstance(reply, Exception):
+            raise reply
+        status, body = (reply, {}) if isinstance(reply, int) else (200, reply)
+        return httpx.Response(status, json=body, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(settings, "sarvam_api_key", "fake-key-for-tests")
+    monkeypatch.setattr(sarvam_service, "_client", lambda: SimpleNamespace(post=post))
+    reset_providers()
+    return calls

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from tests.test_follow_up import draft
@@ -27,8 +29,8 @@ def ask(client, headers, text: str, language: str = "en", category_id: str | Non
     [
         ("en", "Which department handles streetlight repair?", ["Electricity Distribution Department", "5 days"]),
         ("en", "How many days does a land record correction take?", ["Revenue Department", "15 days"]),
-        ("mr", "रस्त्यावरील खड्डे कोणता विभाग पाहतो?", ["Public Works Department", "5 दिवस"]),
-        ("hi", "राशन कार्ड का काम कौन सा विभाग देखता है?", ["Food and Civil Supplies Department", "7 दिन"]),
+        ("mr", "रस्त्यावरील खड्डे कोणता विभाग पाहतो?", ["खड्डे / खराब रस्ते", "सार्वजनिक बांधकाम विभाग", "5 दिवस"]),
+        ("hi", "राशन कार्ड का काम कौन सा विभाग देखता है?", ["राशन दुकान की शिकायत", "खाद्य एवं नागरिक आपूर्ति विभाग", "7 दिन"]),
     ],
 )
 def test_a_directory_question_is_answered_from_official_data(client, citizen_headers, repo, language, text, facts):
@@ -36,6 +38,8 @@ def test_a_directory_question_is_answered_from_official_data(client, citizen_hea
     assert body["follow_up_question"] is None
     for fact in facts:
         assert fact in body["answer_preview"] and fact in case["resolution_text"]
+    if language != "en":
+        assert not re.search("[A-Za-z]", body["answer_preview"]), "no English inside a Marathi or Hindi answer"
     assert case["status"] == "Auto-Resolved", "answered, but only the citizen closes it"
     assert case["ai_auto_closed"] is True and case["resolution_actor"] == "AI_SYSTEM"
     assert case["policy_gate_reason"].startswith("INFORMATION_ANSWERED")

@@ -15,8 +15,11 @@
 
 | Decision | Who decides |
 |---|---|
-| Transcribe, translate, summarise, suggest category | Gemini |
-| Is the text dangerous or sensitive? | Rules **and** Gemini; either one is enough to hold |
+| Write down speech | Sarvam, then Gemini |
+| Suggest the category | Sarvam Prism on the citizen's own words, then Gemini, then an officer |
+| Translate, summarise, describe a photo | Gemini |
+| Is the text dangerous or sensitive? | Fixed rules, Sarvam Prism **and** Gemini; any one is enough to hold |
+| Is it a joke? | Prism only leaves a hint for the officer. The AI never rejects or closes a complaint |
 | Department, SLA, identity hiding, auto-workflow | Category Master, by rule |
 | Similar cases, duplicates | Embeddings suggest, officer confirms |
 | Delay risk | Statistics, shown as an estimate |

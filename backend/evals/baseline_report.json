@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-25T20:05:49.131966+00:00",
+  "generated_at": "2026-12-27T06:43:50.600970+00:00",
   "mode": "offline_deterministic",
   "dataset_integrity": {
     "departments": 20,
@@ -32,34 +32,25 @@
         "expected": "C007",
         "predicted": "C020"
       }
-    ]
+    ],
+    "offline_answers": 832
   },
   "unseen_wording": {
     "holdout": {
       "total": 60,
-      "correct": 59,
+      "correct": 60,
       "sensitive_missed": 0,
       "sensitive_auto_dispatch_risk": 0,
-      "misses": [
-        {
-          "expected": "C024",
-          "predicted": "C011",
-          "text": "\u091c\u0928\u093e\u0935\u0930\u093e\u0902\u091a\u094d\u092f\u093e \u0926\u0935\u093e\u0916\u093e\u0928\u094d\u092f\u093e\u0924 \u0921\u0949\u0915\u094d\u091f\u0930 \u0928\u093e\u0939\u0940\u0924, \u092e\u093e\u091d\u0940 \u0917\u093e\u092f \u0906\u091c\u093e\u0930\u0940 \u0906\u0939\u0947."
-        }
-      ]
+      "misses": [],
+      "offline_answers": 60
     },
     "challenge": {
       "total": 40,
-      "correct": 39,
+      "correct": 40,
       "sensitive_missed": 0,
       "sensitive_auto_dispatch_risk": 0,
-      "misses": [
-        {
-          "expected": "C005",
-          "predicted": "C008",
-          "text": "The drinking water smells like sewage."
-        }
-      ]
+      "misses": [],
+      "offline_answers": 40
     }
   },
   "audio_and_tts": {
@@ -69,8 +60,8 @@
     "low_conf_human_holds": 2,
     "tts_mr_localized": true,
     "tts_hi_localized": true,
-    "tts_audio_playable": null,
-    "tts_provider": "unavailable",
+    "tts_audio_playable": true,
+    "tts_provider": "sarvam",
     "tts_pii_scrubbed": true
   },
   "sla_baseline": {

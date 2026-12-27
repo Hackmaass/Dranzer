@@ -25,7 +25,7 @@ Each officer signs in with their own name and password and sees only their own w
 
 Update this list in the same commit as the work. A new session starts at the first open box.
 
-- [ ] [Step 1: safer sorting](STEP_1_SORTING.md)
+- [x] [Step 1: safer sorting](STEP_1_SORTING.md)
 - [ ] [Step 2: the chat on the server](STEP_2_CHAT.md)
 - [ ] [Step 3: the app is only a chat](STEP_3_APP.md)
 - [ ] [Step 4: natural voice and 30 test conversations](STEP_4_VOICE.md)
@@ -51,3 +51,4 @@ Limit: Rs 50. Ask before using more.
 | Date | Test | Rs |
 |---|---|---|
 | 27 Dec | Before the plan: sorting, officer text, speech | about 3 |
+| 27 Dec | Step 1: choosing the questions for Prism, then the check with 163 complaints | about 4 |

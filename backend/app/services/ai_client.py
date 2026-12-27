@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
-from contextvars import ContextVar
+from contextvars import ContextVar, copy_context
 import threading
 import time
 from typing import Any, TypeVar
@@ -38,6 +39,14 @@ def time_budget(seconds: float) -> Iterator[None]:
         yield
     finally:
         _deadline.reset(token)
+
+
+_helpers = ThreadPoolExecutor(max_workers=32, thread_name_prefix="ai")
+
+
+def start(call: Callable[[], T]) -> Future[T]:
+    """Run an AI call next to other work. It keeps the time limit of the request that started it."""
+    return _helpers.submit(copy_context().run, call)
 
 
 def guarded(provider: str, call: Callable[[], T]) -> T:

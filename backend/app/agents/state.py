@@ -34,6 +34,9 @@ class GrievanceAgentState(TypedDict, total=False):
     sentiment: str
     confidence_score: float
     safety_hold_reason: str | None
+    urgent: bool  # The danger check says somebody may need help right now.
+    sorted_by: str
+    case_notes: dict[str, Any]
     official_answer: str | None
 
     # Intake Node Output

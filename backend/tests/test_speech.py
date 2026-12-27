@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -37,7 +38,7 @@ def sarvam(settings, monkeypatch):
         code, body = replies[name]
         return httpx.Response(code, json=body, request=httpx.Request("POST", url))
 
-    monkeypatch.setattr(sarvam_service.httpx, "post", post)
+    monkeypatch.setattr(sarvam_service, "_client", lambda: SimpleNamespace(post=post))
     return calls, replies
 
 
@@ -141,6 +142,6 @@ def test_marathi_is_never_read_by_a_voice_that_does_not_know_it(settings, monkey
 
 
 def test_nothing_is_sent_without_a_key(settings, monkeypatch):
-    monkeypatch.setattr(sarvam_service.httpx, "post", lambda *a, **k: pytest.fail("no key, no call"))
+    monkeypatch.setattr(sarvam_service, "_client", lambda: pytest.fail("no key, no call"))
     assert sarvam_service.transcribe(settings, b"\x00" * 4000, "audio/mp4", "mr", seconds=5) is None
     assert sarvam_service.speak(settings, "नमस्कार", "mr") is None
