@@ -347,9 +347,34 @@ For a sensitive or reopened case, an officer checks the report first.
 
 ## Run it on your computer
 
-You need Python 3.12 or newer, [uv](https://docs.astral.sh/uv/) and Node 22 or newer. No database and no keys are needed.
+You need Git, [uv](https://docs.astral.sh/uv/) and Node 22 or newer. **No database and no keys are needed.**
 
-**1. Settings.** Create a file named `.env` in the main folder. Never commit it.
+**Fastest way (one command — Windows or Mac):**
+
+```bash
+git clone https://github.com/Atharvchaskar008/Nivaran.git
+cd Nivaran
+uv run start.py
+```
+
+Add `--phone` to test the citizen app directly on an Android phone on the same Wi-Fi with [Expo Go](https://expo.dev/go):
+
+```bash
+uv run start.py --phone
+```
+
+| What | Address | Sign in with |
+|---|---|---|
+| Officer dashboard | <http://localhost:5173> | Name `collector`, password `nivaran-on-this-computer` (other roles are created on the page **Logins**) |
+| Citizen app (browser) | <http://localhost:8081> | No number, or any made-up number with code `123456` |
+| API docs | <http://localhost:8000/docs> | |
+
+Cases are kept in memory and disappear when you stop `start.py`.
+
+<details>
+<summary><b>Start the three parts separately</b></summary>
+
+Create a `.env` file in the main folder (never commit it):
 
 ```ini
 APP_ENV=development
@@ -363,8 +388,6 @@ DEV_CITIZEN_MOCK_OTP=123456
 GEMINI_API_KEY=
 SARVAM_API_KEY=
 ```
-
-**2. Start the three parts**, each in its own terminal, from the main folder. On Windows, use Git Bash or PowerShell 7.
 
 ```bash
 cd backend && uv sync && uv run uvicorn app.main:app --reload --port 8000
@@ -382,16 +405,54 @@ cd citizen-app && npm ci && EXPO_PUBLIC_API_URL=http://localhost:8000 npx expo s
 > Without `EXPO_PUBLIC_API_URL`, the citizen app sends its complaints to the **live server**. In PowerShell, first run
 > `$env:EXPO_PUBLIC_API_URL="http://localhost:8000"`, then the rest of the line without that part.
 
-**3. Open them.**
+`docker compose up -d --build` starts the backend and the dashboard together.
 
-| What | Address | Sign in with |
-|---|---|---|
-| Officer dashboard | <http://localhost:5173> | Name `collector`, password: your `DEMO_OFFICER_PASSCODE`. "Create demo cases" is in the account menu, the logins of the other officers are on the page "Logins" |
-| Citizen app | <http://localhost:8081> | No number, or any made-up number with the code `123456` |
-| API pages | <http://localhost:8000/docs> | |
+</details>
 
-Cases are kept in memory and disappear on a restart. `docker compose up -d --build` starts the backend and the
-dashboard together.
+## Android app (development, build & install)
+
+The citizen app is built with **Expo SDK 58**, **React Native**, and **TypeScript** (`citizen-app/`).
+
+| Setting | Value |
+|---|---|
+| Android package | `com.nivaran.citizen` (`versionCode: 2`, app version `2.0.0`) |
+| Permissions | `RECORD_AUDIO`, `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, `CAMERA` |
+| Expo plugins | `expo-audio`, `expo-secure-store`, `expo-asset` |
+| EAS project | `atharvchaskar/nivaran-citizen` (`preview` profile builds an internal **APK**) |
+| Live API URL baked into APK | `https://nivaran.3.105.246.159.sslip.io` |
+
+**1. Test on an Android phone during development (no build needed):**
+- Install [Expo Go](https://expo.dev/go) on your Android phone (same Wi-Fi as your laptop).
+- From the repo root run: `uv run start.py --phone`
+- Scan the QR code shown in the terminal. Use any fake phone number and code `123456`.
+
+**2. Install the built APK on an Android phone (no Expo account needed):**
+- Open GitHub → **Actions** → **Android APK Build (Expo EAS)** → newest green run, **or** open the [Expo builds page](https://expo.dev/accounts/atharvchaskar/projects/nivaran-citizen/builds).
+- Open the install link from the end of the run log on your phone and download the `.apk`.
+- If Android warns about an unknown app, tap **Settings** → allow this source → go back → **Install**.
+
+**3. Build a new APK:**
+- Automatically runs whenever changes under `citizen-app/**` are merged into `main`.
+- Manually: GitHub → **Actions** → **Android APK Build (Expo EAS)** → **Run workflow** (uses the `EXPO_TOKEN` repository secret).
+- Or locally (requires an Expo account with access to `atharvchaskar/nivaran-citizen`):
+
+```bash
+cd citizen-app
+npm ci
+npx expo-doctor
+npx tsc --noEmit && npm test
+eas login
+eas build --platform android --profile preview
+```
+
+**4. Check the Android JS bundle locally without Expo cloud:**
+
+```bash
+cd citizen-app
+npx expo export --platform android --output-dir .tmp-android-export
+```
+
+**Live web fallback:** <https://nivaran-nanded.vercel.app> runs the exact same chat-first citizen app in any mobile browser.
 
 <details>
 <summary><b>Use your own PostgreSQL</b></summary>
@@ -457,17 +518,17 @@ The same backend tests also run on a real, empty PostgreSQL on your own computer
 cd backend && TEST_POSTGRES_URL=postgresql://postgres@127.0.0.1:5432/postgres TEST_POSTGRES_DISPOSABLE=1 uv run pytest -q
 ```
 
-Results on 26 December 2026, with the fixed rules only, without Gemini:
+Results on 27 December 2026 (`CI & Deploy` run `52124325242` and final harness evaluation):
 
 | Check | Result |
 |---|---|
-| Backend tests | 403 passed in memory, 402 on PostgreSQL |
-| Right category, 32 made-up complaints in three languages | 96.9% |
-| Right category, two more sets of 60 and 40 complaints | 59 and 39 |
+| Backend tests (`uv run --frozen pytest -q`) | **1,080 passed, 6 skipped** |
+| Citizen app checks (`tsc --noEmit`, `npm test`, `expo export --platform android`) | Passed |
+| Officer dashboard build (`npm run build`) | Passed |
+| Final 30-complaint test (15 typed, 10 photo, 5 spoken, 3 languages) | 26 sorted as expected, 4 safely held for an officer |
+| Organizers' requirements ([REQUIREMENTS.md](docs/harness/REQUIREMENTS.md)) | 21 `works`, 4 `partly`, 0 `missing` |
 | Sensitive cases missed or closed automatically; personal details leaked | 0 |
-| Same problem recognised, 8 pairs | No false match, 3 of 4 real pairs found |
 | Delay risk on 496 past cases | ROC-AUC 0.68: a rough guide |
-| 400 complaints from 25 senders while the database connection was cut | 398 saved, 2 told to try again, none lost or half saved |
 
 > [!NOTE]
 > These sets are small and made up, and the rules were improved with them. They show that the rules still hold, not how
@@ -542,7 +603,11 @@ The full list, with the test behind each finished item, is in [docs/BACKEND_STAT
 
 | Read this | To |
 |---|---|
-| [START_HERE.md](docs/START_HERE.md) | Join the project: first steps, data, team rules, what is next |
+| [HANDOFF.md](HANDOFF.md) | **Start here** for current status, live links, keys, and handover tasks |
+| [DEMO_SCRIPT.md](docs/harness/DEMO_SCRIPT.md) | Follow the 4-minute demo script (routine, sensitive, duplicate) |
+| [REQUIREMENTS.md](docs/harness/REQUIREMENTS.md) | Check every organizer requirement with proof |
+| [FINISH_HARNESS.md](docs/harness/FINISH_HARNESS.md) | See the final hardening fixes and verification checklist |
+| [START_HERE.md](docs/START_HERE.md) | First steps, data, and team rules |
 | [BACKEND_MAP.md](docs/BACKEND_MAP.md) | Follow one complaint through the code, file by file |
 | [CONTRACT.md](docs/harness/CONTRACT.md) | Know the rules shared by the apps and the backend |
 | [BACKEND_STATUS.md](docs/BACKEND_STATUS.md) | See what is done, partly done and missing |
