@@ -33,8 +33,9 @@ class Settings(BaseSettings):
     # One passcode per department desk: "D002:passcode, D016:passcode". demo_officer_passcode is the supervisor.
     department_officer_passcodes: str = ""
     officer_token_expire_hours: int = 8
-    citizen_token_expire_hours: int = 24
-    anonymous_token_expire_hours: int = 8
+    # A complaint can take weeks, and nobody should lose sight of it because a session ran out.
+    citizen_token_expire_hours: int = 24 * 90
+    anonymous_token_expire_hours: int = 24 * 90
     officer_login_max_attempts: int = 5
     officer_login_window_seconds: int = 300
     citizen_otp_max_attempts: int = 5

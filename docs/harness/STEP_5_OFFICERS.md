@@ -23,8 +23,16 @@ new `routers/officers.py`, new `services/case_brief.py`, `db.py`, `schemas.py`, 
 confidence, the reason, similar reports, and the agents' work as a short conversation. "Open in Google Maps", never for
 sensitive or anonymous cases.
 
+**"Open in Gmail" on each case** (asked for by the owner on 27 December). It opens Gmail in a new tab with the address,
+subject and text filled in. The officer chooses: work order, reminder for a late case, or a question about a missing detail.
+- The address comes from `WORK_ORDER_EMAIL_TO`. The officer can change it.
+- Never the citizen's name or phone number. A sensitive complaint gives only the case number and "open the dashboard".
+- The case shows "opened in Gmail", never "sent", because the dashboard cannot see whether the officer pressed Send.
+- The automatic work order email of step 6 stays. The officers' own Gmail accounts are not connected.
+
 **Failing tests first.** For each role: what it may open, change and count, and what it may not. Wrong password, too many
-tries, stopped login, old passcode and demo token refused. Brief without AI. No map link for private cases.
+tries, stopped login, old passcode and demo token refused. Brief without AI. No map link for private cases. The Gmail text never
+holds a name or a number, and a sensitive case gives nothing but its number.
 
 **Check.** The four checks, on PostgreSQL too if it is available, and screenshots of each role's first page.
 

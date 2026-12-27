@@ -16,3 +16,8 @@ App: a browser test at phone size, 360 x 800, in three languages.
 **Check.** The four checks and the browser test with a local server.
 
 **Done when.** The browser test files, follows and closes one complaint in each language, and the old form is gone.
+
+**Result (27 December).** The old form is gone. `citizen-app/tests/journey.mjs` runs the whole journey at 360 x 800. With
+the real models all 12 journeys passed: text, photo, voice and a whole "Talk with me" conversation, each in Marathi, Hindi
+and English, from the first word to "closed". The internet goes away at the moment of the yes, and one complaint is filed.
+Without a code service a person starts with name and number. The number is kept as "not checked" and opens nothing.

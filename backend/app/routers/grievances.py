@@ -200,7 +200,7 @@ def create_intake_draft(
     spoken = heard.text if heard else ""
     complaint_text = "\n".join(part for part in (spoken, body.complaint_text.strip(), answer) if part)
     known_names = [name for name in [_own_name(user)] if name]
-    known_phones = [user.phone] if user.phone else []
+    known_phones = [p for p in (user.phone, user.contact_phone) if p]
     locality = clean_place(body.locality, known_names=known_names)
 
     def cleaned(text: Any) -> str:
@@ -408,7 +408,7 @@ def _file_grievance(
         )
 
     known_names = [n for n in [body.citizen_name, _own_name(user)] if n]
-    known_phones = [p for p in [None if user.is_anonymous else user.phone, body.citizen_phone] if p]
+    known_phones = [p for p in [None if user.is_anonymous else user.phone, user.contact_phone, body.citizen_phone] if p]
     known_emails = [e for e in [body.citizen_email] if e]
     locality = clean_place(body.broad_location_locality, known_names=known_names)
 
@@ -504,6 +504,7 @@ def _file_grievance(
             "anonymized_alias": alias,
             "full_name": None if hide_pii else (body.citizen_name or _own_name(user)),
             "phone": verified_phone,
+            "contact_phone": None if hide_pii else user.contact_phone,
             "email": None if hide_pii else body.citizen_email,
             "precise_address": None if hide_pii else body.precise_address,
             "precise_lat": None if hide_pii else body.geo_lat,

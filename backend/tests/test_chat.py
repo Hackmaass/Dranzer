@@ -10,6 +10,7 @@ from fastapi import HTTPException
 import pytest
 
 from app.services import chat_service, geo_service
+from app.services.chat_rules import place_in, without_taluka
 from tests.fake_ai import brain, prism, reading, use_fake_gemini, use_fake_sarvam, wrote
 from tests.test_media_security import _make_jpeg
 
@@ -769,3 +770,33 @@ def test_every_stored_sentence_exists_in_three_languages_and_keeps_the_rules():
                 assert not chat_writer.office_words(sentence), (kind, sentence)
     for label in book["buttons"].values():
         assert set(label) == {"mr", "hi", "en"}
+
+
+@pytest.mark.parametrize(
+    "said, place",
+    [
+        ("आमच्या गावात शाळेजवळचे रस्त्यावरचे दिवे बंद आहेत", "शाळेजवळचे"),
+        ("हमारे गाँव में शिव मंदिर के पास पानी नहीं आता", "शिव मंदिर के पास"),
+        ("माझ्या घराजवळ कचरा आहे", None),
+        ("near Shivaji school", "near Shivaji school"),
+        ("The street lights near the school are off", "near the school"),
+        ("garbage near the old bus stand was not collected", "near the old bus stand"),
+    ],
+)
+def test_our_village_is_not_part_of_the_name_of_a_place(said, place):
+    assert place_in(said) == place
+
+
+@pytest.mark.parametrize(
+    "place, taluka, shown",
+    [
+        ("तरोडा गाव, नांदेड, शाळेजवळ", "Nanded", "तरोडा गाव, शाळेजवळ"),
+        ("Taroda, Nanded", "Nanded", "Taroda"),
+        ("नांदेड स्टेशन", "Nanded", "नांदेड स्टेशन"),
+        ("शाळेजवळ, शाळेजवळ", "Loha", "शाळेजवळ"),
+        ("Loha road, लोहा तालुका", "Loha", "Loha road"),
+        ("तरोडा गाव, नांदेड।, शाळेजवळ", "Nanded", "तरोडा गाव, शाळेजवळ"),
+    ],
+)
+def test_the_taluka_is_not_written_twice(place, taluka, shown):
+    assert without_taluka(place, taluka) == shown

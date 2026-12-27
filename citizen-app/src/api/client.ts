@@ -22,33 +22,6 @@ export interface CategoryItem {
   auto_resolution_allowed: boolean;
 }
 
-export interface IntakeDraftResponse {
-  detected_language: string;
-  transcript_text: string;
-  english_complaint_text: string;
-  suggested_category_id: string;
-  suggested_category: string;
-  suggested_subcategory: string;
-  broad_location_taluka: string;
-  broad_location_locality: string;
-  geo_lat: number | null;
-  geo_lng: number | null;
-  urgency: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
-  sentiment: string;
-  confidence_score: number;
-  missing_details: string[];
-  ai_summary: string;
-  ai_image_assessment: string | null;
-  requires_human_review_preview: boolean;
-  identity_hiding_preview: boolean;
-  draft_token?: string | null;
-  /** One short question when the complaint is unclear. Asked once. */
-  follow_up_question?: string | null;
-  /** Official answer when the citizen only asked who handles something or how long it takes. */
-  answer_preview?: string | null;
-  advisory_disclaimer: string;
-}
-
 export interface CitizenGrievance {
   grievance_id: string;
   anonymized_alias: string | null;
@@ -85,8 +58,62 @@ export interface CitizenAuthTokenResponse {
   token_type: string;
   role: "citizen" | "officer";
   display_name: string;
-  auth_type: "registered" | "anonymous" | "officer";
+  auth_type: "registered" | "unverified" | "anonymous" | "officer";
   is_anonymous: boolean;
+}
+
+export interface ChatMessage {
+  id: string;
+  from: "me" | "helper";
+  at: string;
+  text: string;
+  /** What the voice reads, when that is more than the text. */
+  say?: string | null;
+  voice: boolean;
+  photo: boolean;
+  /** Only the buttons of the last message still count. */
+  buttons: { id: string; label: string }[];
+  /** The helper wants the phone's place. */
+  needs?: "location" | null;
+  help: { number: string; label: string }[];
+  draft?: {
+    what: string;
+    place: string;
+    taluka: string;
+    since: string;
+    photo: boolean;
+    name_hidden: boolean;
+    private: boolean;
+  } | null;
+  case?: {
+    grievance_id: string;
+    stage: "received" | "working" | "fixed" | "closed" | "reopened";
+    service: string;
+    /** A date in words, in the person's language. */
+    due: string;
+    late: boolean;
+  } | null;
+}
+
+export interface ChatBody {
+  /** The same id again is the same message: the server answers it once and files nothing twice. */
+  message_id: string;
+  language: "en" | "mr" | "hi";
+  speak: boolean;
+  text?: string;
+  audio_base64?: string;
+  audio_mime_type?: string;
+  audio_seconds?: number;
+  attachment_id?: string;
+  button?: string;
+  lat?: number;
+  lng?: number;
+  place_refused?: boolean;
+}
+
+export interface ChatTurn {
+  messages: ChatMessage[];
+  speech: { audio_base64: string; mime_type: string } | null;
 }
 
 export interface CitizenAuthBridge {
@@ -109,7 +136,7 @@ export class ApiError extends Error {
 
 let onServerReachable: ((reachable: boolean) => void) | null = null;
 
-/** Tells the app when any request fails to reach the server, so it can show the offline banner. */
+/** Tells the app whether the last request reached the server, so it can show or hide the offline banner. */
 export function watchConnection(listener: (reachable: boolean) => void): () => void {
   onServerReachable = listener;
   return () => {
@@ -157,6 +184,7 @@ async function fetchWithCitizenSession(
     onServerReachable?.(false);
     throw new ApiError("offline");
   });
+  onServerReachable?.(true);
   if (
     res.status === 401 &&
     requiresSessionTracking &&
@@ -178,11 +206,13 @@ async function readError(res: Response, kinds: Partial<Record<number, ErrorKind>
   return new ApiError(kind, res.status === 500 || res.status === 502 ? "" : message);
 }
 
-/** The server has no voice right now: the phone should read this text itself. */
-export class SpeechUnavailableError extends Error {
-  constructor(readonly text: string) {
-    super("SPEECH_UNAVAILABLE");
-  }
+export function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => resolve(String(reader.result || "").split(",").pop() ?? "");
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
 }
 
 async function apiRequest<T>(
@@ -208,15 +238,13 @@ export const citizenApi = {
   getCategories: (baseUrl: string) =>
     apiRequest<CategoryItem[]>(baseUrl, "/api/categories", null),
 
-  startCitizenOtp: (baseUrl: string, payload: { phone: string }) =>
-    apiRequest<{ status: "pending"; message: string }>(
+  /** `code_sent`: ask for the code. `signed_in`: this server cannot send codes, so the number stays unchecked. */
+  startCitizen: (baseUrl: string, payload: { phone: string; name?: string }) =>
+    apiRequest<{ status: "code_sent" | "signed_in"; session: CitizenAuthTokenResponse | null }>(
       baseUrl,
-      "/api/auth/citizen/otp/start",
+      "/api/auth/citizen/start",
       null,
-      {
-        method: "POST",
-        body: JSON.stringify(payload),
-      },
+      { method: "POST", body: JSON.stringify(payload) },
       { 400: "badPhone", 422: "badPhone" }
     ),
 
@@ -313,61 +341,28 @@ export const citizenApi = {
     return await res.blob();
   },
 
-  createIntakeDraft: (
-    baseUrl: string,
-    token: string,
-    payload: {
-      complaint_text: string;
-      language: "en" | "mr" | "hi" | "auto";
-      taluka?: string;
-      locality?: string;
-      geo_lat?: number | null;
-      geo_lng?: number | null;
-      attachment_id?: string | null;
-      audio_base64?: string | null;
-      audio_mime_type?: string | null;
-      audio_seconds?: number;
-      follow_up_answer?: string;
-      anonymous: boolean;
+  sendChat: async (baseUrl: string, token: string, body: ChatBody): Promise<ChatTurn> => {
+    // A weak connection can hang for minutes. Give up, and send the same message again.
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 45_000);
+    try {
+      return await apiRequest<ChatTurn>(baseUrl, "/api/chat", token, {
+        method: "POST",
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
     }
-  ) =>
-    apiRequest<IntakeDraftResponse>(baseUrl, "/api/grievances/intake-draft", token, {
-      method: "POST",
-      body: JSON.stringify(payload),
-    }),
+  },
 
-  submitConfirmedGrievance: (
-    baseUrl: string,
-    token: string,
-    payload: {
-      raw_complaint_text: string;
-      english_complaint_text: string;
-      original_language: string;
-      category_id: string;
-      broad_location_taluka: string;
-      broad_location_locality: string;
-      geo_lat: number | null;
-      geo_lng: number | null;
-      attachment_id: string | null;
-      ai_image_assessment: string | null;
-      audio_base64?: string | null;
-      audio_mime_type?: string | null;
-      sentiment: string;
-      confidence_score: number;
-      draft_token?: string | null;
-      anonymous: boolean;
-      citizen_name?: string;
-      citizen_phone?: string;
-      confirmed_by_citizen: boolean;
-    },
-    idempotencyKey: string
-  ) =>
-    apiRequest<CitizenGrievance>(baseUrl, "/api/grievances", token, {
-      method: "POST",
-      // Pressing Send twice, or retrying after a lost connection, never files two complaints.
-      headers: { "Idempotency-Key": idempotencyKey },
-      body: JSON.stringify(payload),
-    }),
+  readChat: (baseUrl: string, token: string, language: string) =>
+    apiRequest<{ messages: ChatMessage[] }>(baseUrl, `/api/chat?language=${language}`, token),
+
+  eraseChat: async (baseUrl: string, token: string): Promise<void> => {
+    const res = await fetchWithCitizenSession(baseUrl, "/api/chat", token, { method: "DELETE" });
+    if (!res.ok) throw await readError(res);
+  },
 
   getMyGrievances: (baseUrl: string, token: string) =>
     apiRequest<CitizenGrievance[]>(baseUrl, "/api/grievances/my", token),
@@ -383,24 +378,15 @@ export const citizenApi = {
       body: JSON.stringify(payload),
     }),
 
-  synthesizeTts: async (
+  /** The server's voice. Null when it has none right now: then the phone reads the text itself. */
+  speak: async (
     baseUrl: string,
     token: string,
     payload: { text: string; language: "en" | "mr" | "hi" }
-  ): Promise<{ bytes: ArrayBuffer; contentType: string }> => {
-    const res = await fetchWithCitizenSession(baseUrl, "/api/tts", token, {
-      method: "POST",
-      body: JSON.stringify(payload),
-    });
-    if (res.status === 503) {
-      const body = (await res.json().catch(() => null)) as { detail?: { text?: string } } | null;
-      throw new SpeechUnavailableError(body?.detail?.text || payload.text);
-    }
-    if (!res.ok) {
-      throw await readError(res);
-    }
-    const bytes = await res.arrayBuffer();
-    const contentType = res.headers.get("content-type") || "audio/mpeg";
-    return { bytes, contentType };
+  ): Promise<{ base64: string; mimeType: string } | null> => {
+    const res = await fetchWithCitizenSession(baseUrl, "/api/tts", token, { method: "POST", body: JSON.stringify(payload) });
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    return blob.size ? { base64: await blobToBase64(blob), mimeType: res.headers.get("content-type") || "audio/mpeg" } : null;
   },
 };

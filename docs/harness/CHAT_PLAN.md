@@ -27,10 +27,10 @@ Update this list in the same commit as the work. A new session starts at the fir
 
 - [x] [Step 1: safer sorting](STEP_1_SORTING.md)
 - [x] [Step 2: the chat on the server](STEP_2_CHAT.md)
-- [ ] [Step 3: the app is only a chat](STEP_3_APP.md)
+- [x] [Step 3: the app is only a chat](STEP_3_APP.md)
 - [ ] [Step 4: natural voice and 30 test conversations](STEP_4_VOICE.md)
 - [ ] [Step 5: officer logins, simple cases, own dashboards](STEP_5_OFFICERS.md)
-- [ ] [Step 6: updates in the chat and on WhatsApp](STEP_6_UPDATES.md)
+- [ ] [Step 6: real updates by email, WhatsApp and phone](STEP_6_UPDATES.md)
 - [ ] [Step 7: finish and show it](STEP_7_FINISH.md)
 
 ## How to work
@@ -53,3 +53,4 @@ Limit: Rs 50. Ask before using more.
 | 27 Dec | Before the plan: sorting, officer text, speech | about 3 |
 | 27 Dec | Step 1: choosing the questions for Prism, then the check with 163 complaints | about 4 |
 | 27 Dec | Step 2: choosing questions and writers, then 2 x 30 conversations | about 3 |
+| 27 Dec | Step 3: 12 journeys in a browser with real speech, photo and text | about 4 |

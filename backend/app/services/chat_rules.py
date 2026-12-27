@@ -250,7 +250,7 @@ _NEAR = r"(?:जवळ|समोर|मागे|शेजारी|बाजू
 _PLACES = (
     _plain(rf"(?:{_WORD} ){{0,2}}[{_DEV}]+{_NEAR}[{_DEV}]*|(?:{_WORD} ){{1,3}}{_NEAR}[{_DEV}]*"),  # मारुती मंदिराजवळ
     _plain(rf"(?:{_WORD} ){{1,2}}(?:के|की) (?:पास|सामने|पीछे|बगल|नज़दीक|नजदीक)[{_DEV}]*"),  # मारुति मंदिर के पास
-    _plain(rf"\b(?:near|behind|opposite|beside|in front of|next to|close to|outside)\b(?: (?!(?:in|at|for|since|from|and|but|is|has|have)\b){_WORD}){{1,4}}"),
+    _plain(rf"\b(?:near|behind|opposite|beside|in front of|next to|close to|outside)\b(?: (?!(?:in|at|for|since|from|and|but|because|where|that|which|is|are|was|were|has|have|had|not|no|does|do|did|we|it|there)\b){_WORD}){{1,4}}"),
     _plain(rf"(?:{_WORD} )(?:नगर|चौक|कॉलनी|कॉलोनी|पेठ|रोड|वस्ती|बस्ती|मोहल्ला|वाडी|तांडा|गल्ली|गली|nagar|chowk|colony|peth|road|galli)(?![a-z])[{_DEV}]*"),
     _plain(rf"(?:बाजार|बाज़ार|मार्केट|मंडी|किल्ल|बस ?स्थानक|स्टेशन)[{_DEV}]*(?:ात| में)(?![{_DEV}])"),
     _plain(r"(?:वॉर्ड|वार्ड|प्रभाग|सेक्टर|ward|sector)\s*(?:क्र\.?|नंबर|नं\.?|no\.?|number)?\s*[-#]?\s*[0-9०-९]+"),
@@ -273,6 +273,25 @@ def is_named_place(value: str) -> bool:
     return len(value.strip()) >= 2 and not _NO_NAME.match(fold(value))
 
 
+_OURS = _phrases("आमच्या|आमचे|आमचा|आमची|आपल्या|माझ्या|हमारे|हमारी|मेरे|मेरी|अपने|our|my|amchya|aamchya|hamare|humare|mere|apne")
+
+
+def _names_nothing(word: str) -> bool:
+    """In "आमच्या गावात शाळेजवळ" only the school helps to find the place."""
+    word = fold(word)
+    return word in _NOT_PART_OF_IT or word in _OURS or bool(_NO_NAME.match(word))
+
+
+def without_taluka(place: str, taluka: str) -> str:
+    """The taluka is shown on its own, so "Taroda, Nanded" is only "Taroda"."""
+    kept = []
+    for part in (part.strip(" .।!") for part in place.split(",")):
+        only_taluka = taluka_in(part) == taluka and re.fullmatch(r"\S+(?: (?:ता\S*|तह\S*|tal\S*|teh\S*))?", part, re.IGNORECASE)
+        if part and not only_taluka and part not in kept:
+            kept.append(part)
+    return ", ".join(kept)
+
+
 def place_in(text: str) -> str | None:
     """A named area or landmark, in the person's own words."""
     text = unicodedata.normalize("NFC", text)
@@ -280,7 +299,7 @@ def place_in(text: str) -> str | None:
     for pattern in _PLACES:
         for match in pattern.finditer(text):
             start, words = match.start(), match.group().split(" ")
-            while len(words) > 1 and (fold(words[0]) in _NOT_PART_OF_IT or taluka_in(words[0])):
+            while len(words) > 1 and (_names_nothing(words[0]) or taluka_in(words[0])):
                 start += len(words.pop(0)) + 1
             name = " ".join(words)
             if is_named_place(name) and not (len(words) == 1 and taluka_in(name)):

@@ -1,18 +1,31 @@
-# Step 6: updates
+# Step 6: real updates by email, WhatsApp and phone
 
-**Goal.** The citizen sees every step in the chat. WhatsApp is ready but simulated.
+The owner replaced the first version of this step on 27 December 2026.
 
-**May change.** `backend/app/services/notification_service.py` (not the calling code), new
-`services/whatsapp_gateway.py`, `chat_*.py`, `config.py`, `docker-compose.yml`, `citizen-app/`, tests, docs.
+**Goal.** Every update to a citizen is real. If sending fails, the case shows "not sent", never "sent".
 
 **What it does**
-- Every change appears in the chat in simple words. After "Resolved": "Is it really fixed?"
-- Messages exist in three languages. WhatsApp goes through the Cloud API or a plain HTTP gateway (for example WAHA).
-  `NOTIFICATION_MODE=mock` stays.
-- An officer can ask for one missing detail. The question appears in the citizen's chat.
-- What the friend's calling code would need is written down, not changed.
+- **Chat.** Every change appears in the chat in simple words. After "Resolved": "Is it really fixed?"
+- **Email.** Sent through Gmail (`GMAIL_ADDRESS`, `GMAIL_APP_PASSWORD`). After filing, the chat offers updates by email and
+  checks the address with a code. Each work order also goes to a department address that the owner chooses.
+- **WhatsApp.** Meta's Cloud API, to send and to receive. The app has a button "Get updates on WhatsApp". Templates exist in
+  Marathi, Hindi and English, so the owner can get them approved.
+- **Calls.** Twilio calls and Sarvam speaks. The call says that it is a computer voice, gives the update, then asks "Is it
+  really fixed?" or for one missing detail. The person speaks or presses 1 or 2. The answer is saved on the case. "Not fixed"
+  reopens it.
 
-**Failing tests first.** Mock mode never sends. Live mode with the gateway sends the right request once. Protected cases
-and unverified numbers never get a message. The chat shows each update once.
+**Safety**
+- Only checked numbers and addresses. Never for sensitive complaints or hidden identities. Never twice for the same update.
+- In the first live phase only the people in `TEST_CONTACTS` are contacted.
+- `NOTIFICATION_MODE=mock` stays until the owner types yes.
+- The friend's calling code stays as it is (`dispatch_custom_outreach`, `/api/grievances/voice-gather`, the call script).
+  What it still needs is written down.
 
-**Done when.** The tests pass and the note for the calling code exists.
+**Deployment.** The deployment copies every key from the GitHub secrets to the server. No value is ever printed.
+
+**Failing tests first.** Mock mode never sends. A refused or unanswered send shows "not sent" or "not sure", never "sent".
+An unchecked address, a sensitive case, a hidden identity and a person outside `TEST_CONTACTS` never get anything. The same
+update goes out once. A forged WhatsApp or Twilio request is refused. "Not fixed" by phone or WhatsApp reopens the case.
+
+**Done when.** The tests pass, complaints by text, photo and voice in three languages can be followed to closing, and the
+owner has the list of names, the templates and the note about the friend's code.

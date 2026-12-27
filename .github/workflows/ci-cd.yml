@@ -98,6 +98,7 @@ jobs:
           cache-dependency-path: citizen-app/package-lock.json
       - run: npm ci
       - run: npx tsc --noEmit
+      - run: npm test
 
   deploy:
     name: Deploy to EC2

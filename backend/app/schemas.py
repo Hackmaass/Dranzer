@@ -60,7 +60,7 @@ class DemoTokenResponse(BaseModel):
     token_type: str = "bearer"
     role: Literal["citizen", "officer"]
     display_name: str
-    auth_type: Literal["registered", "anonymous", "officer"]
+    auth_type: Literal["registered", "unverified", "anonymous", "officer"]
     is_anonymous: bool
 
     @model_validator(mode="after")
@@ -69,11 +69,23 @@ class DemoTokenResponse(BaseModel):
             if self.auth_type != "officer" or self.is_anonymous:
                 raise ValueError("Officer token responses must have auth_type='officer' and is_anonymous=False.")
         else:
-            if self.auth_type not in {"registered", "anonymous"}:
-                raise ValueError("Citizen token responses must use auth_type 'registered' or 'anonymous'.")
+            if self.auth_type == "officer":
+                raise ValueError("Citizen token responses must use a citizen auth_type.")
             if self.is_anonymous != (self.auth_type == "anonymous"):
                 raise ValueError("is_anonymous must match citizen auth_type.")
         return self
+
+
+class CitizenStartRequest(Incoming):
+    phone: str = Field(min_length=8, max_length=32)
+    name: str | None = Field(default=None, max_length=120)
+
+
+class CitizenStartResponse(BaseModel):
+    """``code_sent``: ask for the code. ``signed_in``: this server cannot send codes, so the number stays unchecked."""
+
+    status: Literal["code_sent", "signed_in"]
+    session: DemoTokenResponse | None = None
 
 
 class CategoryOut(BaseModel):

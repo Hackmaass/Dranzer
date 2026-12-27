@@ -25,6 +25,8 @@ from app.schemas import (
     CitizenOtpStartRequest,
     CitizenOtpStartResponse,
     CitizenOtpVerifyRequest,
+    CitizenStartRequest,
+    CitizenStartResponse,
     DemoTokenRequest,
     DemoTokenResponse,
     OfficerLoginRequest,
@@ -271,6 +273,45 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         return CitizenOtpStartResponse(
             status="pending",
             message="If the phone number is valid, a verification code has been sent.",
+        )
+
+    @app.post("/api/auth/citizen/start", response_model=CitizenStartResponse, tags=["auth"])
+    def start_citizen(
+        body: CitizenStartRequest,
+        request: Request,
+        cfg: Settings = Depends(get_settings),
+        otp_provider: CitizenOtpProvider = Depends(get_otp_provider),
+    ) -> CitizenStartResponse:
+        """Ask for a code when this server can send one. If not, let the person in with a new, empty identity."""
+        if otp_provider.is_ready():
+            start_citizen_otp(CitizenOtpStartRequest(phone=body.phone), request, cfg, otp_provider)
+            return CitizenStartResponse(status="code_sent")
+        try:
+            contact_phone = normalize_e164_phone(body.phone)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+        allowed, retry_after = anonymous_session_limiter.consume_attempt(f"anon:{extract_client_ip(request, cfg)}")
+        if not allowed:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many new sessions. Please wait before trying again.",
+                headers={"Retry-After": str(retry_after)},
+            )
+        display_name = (body.name or "").strip() or "Citizen"
+        token = create_access_token(
+            user_id=str(uuid.uuid4()),
+            role="citizen",
+            auth_type="unverified",
+            display_name=display_name,
+            contact_phone=contact_phone,
+            settings=cfg,
+            expires_hours=cfg.citizen_token_expire_hours,
+        )
+        return CitizenStartResponse(
+            status="signed_in",
+            session=DemoTokenResponse(
+                access_token=token, role="citizen", display_name=display_name, auth_type="unverified", is_anonymous=False
+            ),
         )
 
     @app.post("/api/auth/citizen/otp/verify", response_model=DemoTokenResponse, tags=["auth"])

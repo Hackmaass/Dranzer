@@ -21,8 +21,9 @@ interface MyTicketsScreenProps {
   active: boolean;
   language: AppLanguage;
   categories: CategoryItem[];
-  selected: CitizenGrievance | null;
-  onSelect: (ticket: CitizenGrievance | null) => void;
+  /** The number of the complaint that is open. */
+  selected: string | null;
+  onSelect: (id: string | null) => void;
   onNew: () => void;
 }
 
@@ -79,19 +80,18 @@ export function MyTicketsScreen({ active, language, categories, selected, onSele
     return () => sub.remove();
   }, [active, selected, onSelect]);
 
-  if (selected) {
-    const live = tickets?.find((item) => item.grievance_id === selected.grievance_id) || selected;
+  const open = tickets?.find((item) => item.grievance_id === selected);
+  if (open) {
     return (
       <TicketDetailScreen
-        key={selected.grievance_id}
-        ticket={live}
+        key={open.grievance_id}
+        ticket={open}
         language={language}
         categories={categories}
         onBack={() => onSelect(null)}
-        onChanged={(updated) => {
-          setTickets((all) => all?.map((i) => (i.grievance_id === updated.grievance_id ? updated : i)) ?? all);
-          onSelect(updated);
-        }}
+        onChanged={(updated) =>
+          setTickets((all) => all?.map((i) => (i.grievance_id === updated.grievance_id ? updated : i)) ?? all)
+        }
       />
     );
   }
@@ -139,7 +139,7 @@ export function MyTicketsScreen({ active, language, categories, selected, onSele
             <Text style={ui.h2}>{t.emptyTitle}</Text>
             <Text style={ui.body}>{t.emptyText}</Text>
           </View>
-          <Button kind="primary" label={t.newTab} onPress={onNew} />
+          <Button kind="primary" label={t.newComplaint} onPress={onNew} />
         </View>
       ) : null}
 
@@ -158,7 +158,7 @@ export function MyTicketsScreen({ active, language, categories, selected, onSele
                 key={item.grievance_id}
                 accessibilityRole="button"
                 accessibilityLabel={`${name}, ${label}`}
-                onPress={() => onSelect(item)}
+                onPress={() => onSelect(item.grievance_id)}
                 style={({ pressed }) => [
                   styles.row,
                   index > 0 && styles.rowLine,

@@ -1434,8 +1434,8 @@ class DatabaseRepository:
                             """
                             INSERT INTO citizen_vault (
                                 vault_id, auth_user_id, anonymized_alias, full_name, phone, email,
-                                precise_address, precise_lat, precise_lng
-                            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                                precise_address, precise_lat, precise_lng, contact_phone
+                            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                             """,
                             (
                                 vault_payload["vault_id"],
@@ -1447,6 +1447,7 @@ class DatabaseRepository:
                                 vault_payload["precise_address"],
                                 vault_payload["precise_lat"],
                                 vault_payload["precise_lng"],
+                                vault_payload.get("contact_phone"),
                             ),
                         )
                     row = conn.execute(

@@ -49,6 +49,7 @@ from app.services.chat_rules import (
     time_in,
     wants_no_name,
     whole_message,
+    without_taluka,
 )
 from app.services.chat_writer import Moment, Written
 from app.services.district import DISTRICT
@@ -319,7 +320,7 @@ class _Turn:
     def _clean(self, text: str) -> str:
         """Without phone numbers, e-mail addresses and names. They reach no model and no officer's screen."""
         names = [self.user.display_name] if self.user.display_name else []
-        phones = [self.user.phone] if self.user.phone else []
+        phones = [p for p in (self.user.phone, self.user.contact_phone) if p]
         return re.sub(r"\[REDACTED_\w+\]", "•••", scrub_pii(text.strip(), known_names=names, known_phones=phones))
 
     def _listen(self) -> str | None:
@@ -333,6 +334,8 @@ class _Turn:
             self.say("cannot_hear")
             return None
         text = self._clean(text)
+        if self.language == "mr":
+            text = text.replace("।", ".")  # The listener ends sentences the Hindi way.
         # From silence, speech services make up a name or a "Hello". An answer to a question may be that short.
         open_talk = self.step in (*_IDLE, "what")
         meaning = whole_message(text)
@@ -590,7 +593,8 @@ class _Turn:
         return draft["what"] or _cut(draft["words"][0], 90) if draft["words"] else ""
 
     def _place(self) -> str:
-        return ", ".join(part for part in (self.draft["place"], self.draft["area"]) if part)
+        both = ", ".join(part for part in (self.draft["place"], self.draft["area"]) if part)
+        return without_taluka(both, self.draft["taluka"])
 
     # -------------------------------------------------------------- questions and cards
     def _ask(self, step: str, words: str = "", *, kind: str = "") -> None:
