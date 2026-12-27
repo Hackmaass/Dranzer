@@ -47,6 +47,21 @@ must_begin LANGFUSE_PUBLIC_KEY pk-lf- "$LANGFUSE_HINT"
 must_begin LANGFUSE_SECRET_KEY sk-lf- "$LANGFUSE_HINT"
 must_begin LANGFUSE_BASE_URL https:// "It is only needed for another region, for example https://us.cloud.langfuse.com"
 
+# The Langfuse keys only work together. Half of a new pair would break the one on the server, so ask Langfuse
+# about the set that the server would have after this.
+if [ -n "$LANGFUSE_PUBLIC_KEY$LANGFUSE_SECRET_KEY$LANGFUSE_BASE_URL" ]; then
+  ADDRESS="${LANGFUSE_BASE_URL:-$(last_value LANGFUSE_BASE_URL)}"
+  ADDRESS="${ADDRESS:-$(last_value LANGFUSE_HOST)}"
+  ADDRESS="${ADDRESS:-https://cloud.langfuse.com}"
+  ANSWER="$(printf 'user = "%s:%s"\n' "${LANGFUSE_PUBLIC_KEY:-$(last_value LANGFUSE_PUBLIC_KEY)}" \
+    "${LANGFUSE_SECRET_KEY:-$(last_value LANGFUSE_SECRET_KEY)}" | curl -s -K - -o /dev/null -m 15 -w '%{http_code}' \
+    "${ADDRESS%/}/api/public/projects" || true)"
+  if [ "$ANSWER" != 200 ]; then
+    echo "::warning::Langfuse did not accept the keys as a pair (answer ${ANSWER:-none}). None was copied, the server's values stay."
+    LANGFUSE_PUBLIC_KEY="" LANGFUSE_SECRET_KEY="" LANGFUSE_BASE_URL=""
+  fi
+fi
+
 # A Gemini key that Google refuses would switch off photos and explanations, so ask Google first.
 # The key goes in through the input, because other programs can read a command line.
 if [ -n "$GEMINI_API_KEY" ]; then

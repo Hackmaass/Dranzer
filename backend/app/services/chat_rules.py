@@ -387,6 +387,50 @@ def place_in(text: str) -> str | None:
     return ", ".join(parts)[:120] or None
 
 
+_VILLAGE = _folded(r"(?:^| )(?:गाव|गांव|गाँव|मौजे|खेड|gav|gaon|gaav|village|mouje)")
+# "It is in Taroda" and "हे तरोडा आहे" are both only Taroda.
+_AROUND_A_PLACE = _phrases(
+    "हे|हा|ही|ते|तो|ती|तिथे|इथे|आहे|आहेत|है|हैं|यह|ये|वह|वो|वहाँ|यहाँ|जगह|जागा|ठिकाण|पत्ता|पता|मध्ये|मधे|में|हो|होय|हां|हाँ|जी"
+    "|it|is|its|it's|that|this|at|in|the|place|address|me|mein|madhe|ho|yes|okay|ok"
+)
+_ELSEWHERE = _phrases(
+    "दुसरीकडे|दुसरीकडे आहे|दूसरी जगह|दूसरी जगह है|कहीं और|somewhere else|elsewhere|मु|पो|ता|जि|मुक्काम|पोस्ट|तालुका|जिल्हा|post|at post"
+)
+_DENIES = _plain(rf"(?<![{_DEV}a-zA-Z])(?:नाही|नहीं|नव्हे|नाहीत|not|no|isn't)(?![{_DEV}a-zA-Z])")
+_MORE_OF_IT = _plain(rf"^\s*(?:in|at|of) {_WORD}(?: {_WORD}){{0,2}}$")  # "near the school in Taroda"
+
+
+def names_village(text: str) -> bool:
+    return bool(_VILLAGE.search(fold(text)))
+
+
+def place_told(text: str, *, answers: bool) -> str:
+    """The place in a reply to "Where is it?". A village that no rule knows stays in: "तरोडा गाव, शाळेजवळ".
+
+    ``answers`` is False when the reply is mainly about something else. Then only a named village is added.
+    """
+    kept: list[str] = []
+    for part in re.split(r"[,;।॥\n]|\.(?:\s|$)", unicodedata.normalize("NFC", text)):
+        when = time_in(part)
+        words = (part.replace(when, " ") if when else part).split()
+        while words and (fold(words[0]) in _AROUND_A_PLACE or _names_nothing(words[0])):
+            words.pop(0)
+        while words and fold(words[-1]) in _AROUND_A_PLACE:
+            words.pop()
+        part = " ".join(words)
+        found = place_in(part)
+        if found:
+            end = part.find(found.split(", ")[-1]) + len(found.split(", ")[-1])
+            before, after = part[: part.find(found.split(", ")[0])], part[end:]
+            whole = part[:end] + (after if _MORE_OF_IT.match(after) else "")
+            kept.append(whole if len(before.split()) <= 4 and not _DENIES.search(before) else found)
+        elif _DENIES.search(part) or fold(part) in _ELSEWHERE or whole_message(part) or not is_named_place(part):
+            continue
+        elif len(fold(part)) >= 3 and (answers or names_village(part) and len(words) <= 3):
+            kept.append(part)
+    return ", ".join(kept)[:120]
+
+
 def said(value: str, *spoken: str) -> bool:
     """Do these words come from the person? Endings may differ: मंदिराजवळ and मंदिर."""
     heard = " ".join(fold(text) for text in spoken)

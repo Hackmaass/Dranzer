@@ -44,7 +44,9 @@ from app.services.chat_rules import (
     guess_intent,
     is_named_place,
     meant_something_else,
+    names_village,
     place_in,
+    place_told,
     said,
     says_but,
     says_nothing,
@@ -568,13 +570,17 @@ class _Turn:
         taluka, place, since = taluka_in(text), place_in(text) or "", time_in(text) or ""
         if taluka and taluka != draft["taluka"]:
             draft.update(taluka=taluka, lat=None, lng=None, area="", spot=False)
-        if meaning == "answer" and self.step in ("place", "landmark") and not place:
-            place = "" if taluka and len(text.split()) <= 2 else _cut(re.sub(r"^\s*(?:नाही|नहीं|no)\s*,\s*", "", text), 120)
+        if self.step in ("place", "landmark"):
+            place = place_told(text, answers=meaning == "answer") or place
+            if taluka and len(text.split()) <= 2:
+                place = place if place_in(text) else ""
         if meaning == "answer" and self.step == "since" and not since:
             since = _cut(text, 60)
         if place and not draft["private"]:
-            changing = self.step in ("confirm", "change") or not draft["place"]
-            draft["place"] = place if changing or place in draft["place"] else f"{place}, {draft['place']}"
+            if self.step in ("confirm", "change") or not draft["place"]:
+                draft["place"] = place
+            elif place not in draft["place"]:
+                draft["place"] = f"{place}, {draft['place']}"
         if since:
             draft["since"] = since
         return " ".join((taluka or "", place, since)).strip()
@@ -699,10 +705,11 @@ class _Turn:
             and (first or said(self._what(), written.what))
         ):
             draft["what"] = written.what
-        place = written.place
+        place = _cut(written.place, 120)
         only_taluka = taluka_in(place) and len(place.split()) <= 2
-        if place and not draft["place"] and said(place, text) and is_named_place(place) and not only_taluka:
-            draft["place"] = _cut(place, 120)
+        named = place and said(place, text) and is_named_place(place) and not only_taluka
+        if named and not draft["private"] and (not draft["place"] or said(draft["place"], place) and names_village(place)):
+            draft["place"] = place  # The rules find "शाळेजवळ". The model also finds the village.
         if written.since and not draft["since"] and said(written.since, text):
             draft["since"] = _cut(written.since, 60)
 

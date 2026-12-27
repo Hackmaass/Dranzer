@@ -286,8 +286,13 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     ) -> CitizenStartResponse:
         """Ask for a code when this server can send one. If not, let the person in with a new, empty identity."""
         if otp_provider.is_ready():
-            start_citizen_otp(CitizenOtpStartRequest(phone=body.phone), request, cfg, otp_provider)
-            return CitizenStartResponse(status="code_sent")
+            try:
+                start_citizen_otp(CitizenOtpStartRequest(phone=body.phone), request, cfg, otp_provider)
+                return CitizenStartResponse(status="code_sent")
+            except HTTPException as exc:
+                if exc.status_code not in {status.HTTP_400_BAD_REQUEST, status.HTTP_503_SERVICE_UNAVAILABLE}:
+                    raise  # Not a phone number, or too many tries.
+                logger.warning("No code could be sent (%s). The person starts with an unchecked number.", exc.status_code)
         try:
             contact_phone = normalize_e164_phone(body.phone)
         except ValueError as exc:

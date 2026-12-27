@@ -343,6 +343,77 @@ def test_a_known_area_name_helps_but_is_not_needed(talk, settings, monkeypatch):
     assert "Shivaji Nagar" in card["place"] and "मारुती" in card["place"]
 
 
+HOLE = {
+    "mr": "आमच्या गावात शाळेजवळ रस्त्यावर मोठा खड्डा पडलाय",
+    "hi": "सड़क पर बड़ा गड्ढा है",
+    "en": "There is a big pothole on the road",
+}
+
+
+@pytest.mark.parametrize(
+    "language, answer, shown",
+    [
+        ("mr", "तरोडा गाव, शाळेजवळ", "तरोडा गाव, शाळेजवळ"),
+        ("mr", "तरोडा, शाळेजवळ", "तरोडा, शाळेजवळ"),
+        ("mr", "मु. पो. तरोडा, ता. नांदेड", "तरोडा, शाळेजवळ"),
+        ("mr", "तरोडा गावात, चार दिवसांपासून", "तरोडा गावात, शाळेजवळ"),
+        ("mr", "नाही, दुसरीकडे, तरोडा गावात", "तरोडा गावात, शाळेजवळ"),
+        ("mr", "मंदिराजवळ नाही, तरोडा शाळेजवळ आहे", "तरोडा शाळेजवळ, शाळेजवळ"),
+        ("hi", "तरोड़ा गाँव, स्कूल के पास", "तरोड़ा गाँव, स्कूल के पास"),
+        ("hi", "यह जगह है तरोड़ा गाँव में स्कूल के पास", "तरोड़ा गाँव में स्कूल के पास"),
+        ("en", "Taroda village, near the school", "Taroda village, near the school"),
+        ("en", "It is in Taroda village near the school", "Taroda village near the school"),
+        ("en", "near the school in Taroda", "near the school in Taroda"),
+        ("en", "Taroda", "Taroda"),
+    ],
+)
+def test_the_village_in_the_answer_stays_with_the_landmark(client, language, answer, shown):
+    """"तरोडा गाव, शाळेजवळ" became only "शाळेजवळ": there is a school in every village."""
+    talk = Talk(client, anonymous(client), language)
+    talk.say(HOLE[language])
+    talk.tap("elsewhere")
+    reply = talk.say(answer)
+    if "taluka:Nanded" in buttons(reply):
+        reply = talk.tap("taluka:Nanded")
+    if "days" in " ".join(buttons(reply)):
+        reply = talk.say({"mr": "चार दिवस", "hi": "चार दिन", "en": "four days"}[language])
+    assert reply["draft"]["place"] == shown
+    talk.tap("yes")
+    assert talk.cases()[0]["broad_location_locality"] == shown
+
+
+def test_a_second_answer_never_makes_the_place_shorter(client):
+    talk = Talk(client, anonymous(client))
+    talk.say("तरोडा गावात शाळेजवळ रस्त्यावर मोठा खड्डा पडलाय")
+    talk.tap("elsewhere")
+    reply = talk.say("शाळेजवळ")
+    if "taluka:Nanded" in buttons(reply):
+        reply = talk.tap("taluka:Nanded")
+    assert "तरोडा" in (reply["draft"] or talk.say("चार दिवस")["draft"])["place"]
+
+
+def test_words_about_the_problem_do_not_become_the_place(client):
+    talk = Talk(client, anonymous(client))
+    talk.say(HOLE["mr"])
+    talk.tap("elsewhere")
+    reply = talk.say("तरोडा गाव, शाळेजवळ खड्डा आहे")
+    if "taluka:Nanded" in buttons(reply):
+        reply = talk.tap("taluka:Nanded")
+    card = reply["draft"] or talk.say("चार दिवस")["draft"]
+    assert card["place"] == "तरोडा गाव, शाळेजवळ"
+
+
+def test_the_writer_adds_the_village_of_the_first_message(talk, settings, monkeypatch):
+    """The rules find the landmark. The model also finds the village, and the person really said it."""
+    hole = "तरोडा गावात मोठा खड्डा पडलाय, शाळेजवळ"
+    decide = brain(hole={"words": "खड्डा", "type": "C001", "intent": "problem", "clear": 0.95, "place": 0.95})
+    use_fake_sarvam(monkeypatch, settings, decide=decide, write=lambda _b: wrote(what="मोठा खड्डा पडलाय", place="तरोडा गाव, शाळेजवळ"))
+    talk.say(hole)
+    talk.tap("here", **NANDED)
+    card = talk.helper["draft"] or talk.say("चार दिवस")["draft"]
+    assert card["place"] == "तरोडा गाव, शाळेजवळ"
+
+
 # ------------------------------------------------------------------ danger
 @pytest.mark.parametrize(
     ("language", "text", "numbers"),

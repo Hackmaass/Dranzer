@@ -44,11 +44,11 @@ DOCKER = """#!/usr/bin/env bash
 echo "$*" >> "$HOME/docker-calls"
 case "$*" in *validate_security_config*) [ -z "${BAD_SETTINGS:-}" ] ;; *) echo an-answer ;; esac
 """
-# Google, asked whether it knows the new Gemini key.
+# Google and Langfuse, asked whether they know the new keys.
 CURL = """#!/usr/bin/env bash
 echo "$*" >> "$HOME/curl-calls"
-cat > "$HOME/curl-input"
-printf %s "${GOOGLE_SAYS:-200}"
+cat >> "$HOME/curl-input"
+case "$*" in *googleapis*) printf %s "${GOOGLE_SAYS:-200}" ;; *) printf %s "${LANGFUSE_SAYS:-200}" ;; esac
 """
 
 
@@ -179,9 +179,38 @@ def test_a_project_id_instead_of_a_langfuse_key_is_not_copied(server: Server, na
     """Traces are not worth stopping a deploy for, but the wrong value must be easy to notice."""
     run = server.deploy(**{**MADE_UP, name: wrong})
     assert run.returncode == 0, run.stdout + run.stderr
-    now = dotenv_values(server.app / ".env", interpolate=False)
-    assert name not in now and all(now[other] == value for other, value in MADE_UP.items() if other != name)
+    assert name not in dotenv_values(server.app / ".env", interpolate=False)
     assert f"::warning::{name}" in run.stdout and "API Keys" in run.stdout and wrong not in run.stdout + run.stderr
+
+
+OLD_PAIR = "LANGFUSE_PUBLIC_KEY=pk-lf-the-old-one\nLANGFUSE_SECRET_KEY=sk-lf-the-old-one\n"
+
+
+def _with_old_pair(server: Server) -> str:
+    (server.app / ".env").write_bytes((OLD_ENV + OLD_PAIR).encode())
+    return OLD_ENV + OLD_PAIR
+
+
+@pytest.mark.parametrize("answer", ["401", "403", "500", "000"])
+def test_half_a_new_langfuse_pair_never_breaks_the_old_one(server: Server, answer: str) -> None:
+    """On 27 December the project ID was saved as public key, so only the new secret key was copied."""
+    old = _with_old_pair(server)
+    run = server.deploy(LANGFUSE_PUBLIC_KEY="cmmadeupprojectid0000000", LANGFUSE_SECRET_KEY="sk-lf-the-new-one", LANGFUSE_SAYS=answer)
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert server.env_text == old
+    asked = (server.home / "curl-input").read_text()
+    assert "pk-lf-the-old-one:sk-lf-the-new-one" in asked, "Langfuse was asked about the pair that would be on the server"
+    seen = run.stdout + run.stderr + (server.home / "curl-calls").read_text()
+    assert "the-new-one" not in seen and "the-old-one" not in seen
+    assert "::warning::Langfuse" in run.stdout
+
+
+def test_a_langfuse_pair_that_works_is_copied(server: Server) -> None:
+    _with_old_pair(server)
+    assert server.deploy(LANGFUSE_PUBLIC_KEY="pk-lf-the-new-one", LANGFUSE_SECRET_KEY="sk-lf-the-new-one").returncode == 0
+    now = dotenv_values(server.app / ".env", interpolate=False)
+    assert (now["LANGFUSE_PUBLIC_KEY"], now["LANGFUSE_SECRET_KEY"]) == ("pk-lf-the-new-one", "sk-lf-the-new-one")
+    assert "https://cloud.langfuse.com/api/public/projects" in (server.home / "curl-calls").read_text()
 
 
 @pytest.mark.parametrize("sign", ["'", "\\", "\n"])
