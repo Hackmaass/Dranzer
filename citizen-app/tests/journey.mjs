@@ -216,6 +216,9 @@ async function tell(person, way) {
   }
   check(person.last.draft, `No summary: ${JSON.stringify(person.last)}`);
   await person.fits("The summary");
+  const card = person.last.draft;
+  if (!REAL || card.kind) await person.page.getByText(card.kind, { exact: true }).last().waitFor();
+  check(card.urgency || REAL, `The card shows no urgency: ${JSON.stringify(card)}`);
   await person.shot("4-summary");
 }
 

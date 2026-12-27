@@ -274,6 +274,9 @@ class ChatDraft(BaseModel):
     photo: bool
     name_hidden: bool
     private: bool
+    kind: str = ""  # The type from the official list, in the person's language. Empty: not clear yet, or private.
+    urgency: Literal["", "LOW", "MEDIUM", "HIGH", "CRITICAL"] = ""
+    missing: list[Literal["place", "since"]] = []  # Asked, but the person does not know.
 
 
 class ChatCase(BaseModel):

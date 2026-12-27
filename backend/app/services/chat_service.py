@@ -66,6 +66,7 @@ from app.services.gemini_service import GeminiService
 from app.services.information_service import asks_for_office, may_be_saved
 from app.services.local_names import department_name, service_name, taluka_name
 from app.services.media_service import decode_audio_payload
+from app.services.priority_service import explain_priority
 from app.services.routing_service import (
     NO_MATCH,
     alleges_corruption,
@@ -151,6 +152,10 @@ def _cut(text: str, longest: int) -> str:
     return text if len(text) <= longest else text[:longest].rsplit(" ", 1)[0].rstrip(" ,.") + "…"
 
 
+def _sentence(text: str) -> str:
+    return text[:1].upper() + text[1:].rstrip(" .।!,")
+
+
 def _blank_draft() -> dict[str, Any]:
     return {
         "id": uuid.uuid4().hex, "start": "",
@@ -165,6 +170,7 @@ def _blank_draft() -> dict[str, Any]:
         "asked": [], "repeated": [], "unknown": [], "felt": False,
         "chosen": False,  # The AI has had its turn to choose a question.
         "question": "", "question_by": "", "picks": [], "answer": "",
+        "kind": "",  # The official type of the first clear reading, for the card. At the yes the server sorts again.
         "asks": {},  # Not a complaint: a question with its official answer, which the person may have saved.
     }
 
@@ -539,6 +545,7 @@ class _Turn:
         if not goes_on:
             draft = self._start_draft()
         clear = self._is_clear(text, reading)
+        self._note_kind(reading)
         learned = self._learn(text, meaning)
         if step == "detail" and goes_on and meaning == "answer":
             draft["words"].append(text)
@@ -559,6 +566,10 @@ class _Turn:
             draft["words"].append(text)
             draft["clear"] = draft["clear"] or clear
         self._go_on(text)
+
+    def _note_kind(self, reading: Reading) -> None:
+        if not self.draft.get("kind") and reading.clear and reading.category_id and reading.confidence >= _SURE_OF_TOPIC:
+            self.draft["kind"] = reading.category_id
 
     def _add_problem(self, text: str, *, on_card: bool) -> None:
         """One more thing. The first problem stays; the officer reads every word, and the card shows both."""
@@ -603,7 +614,8 @@ class _Turn:
         problem = self._is_clear(text, reading)
         if problem and meant_something_else(text):
             meant = what_was_meant(text)
-            draft.update(words=[meant], what=_cut(meant, 90), more=[], question="", question_by="", picks=[], answer="")
+            draft.update(words=[meant], what=_cut(meant, 90), more=[], question="", question_by="", picks=[], answer="", kind="")
+            self._note_kind(reading)
             self._learn(meant)
             return self._go_on(meant, kind="summary_again")
         learned = self._learn(text)
@@ -787,7 +799,7 @@ class _Turn:
         self.reply["draft"] = {
             "what": self._what(), "place": self._place(), "taluka": taluka, "taluka_id": draft["taluka"],
             "since": draft["since"], "photo": bool(draft["photo"]),
-            "name_hidden": self._hidden(), "private": draft["private"],
+            "name_hidden": self._hidden(), "private": draft["private"], **self._sorted_as(),
         }
         if draft["private"]:
             self.reply["buttons"] = [self._button("tell", "yes"), self._button("change"), self._button("do_not_tell", "no")]
@@ -796,6 +808,23 @@ class _Turn:
             self.reply["buttons"] = [
                 self._button("register", "yes"), self._button("change"), *can_hide, self._button("stop"),
             ]
+
+    def _sorted_as(self) -> dict[str, Any]:
+        """For the card: the type, how urgent it is, and what we still do not know."""
+        draft, story = self.draft, self._story()
+        if draft["private"]:
+            return {}  # Other people in the home may see the phone.
+        kind_id = draft["danger_id"] or draft.get("kind")
+        if not kind_id:  # No model could answer. The word rules know the clear ones.
+            by_words = suggest_route(story, self.categories)
+            kind_id = by_words.category_id if by_words.clear else ""
+        kind = next((c for c in self.categories if c["category_id"] == kind_id), None)
+        known = {"place": self._place() or draft["lat"] is not None, "since": draft["since"] or draft["danger"]}
+        out: dict[str, Any] = {"missing": [name for name, value in known.items() if not value]}
+        if kind and kind["category_id"] != fallback_category_id(self.categories):
+            out["kind"] = "" if kind["sensitive"] else service_name(kind, self.language)
+            out["urgency"] = explain_priority(category=kind, text=story, urgent="now" in draft["danger"])["level"]
+        return out
 
     def _ask_again(self) -> None:
         """The same question in other words."""
@@ -1268,9 +1297,9 @@ class _Turn:
     def _story(self) -> str:
         """The complaint in the person's own words. Places are left out: "near the hospital" is not about a hospital."""
         draft = self.draft
-        text = ". ".join(words.rstrip(" .।!,") for words in draft["words"]) or draft["seen"]
+        text = ". ".join(map(_sentence, draft["words"])) or draft["seen"]
         if draft["since"] and draft["since"] not in text and not said(draft["since"], text):
-            text = f"{text}. {draft['since']}"
+            text = f"{text}. {_sentence(draft['since'])}"
         if len(text) < 5:
             text = f"{text}: {self._place() or taluka_name(draft['taluka'], self.language)}"
         return text[:5000]
