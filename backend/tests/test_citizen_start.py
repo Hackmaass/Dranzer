@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+from fastapi import HTTPException
+import pytest
+
 from app.config import get_settings
 from app.security import decode_access_token
+from app.services.otp_service import get_otp_provider
 
 PHONE = "98765 43210"
 
@@ -108,3 +112,39 @@ def test_a_session_lasts_long_enough_to_follow_a_complaint(client, settings):
 
     claims = jwt.get_unverified_claims(session["access_token"])
     assert claims["exp"] - claims["iat"] >= 60 * 24 * 3600
+
+
+class CannotSend:
+    """Twilio is set up, but this number gets no code: a trial account, no credit, or no answer."""
+
+    def __init__(self, status: int) -> None:
+        self.status = status
+
+    def is_ready(self) -> bool:
+        return True
+
+    def start_verification(self, phone_e164: str) -> None:
+        raise HTTPException(status_code=self.status, detail="made up")
+
+    def check_verification(self, phone_e164: str, code: str) -> bool:
+        return False
+
+
+@pytest.mark.parametrize("status", [400, 503])
+def test_a_code_that_cannot_be_sent_locks_nobody_out(client, status):
+    """The person starts with a new, empty identity. An unchecked number opens no old complaints."""
+    client.post("/api/auth/citizen/otp/start", json={"phone": PHONE})
+    owner = client.post("/api/auth/citizen/otp/verify", json={"phone": PHONE, "code": "123456"}).json()["access_token"]
+    owned = _file(client, {"Authorization": f"Bearer {owner}"}).json()["grievance_id"]
+
+    client.app.dependency_overrides[get_otp_provider] = lambda: CannotSend(status)
+    session, headers = _signed_in(client)
+    assert session["auth_type"] == "unverified"
+    assert client.get("/api/grievances/my", headers=headers).json() == []
+    assert client.get(f"/api/grievances/{owned}", headers=headers).status_code == 403
+
+
+def test_too_many_codes_for_one_number_is_still_refused(client):
+    client.app.dependency_overrides[get_otp_provider] = lambda: CannotSend(429)
+    assert _start(client).status_code == 429
+    assert _start(client, phone="12345").status_code == 422

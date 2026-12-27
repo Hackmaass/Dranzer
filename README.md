@@ -2,6 +2,8 @@
   <img src="citizen-app/assets/nivaran-logo.png" alt="Nivaran logo" width="88" />
 </p>
 
+> **Current state:** read [HANDOFF.md](HANDOFF.md). Parts of this page still describe the older form-based version.
+
 <h1 align="center">Nivaran</h1>
 
 <p align="center">
@@ -33,7 +35,7 @@ the citizen what it understood before anything is filed, warns officers early, a
 
 It was built for HackFusion 4.0 (*Agentic AI for Intelligent Grievance Redressal*). It is a working prototype that uses
 the organisers' made-up data: 30 kinds of problems, 20 departments and 16 talukas. It is not an official government
-service. The live dashboard asks for an officer passcode, which the team can give you.
+service. Officers sign in to the live dashboard with their own name and password, which the team can give you.
 
 | For | What they get |
 |---|---|
@@ -244,8 +246,8 @@ hash of the number), `submission_keys` (stops double filing) and `schema_migrati
 
 | Area | Protection | Code in `backend/app/` |
 |---|---|---|
-| Sign-in | Citizens use a phone code or no number at all. Each department has its own passcode; the login lasts 8 hours | `security.py`, `services/otp_service.py` |
-| Access | Lists, search, photos, live events and the assistant show officers only their department's cases | `services/access.py`, `services/holds.py` |
+| Sign-in | Citizens use a phone code or no number at all. Each officer has an own name and password; the session lasts 8 hours and can be ended at once | `services/officer_accounts.py`, `security.py`, `services/otp_service.py` |
+| Access | Five roles. Lists, search, photos, live events and the assistant show an officer only the own cases | `services/roles.py`, `services/access.py`, `services/holds.py` |
 | Contact details | Stored in a separate table. Officers' lists show an alias | `db.py` |
 | Personal details in the text | Phone numbers, emails, ID numbers and stated names are removed from the text before Gemini reads it, and before it is compared or traced | `security.py` |
 | Place | Private and anonymous reports keep only the centre of the taluka, not the exact point | `services/geo_service.py` |
@@ -353,7 +355,7 @@ You need Python 3.12 or newer, [uv](https://docs.astral.sh/uv/) and Node 22 or n
 APP_ENV=development
 JWT_SECRET=any-long-random-text
 CITIZEN_IDENTITY_PEPPER=another-long-random-text
-DEMO_OFFICER_PASSCODE=choose-an-officer-passcode
+DEMO_OFFICER_PASSCODE=choose-a-first-password
 CITIZEN_OTP_PROVIDER=mock
 DEV_CITIZEN_MOCK_OTP=123456
 
@@ -384,7 +386,7 @@ cd citizen-app && npm ci && EXPO_PUBLIC_API_URL=http://localhost:8000 npx expo s
 
 | What | Address | Sign in with |
 |---|---|---|
-| Officer dashboard | <http://localhost:5173> | Your `DEMO_OFFICER_PASSCODE`. Then choose "Create demo cases" in the account menu |
+| Officer dashboard | <http://localhost:5173> | Name `collector`, password: your `DEMO_OFFICER_PASSCODE`. "Create demo cases" is in the account menu, the logins of the other officers are on the page "Logins" |
 | Citizen app | <http://localhost:8081> | No number, or any made-up number with the code `123456` |
 | API pages | <http://localhost:8000/docs> | |
 
@@ -412,10 +414,12 @@ sign-in token as `Authorization: Bearer <token>`.
 
 | Purpose | Main endpoints | Who |
 |---|---|---|
-| Sign in | `POST /api/auth/citizen/anonymous`, `…/otp/start`, `…/otp/verify`, `POST /api/auth/officer-login` | Everyone |
+| Sign in | `POST /api/auth/citizen/anonymous`, `…/otp/start`, `…/otp/verify`, `POST /api/auth/officer/login` | Everyone |
 | Report | `POST /api/media/upload`, `POST /api/grievances/intake-draft`, `POST /api/grievances` | Citizen |
 | Follow | `GET /api/grievances/my`, `GET /api/grievances/{id}`, `POST /api/grievances/{id}/dispute` (confirm the repair or reopen the case), `POST /api/tts` | Citizen |
-| Work on a case | `GET /api/admin/queue`, `PATCH /api/grievances/{id}/status`, `…/assign`, `…/category`, `POST …/notify` | Officer |
+| Work on a case | `GET /api/admin/queue`, `PATCH /api/grievances/{id}/status`, `…/assign`, `…/category`, `…/field-worker`, `POST …/notify` | Officer |
+| Work in the field | `GET /api/field/cases`, `POST /api/field/cases/{id}/start`, `…/done` | Field worker |
+| Make logins | `GET` and `POST /api/admin/officers`, `PATCH …/{id}`, `POST …/{id}/password` | Head of the district |
 | Watch the district | `GET /api/admin/events` (live), `…/sla-alerts`, `…/duplicates`, `…/hotspots`, `…/analytics`, `POST …/assistant` | Officer |
 | Records | `GET /api/audit-logs`, `GET /api/admin/work-orders`, `GET /api/admin/notifications` | Officer |
 | Reference | `GET /api/categories`, `/api/departments`, `/api/district`, `/api/health` | Everyone |
@@ -434,8 +438,7 @@ the file is treated as a real one. A live server needs these before it starts:
 | `JWT_SECRET` | At least 32 random characters |
 | `CITIZEN_IDENTITY_PEPPER` | At least 32 random characters, different from `JWT_SECRET`. **Never change it later**: citizens would lose access to their complaints |
 | `CITIZEN_OTP_PROVIDER` | `twilio` |
-| `DEMO_OFFICER_PASSCODE` | The supervisor's passcode, at least 16 characters |
-| `DEPARTMENT_OFFICER_PASSCODES` | Optional: one different passcode for each department, for example `D002:long-random-passcode` |
+| `DEMO_OFFICER_PASSCODE` | First password of the login `collector`, at least 16 characters |
 
 `uv run python scripts/check_keys.py`, in `backend/`, shows which AI keys work without printing them.
 
@@ -492,7 +495,7 @@ If a check or a setting is wrong, the old version keeps running. Changes to docu
 |---|---|
 | Is it healthy, and which services are on? | <https://nivaran.3.105.246.159.sslip.io/api/health> |
 | Slowest requests | `GET /api/admin/performance`, as an officer |
-| Change a key or the supervisor's passcode | GitHub secrets: [docs/harness/DEPLOY.md](docs/harness/DEPLOY.md) |
+| Change a key or the first officer password | GitHub secrets: [docs/harness/DEPLOY.md](docs/harness/DEPLOY.md) |
 | Go back to the previous version | [docs/harness/DEPLOY.md](docs/harness/DEPLOY.md) |
 | Android builds | [Expo project page](https://expo.dev/accounts/atharvchaskar/projects/nivaran-citizen/builds) |
 
@@ -528,7 +531,6 @@ docs/            Guides and status
 
 - No real WhatsApp message, SMS, call or department system has been used yet.
 - Speech was tested with computer-made voices, not with real people.
-- Officers share one passcode per department. There are no personal accounts yet.
 - Personal details are removed from text only. A voice recording or photo reaches the AI services with everything that
   can be heard or seen in it, and the name of a third person in the text is not recognised.
 - A dispute is not yet checked by a different officer.

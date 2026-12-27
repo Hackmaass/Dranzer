@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { AnalyticsInfographics } from "../components/AnalyticsInfographics";
-import type { AdminTab } from "../components/Layout";
+import type { AdminTab } from "../lib/pages";
 import { CaseRow, CaseRowsSkeleton } from "../components/ui";
 import { api, type Category, type CommandAnalytics, type Department, type Grievance } from "../lib/api";
 import { buildTeamDirectory, isAutoRouted, needsOfficerDecision } from "../lib/plainEnglish";

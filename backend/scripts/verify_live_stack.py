@@ -61,7 +61,9 @@ def main() -> int:
         "LANGFUSE_PUBLIC_KEY": _is_set(s.langfuse_public_key),
         "LANGFUSE_SECRET_KEY": _is_set(s.langfuse_secret_key),
         "JWT_SECRET_CUSTOM": _is_set(s.jwt_secret) and "hackfusion-dev" not in s.jwt_secret,
-        "WHATSAPP_ACCESS_TOKEN": _is_set(s.whatsapp_access_token),
+        "TWILIO_CALLS": s.has_twilio_calls,
+        "GMAIL": s.has_gmail,
+        "GOOGLE_MAPS_API_KEY": s.has_google_maps,
     }
 
     print("=== ENV CHECK (values hidden) ===")

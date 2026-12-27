@@ -20,12 +20,23 @@ FROM_GITHUB = [
     "LANGFUSE_PUBLIC_KEY",
     "LANGFUSE_SECRET_KEY",
     "LANGFUSE_BASE_URL",
+    "TWILIO_ACCOUNT_SID",
+    "TWILIO_AUTH_TOKEN",
+    "TWILIO_FROM_NUMBER",
+    "GMAIL_ADDRESS",
+    "GMAIL_APP_PASSWORD",
+    "WORK_ORDER_EMAIL_TO",
+    "TEST_CONTACTS",
+    "GOOGLE_MAPS_API_KEY",
 ]
-# Langfuse keys are told apart by how they begin.
+# Some values are told apart by how they begin.
 MADE_UP = {
     "LANGFUSE_PUBLIC_KEY": "pk-lf-a-new-made-up-value",
     "LANGFUSE_SECRET_KEY": "sk-lf-a-new-made-up-value",
     "LANGFUSE_BASE_URL": "https://made-up.langfuse.invalid",
+    "TWILIO_ACCOUNT_SID": "ACa-new-made-up-value",
+    "TWILIO_FROM_NUMBER": "+15005550006",
+    "TEST_CONTACTS": "+919876543210,+919876543211",
 }
 OLD_ENV = """APP_ENV=production
 JWT_SECRET=made-up-made-up-made-up-made-up-1
@@ -36,6 +47,7 @@ GEMINI_MODEL=gemini-3.5-flash-lite
 ANONYMOUS_SESSION_MAX_REQUESTS=200
 CITIZEN_OTP_NETWORK_MAX_ATTEMPTS=200
 NOTIFICATION_MODE=mock
+PUBLIC_BASE_URL=https://the-server.invalid
 SARVAM_API_KEY=the-old-made-up-one
 DEMO_OFFICER_PASSCODE=the-old-made-up-passcode
 """
@@ -44,11 +56,17 @@ DOCKER = """#!/usr/bin/env bash
 echo "$*" >> "$HOME/docker-calls"
 case "$*" in *validate_security_config*) [ -z "${BAD_SETTINGS:-}" ] ;; *) echo an-answer ;; esac
 """
-# Google, asked whether it knows the new Gemini key.
+# Google, Langfuse, Twilio and Gmail, asked whether they know the new keys.
 CURL = """#!/usr/bin/env bash
 echo "$*" >> "$HOME/curl-calls"
-cat > "$HOME/curl-input"
-printf %s "${GOOGLE_SAYS:-200}"
+input="$(cat)"
+echo "$input" >> "$HOME/curl-input"
+case "$* $input" in
+  *smtp.gmail.com*) exit "${GMAIL_SAYS:-0}" ;;
+  *googleapis*) printf %s "${GOOGLE_SAYS:-200}" ;;
+  *twilio*) printf %s "${TWILIO_SAYS:-200}" ;;
+  *) printf %s "${LANGFUSE_SAYS:-200}" ;;
+esac
 """
 
 
@@ -79,7 +97,7 @@ class Server:
         (home / "first.sh").write_bytes(b'export PATH="$HOME/tools:$PATH"\n')
 
     def deploy(self, **secrets: str) -> subprocess.CompletedProcess:
-        pretend = {"HOME": str(self.home), "BASH_ENV": str(self.home / "first.sh")}
+        pretend = {"HOME": str(self.home), "BASH_ENV": str(self.home / "first.sh"), "NOTIFICATION_MODE": ""}
         env = {**os.environ, **pretend, **dict.fromkeys(FROM_GITHUB, ""), **secrets}
         script = str(self.app / ".github/scripts/ec2_deploy.sh")
         return subprocess.run(
@@ -179,9 +197,38 @@ def test_a_project_id_instead_of_a_langfuse_key_is_not_copied(server: Server, na
     """Traces are not worth stopping a deploy for, but the wrong value must be easy to notice."""
     run = server.deploy(**{**MADE_UP, name: wrong})
     assert run.returncode == 0, run.stdout + run.stderr
-    now = dotenv_values(server.app / ".env", interpolate=False)
-    assert name not in now and all(now[other] == value for other, value in MADE_UP.items() if other != name)
+    assert name not in dotenv_values(server.app / ".env", interpolate=False)
     assert f"::warning::{name}" in run.stdout and "API Keys" in run.stdout and wrong not in run.stdout + run.stderr
+
+
+OLD_PAIR = "LANGFUSE_PUBLIC_KEY=pk-lf-the-old-one\nLANGFUSE_SECRET_KEY=sk-lf-the-old-one\n"
+
+
+def _with_old_pair(server: Server) -> str:
+    (server.app / ".env").write_bytes((OLD_ENV + OLD_PAIR).encode())
+    return OLD_ENV + OLD_PAIR
+
+
+@pytest.mark.parametrize("answer", ["401", "403", "500", "000"])
+def test_half_a_new_langfuse_pair_never_breaks_the_old_one(server: Server, answer: str) -> None:
+    """On 27 December the project ID was saved as public key, so only the new secret key was copied."""
+    old = _with_old_pair(server)
+    run = server.deploy(LANGFUSE_PUBLIC_KEY="cmmadeupprojectid0000000", LANGFUSE_SECRET_KEY="sk-lf-the-new-one", LANGFUSE_SAYS=answer)
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert server.env_text == old
+    asked = (server.home / "curl-input").read_text()
+    assert "pk-lf-the-old-one:sk-lf-the-new-one" in asked, "Langfuse was asked about the pair that would be on the server"
+    seen = run.stdout + run.stderr + (server.home / "curl-calls").read_text()
+    assert "the-new-one" not in seen and "the-old-one" not in seen
+    assert "::warning::Langfuse" in run.stdout
+
+
+def test_a_langfuse_pair_that_works_is_copied(server: Server) -> None:
+    _with_old_pair(server)
+    assert server.deploy(LANGFUSE_PUBLIC_KEY="pk-lf-the-new-one", LANGFUSE_SECRET_KEY="sk-lf-the-new-one").returncode == 0
+    now = dotenv_values(server.app / ".env", interpolate=False)
+    assert (now["LANGFUSE_PUBLIC_KEY"], now["LANGFUSE_SECRET_KEY"]) == ("pk-lf-the-new-one", "sk-lf-the-new-one")
+    assert "https://cloud.langfuse.com/api/public/projects" in (server.home / "curl-calls").read_text()
 
 
 @pytest.mark.parametrize("sign", ["'", "\\", "\n"])
@@ -204,5 +251,63 @@ def test_the_same_secret_is_written_only_once(server: Server) -> None:
 
 def test_the_workflow_hands_over_every_secret() -> None:
     workflow = (ROOT / ".github/workflows/ci-cd.yml").read_text(encoding="utf-8")
-    assert re.search(r"^ +envs: (.+)$", workflow, re.M).group(1).split(",") == FROM_GITHUB
+    assert re.search(r"^ +envs: (.+)$", workflow, re.M).group(1).split(",") == [*FROM_GITHUB, "NOTIFICATION_MODE"]
     assert [n for n in FROM_GITHUB if f"{n}: ${{{{ secrets.{n} }}}}" not in workflow] == []
+    assert "NOTIFICATION_MODE: ${{ vars.NOTIFICATION_MODE }}" in workflow, "everybody in the project can see which mode is on"
+
+
+# ------------------------------------------------------------------ calls, messages and emails
+@pytest.mark.parametrize(
+    "variable, before, now",
+    [("", "mock", "mock"), ("", "live", "mock"), ("yes", "mock", "mock"), ("LIVE", "mock", "mock"), ("live", "mock", "live")],
+)
+def test_nobody_is_contacted_unless_the_github_variable_says_live(server: Server, variable: str, before: str, now: str) -> None:
+    (server.app / ".env").write_bytes(OLD_ENV.replace("MODE=mock", f"MODE={before}").encode())
+    run = server.deploy(NOTIFICATION_MODE=variable)
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert dotenv_values(server.app / ".env", interpolate=False)["NOTIFICATION_MODE"] == now
+    assert f"NOTIFICATION_MODE: {now}" in run.stdout
+
+
+@pytest.mark.parametrize("answer", ["401", "404", "000"])
+def test_twilio_keys_that_do_not_belong_together_are_not_copied(server: Server, answer: str) -> None:
+    pair = "TWILIO_ACCOUNT_SID=ACthe-old-one\nTWILIO_AUTH_TOKEN=the-old-token\n"
+    (server.app / ".env").write_bytes((OLD_ENV + pair).encode())
+    run = server.deploy(TWILIO_AUTH_TOKEN="the-new-token", TWILIO_FROM_NUMBER="+15005550006", TWILIO_SAYS=answer)
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert server.env_text == f"{OLD_ENV}{pair}TWILIO_FROM_NUMBER='+15005550006'\n"
+    assert "ACthe-old-one:the-new-token" in (server.home / "curl-input").read_text(), "asked about what would be on the server"
+    assert "::warning::Twilio" in run.stdout
+    assert "the-new-token" not in run.stdout + run.stderr + (server.home / "curl-calls").read_text()
+
+
+@pytest.mark.parametrize("name, wrong", [("TWILIO_ACCOUNT_SID", "SKmade-up"), ("TWILIO_FROM_NUMBER", "made-up")])
+def test_a_wrong_kind_of_twilio_value_is_not_copied(server: Server, name: str, wrong: str) -> None:
+    run = server.deploy(**{name: wrong})
+    assert run.returncode == 0 and server.env_text == OLD_ENV
+    assert f"::warning::{name}" in run.stdout and wrong not in run.stdout
+
+
+def test_a_gmail_login_that_google_refuses_is_not_copied(server: Server) -> None:
+    """Only the login is tried. No email is sent."""
+    mail = {"GMAIL_ADDRESS": "made-up@example.org", "GMAIL_APP_PASSWORD": "abcd efgh ijkl mnop"}
+    run = server.deploy(**mail, WORK_ORDER_EMAIL_TO="department@example.org", GMAIL_SAYS="67")
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert server.env_text == f"{OLD_ENV}WORK_ORDER_EMAIL_TO='department@example.org'\n"
+    assert "::warning::Gmail" in run.stdout
+    assert "made-up@example.org:abcdefghijklmnop" in (server.home / "curl-input").read_text()
+    assert not re.search("mail-from|mail-rcpt|upload", (server.home / "curl-calls").read_text())
+    assert "abcd" not in run.stdout + run.stderr + (server.home / "curl-calls").read_text()
+
+
+def test_when_gmail_cannot_be_asked_the_login_is_copied_with_a_warning(server: Server) -> None:
+    run = server.deploy(GMAIL_ADDRESS="made-up@example.org", GMAIL_APP_PASSWORD="abcd efgh ijkl mnop", GMAIL_SAYS="28")
+    assert run.returncode == 0 and "::warning::Gmail" in run.stdout
+    assert dotenv_values(server.app / ".env", interpolate=False)["GMAIL_ADDRESS"] == "made-up@example.org"
+
+
+def test_a_server_without_its_public_address_gets_it(server: Server) -> None:
+    """Twilio opens our address during a call and signs it."""
+    (server.app / ".env").write_bytes(OLD_ENV.replace("PUBLIC_BASE_URL=https://the-server.invalid\n", "").encode())
+    assert server.deploy().returncode == 0
+    assert dotenv_values(server.app / ".env", interpolate=False)["PUBLIC_BASE_URL"] == "https://nivaran.3.105.246.159.sslip.io"

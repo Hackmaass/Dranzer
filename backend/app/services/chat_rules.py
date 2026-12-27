@@ -44,7 +44,7 @@ _WHOLE = {
         "|दर्ज कर दीजिए|हाँ दर्ज कर दीजिए|हाँ दर्ज कर दो|बता दो|हाँ बता दो|बता दीजिए|हाँ सही है कर दो|yes|yeah|yep|ok|okay|yes please|yes ok|correct|right"
         "|yes correct|yes right|that is right|that s right|yes that is right|yes that s right|sure|go ahead|yes go ahead|ok go ahead|register it|yes register it|please register it"
         "|yes tell them|ho|hoy|ho ho|haan|han|ha|ji|ji haan|haan ji|barobar|barobar ahe|ho barobar ahe|sahi hai|haan sahi hai|theek hai|thik ahe|nondva|ho nondva"
-        "|chalel|ho chalel"
+        "|chalel|ho chalel|दर्ज करें|हाँ दर्ज करें"
     ),
     "no": _phrases("नाही|नाय|नाही हो|नको|नको नको|नहीं|नही|जी नहीं|ना|no|nope|no thanks|nahi|nako|nahin"),
     "stop": _phrases(
@@ -64,6 +64,9 @@ _WHOLE = {
         "धन्यवाद|खूप धन्यवाद|थँक्यू|थँक यू|थैंक यू|थैंक्स|आभारी आहे|शुक्रिया|बहुत शुक्रिया|बहुत धन्यवाद|thanks|thank you|thank you so much|thank you very much|dhanyavad|shukriya|bye|ok bye|ok thanks"
     ),
 }
+# "Yes, that is right, register it": several ways to say yes in one breath. "Ha ha ha" is a laugh.
+_ONE_YES = "|".join(sorted((re.escape(phrase) for phrase in _WHOLE["yes"] - _phrases("हा|ha")), key=len, reverse=True))
+_ONLY_YES = re.compile(rf"(?:{_ONE_YES})(?: (?:{_ONE_YES}))+")
 _BUT = _folded(
     rf"(?<![{_DEV}a-z])(?:पण|परंतु|लेकिन|मगर|पर(?![{_DEV}])|किंतु|but|however|except|wait|थांब|रुक|नाही|नाय|नको|नहीं|नका|मत(?![{_DEV}])|no(?![a-z])|not|nahi|nako|pan(?![a-z])|lekin"
     r"|चुक|गलत|wrong|बदल|change|instead)"
@@ -75,7 +78,8 @@ _NO_START = _folded(rf"^(?:नाही|नाय|नको|नहीं|ना|
 def whole_message(text: str) -> str | None:
     """yes, no, stop, unknown, greeting or thanks, when the message says nothing else."""
     words = fold(text)
-    return next((meaning for meaning, phrases in _WHOLE.items() if words in phrases), None)
+    known = next((meaning for meaning, phrases in _WHOLE.items() if words in phrases), None)
+    return known or ("yes" if _ONLY_YES.fullmatch(words) else None)
 
 
 def says_but(text: str) -> bool:
@@ -302,7 +306,8 @@ _WORD = rf"[{_DEV}a-zA-Z0-9.'-]+"
 _NEAR = r"(?:जवळ|समोर|मागे|शेजारी|बाजूला|पाशी|लगत|पलीकडे|अलीकडे)"
 _PLACES = (
     _plain(rf"(?:{_WORD} ){{0,2}}[{_DEV}]+{_NEAR}[{_DEV}]*|(?:{_WORD} ){{1,3}}{_NEAR}[{_DEV}]*"),  # मारुती मंदिराजवळ
-    _plain(rf"(?:{_WORD} ){{1,2}}(?:के|की) (?:पास|सामने|पीछे|बगल|नज़दीक|नजदीक)[{_DEV}]*"),  # मारुति मंदिर के पास
+    # मारुति मंदिर के पास, पानी की टंकी के पास
+    _plain(rf"(?:{_WORD} (?:के|की|का) )?(?:{_WORD} ){{1,2}}(?:के|की) (?:पास|सामने|पीछे|बगल|नज़दीक|नजदीक)[{_DEV}]*"),
     _plain(rf"\b(?:near|behind|opposite|beside|in front of|next to|close to|outside)\b(?: (?!(?:in|at|for|since|from|and|but|because|where|that|which|is|are|was|were|has|have|had|not|no|does|do|did|we|it|there)\b){_WORD}){{1,4}}"),
     _plain(rf"(?:{_WORD} )(?:नगर|चौक|कॉलनी|कॉलोनी|पेठ|रोड|वस्ती|बस्ती|मोहल्ला|वाडी|तांडा|गल्ली|गली|nagar|chowk|colony|peth|road|galli)(?![a-z])[{_DEV}]*"),
     _plain(rf"(?:बाजार|बाज़ार|मार्केट|मंडी|किल्ल|बस ?स्थानक|स्टेशन)[{_DEV}]*(?:ात| में)(?![{_DEV}])"),
@@ -344,10 +349,18 @@ _NOT_THERE = _plain(rf"^\s*(?:नाही|नहीं|नव्हे)(?![{_DE
 _NOT_AT = _plain(r"\bnot (?:at |in |right )?$")
 
 
-def _names_nothing(word: str) -> bool:
-    """In "आमच्या गावात शाळेजवळ" only the school helps to find the place."""
-    word = fold(word)
-    return word in _NOT_PART_OF_IT or word in _OURS or bool(_NO_NAME.match(word))
+_OF = _phrases("के|की|का")
+_WATER_WORKS = _folded(r"^(?:पाणी|पानी|water) (?:टाक|टंक|पुरव|आपूर्ति|tank|supply)")
+
+
+def _begins_with_nothing(words: list[str]) -> bool:
+    """In "आमच्या गावात शाळेजवळ" only the school helps to find the place, but "पानी की टंकी" keeps its water."""
+    first, following = fold(words[0]), fold(" ".join(words[1:2]))
+    if first in _OF:
+        return True
+    if following in _OF or _WATER_WORKS.match(f"{first} {following}"):
+        return False
+    return first in _NOT_PART_OF_IT or first in _OURS or bool(_NO_NAME.match(first))
 
 
 def _sounds(place: str) -> str:
@@ -372,7 +385,7 @@ def place_in(text: str) -> str | None:
     for pattern in _PLACES:
         for match in pattern.finditer(text):
             start, words = match.start(), match.group().split(" ")
-            while len(words) > 1 and (_names_nothing(words[0]) or taluka_in(words[0])):
+            while len(words) > 1 and (_begins_with_nothing(words) or taluka_in(words[0])):
                 start += len(words.pop(0)) + 1
             name = " ".join(words)
             if _PEOPLE.search(fold(name)) or _NOT_THERE.match(text[match.end():]) or _NOT_AT.search(text[:start]):
@@ -385,6 +398,50 @@ def place_in(text: str) -> str | None:
             parts.append(_ITS.sub(r"\1", text[start:end].strip(" .,।")))
             last = end
     return ", ".join(parts)[:120] or None
+
+
+_VILLAGE = _folded(r"(?:^| )(?:गाव|गांव|गाँव|मौजे|खेड|gav|gaon|gaav|village|mouje)")
+# "It is in Taroda" and "हे तरोडा आहे" are both only Taroda.
+_AROUND_A_PLACE = _phrases(
+    "हे|हा|ही|ते|तो|ती|तिथे|इथे|आहे|आहेत|है|हैं|यह|ये|वह|वो|वहाँ|यहाँ|जगह|जागा|ठिकाण|पत्ता|पता|मध्ये|मधे|में|हो|होय|हां|हाँ|जी"
+    "|it|is|its|it's|that|this|at|in|the|place|address|me|mein|madhe|ho|yes|okay|ok"
+)
+_ELSEWHERE = _phrases(
+    "दुसरीकडे|दुसरीकडे आहे|दूसरी जगह|दूसरी जगह है|कहीं और|somewhere else|elsewhere|मु|पो|ता|जि|मुक्काम|पोस्ट|तालुका|जिल्हा|post|at post"
+)
+_DENIES = _plain(rf"(?<![{_DEV}a-zA-Z])(?:नाही|नहीं|नव्हे|नाहीत|not|no|isn't)(?![{_DEV}a-zA-Z])")
+_MORE_OF_IT = _plain(rf"^\s*(?:in|at|of) {_WORD}(?: {_WORD}){{0,2}}$")  # "near the school in Taroda"
+
+
+def names_village(text: str) -> bool:
+    return bool(_VILLAGE.search(fold(text)))
+
+
+def place_told(text: str, *, answers: bool) -> str:
+    """The place in a reply to "Where is it?". A village that no rule knows stays in: "तरोडा गाव, शाळेजवळ".
+
+    ``answers`` is False when the reply is mainly about something else. Then only a named village is added.
+    """
+    kept: list[str] = []
+    for part in re.split(r"[,;।॥\n]|\.(?:\s|$)", unicodedata.normalize("NFC", text)):
+        when = time_in(part)
+        words = (part.replace(when, " ") if when else part).split()
+        while words and (fold(words[0]) in _AROUND_A_PLACE or _begins_with_nothing(words)):
+            words.pop(0)
+        while words and fold(words[-1]) in _AROUND_A_PLACE:
+            words.pop()
+        part = " ".join(words)
+        found = place_in(part)
+        if found:
+            end = part.find(found.split(", ")[-1]) + len(found.split(", ")[-1])
+            before, after = part[: part.find(found.split(", ")[0])], part[end:]
+            whole = part[:end] + (after if _MORE_OF_IT.match(after) else "")
+            kept.append(whole if len(before.split()) <= 4 and not _DENIES.search(before) else found)
+        elif _DENIES.search(part) or fold(part) in _ELSEWHERE or whole_message(part) or not is_named_place(part):
+            continue
+        elif len(fold(part)) >= 3 and (answers or names_village(part) and len(words) <= 3):
+            kept.append(part)
+    return ", ".join(kept)[:120]
 
 
 def said(value: str, *spoken: str) -> bool:

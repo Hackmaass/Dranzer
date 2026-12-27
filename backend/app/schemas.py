@@ -51,28 +51,75 @@ class CitizenOtpVerifyRequest(Incoming):
     name: str | None = Field(default=None, max_length=120)
 
 
-class OfficerLoginRequest(Incoming):
-    passcode: str = Field(min_length=1, max_length=256)
+class OfficerLogin(Incoming):
+    username: str = Field(min_length=1, max_length=60)
+    password: str = Field(min_length=1, max_length=200)
+
+
+class PasswordChange(Incoming):
+    current_password: str = Field(min_length=1, max_length=200)
+    new_password: str = Field(min_length=1, max_length=200)
+
+
+class NewOfficer(Incoming):
+    full_name: str = Field(max_length=120)
+    username: str = Field(max_length=60)
+    role: str = Field(max_length=40)
+    department_id: str | None = Field(default=None, max_length=20)
+    taluka: str | None = Field(default=None, max_length=100)
+
+
+class OfficerChange(Incoming):
+    """Only what is sent changes."""
+
+    full_name: str = Field(default="", max_length=120)
+    role: str = Field(default="", max_length=40)
+    department_id: str | None = Field(default=None, max_length=20)
+    taluka: str | None = Field(default=None, max_length=100)
+    active: bool = True
+
+
+class FieldWorkerRequest(Incoming):
+    officer_id: str | None = Field(default=None, max_length=60)  # Nobody: take the work back.
+    instruction: str = Field(default="", max_length=500)
+
+
+class FieldDone(Incoming):
+    note: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=1000)]
+    after_attachment_id: str | None = Field(default=None, max_length=64)
+
+
+class FieldCase(BaseModel):
+    """What a field worker sees of a case."""
+
+    grievance_id: str
+    state: Literal["given", "started", "done"]
+    service: str
+    place: str
+    taluka: str
+    due: str
+    late: bool
+    urgent: bool
+    private: bool
+    words: str
+    photo: bool
+    after_photo: bool
+    instruction: str
+    note: str
 
 
 class DemoTokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
-    role: Literal["citizen", "officer"]
+    role: Literal["citizen"]
     display_name: str
-    auth_type: Literal["registered", "unverified", "anonymous", "officer"]
+    auth_type: Literal["registered", "unverified", "anonymous"]
     is_anonymous: bool
 
     @model_validator(mode="after")
     def _validate_auth_invariants(self) -> "DemoTokenResponse":
-        if self.role == "officer":
-            if self.auth_type != "officer" or self.is_anonymous:
-                raise ValueError("Officer token responses must have auth_type='officer' and is_anonymous=False.")
-        else:
-            if self.auth_type == "officer":
-                raise ValueError("Citizen token responses must use a citizen auth_type.")
-            if self.is_anonymous != (self.auth_type == "anonymous"):
-                raise ValueError("is_anonymous must match citizen auth_type.")
+        if self.is_anonymous != (self.auth_type == "anonymous"):
+            raise ValueError("is_anonymous must match citizen auth_type.")
         return self
 
 
@@ -227,6 +274,9 @@ class ChatDraft(BaseModel):
     photo: bool
     name_hidden: bool
     private: bool
+    kind: str = ""  # The type from the official list, in the person's language. Empty: not clear yet, or private.
+    urgency: Literal["", "LOW", "MEDIUM", "HIGH", "CRITICAL"] = ""
+    missing: list[Literal["place", "since"]] = []  # Asked, but the person does not know.
 
 
 class ChatCase(BaseModel):
@@ -340,6 +390,32 @@ class GrievanceOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     resolved_at: datetime | None = None
+
+
+class OfficerCaseOut(GrievanceOut):
+    """What the office sees of a case. Never sent to the citizen."""
+
+    case_notes: dict[str, Any] = Field(default_factory=dict)
+    field: dict[str, Any] | None = None  # The field worker who has it, and how far the work is.
+    linked_reports: int = 0  # Other reports that are probably about the same problem.
+
+
+class GmailRequest(Incoming):
+    kind: Literal["work_order", "reminder", "question"]
+    to: str | None = Field(default=None, max_length=300)
+
+
+class OpenLink(BaseModel):
+    url: str
+
+
+class DetailQuestion(Incoming):
+    about: Literal["place", "since"]
+
+
+class CallMade(BaseModel):
+    status: str  # SIMULATED_SENT in mock mode. Then nobody was called.
+    words: str  # What the computer voice says.
 
 
 class AssignUpdateRequest(Incoming):

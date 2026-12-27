@@ -24,7 +24,11 @@ def _own_folder(tmp_path, monkeypatch) -> None:
 def models(monkeypatch, settings):
     """Both services answer. ``gemini`` and ``sarvam`` are what each returns when it may choose a question."""
 
-    def switch_on(gemini: object = asks(LANE, *PICKS), sarvam: object = "", told: float = 0.03, writer: dict | None = None):
+    def switch_on(
+        gemini: object = asks(LANE, *PICKS), sarvam: object = "", told: float = 0.03, writer: dict | None = None,
+        alone: str = "",
+    ):
+        """``alone``: words that look like a wish to die to the decision service when nothing stands around them."""
         understands = brain(
             tap={"words": "पाणी येत नाही", "type": "C004", "intent": "problem", "clear": 0.95},
             all={"words": "बस स्टँडजवळ", "type": "C004", "intent": "problem", "clear": 0.95},
@@ -36,6 +40,8 @@ def models(monkeypatch, settings):
             answers = understands(body)
             if "told" in body["questions"]:
                 answers["answers"]["told"]["noul"] = told
+            if alone and body["state"].strip() == alone and "self" in body["questions"]:
+                answers["answers"]["self"]["noul"] = 0.76
             return answers
 
         def by_sarvam(body):
@@ -189,6 +195,42 @@ def test_a_danger_in_the_answer_is_noticed(talk, models):  # noqa: F811
     talk.say(NO_TAP)
     reply = talk.say("सगळ्या गल्लीत, आणि विजेची तार पाण्यात पडली आहे")
     assert [line["number"] for line in reply["help"]] == ["112"]
+
+
+@pytest.mark.parametrize(
+    "language, question",
+    [
+        ("en", "Which school or public place is this toilet in, please?"),
+        ("hi", "कौन से स्कूल में यह दिक्कत है?"),
+        ("mr", "कोणत्या शाळेत पाणी नाही?"),
+    ],
+)
+def test_asking_which_school_is_asking_where(language, question):
+    """Seen with the real AI: the answer "Bus stand" then made a broken toilet look like a bus stop problem."""
+    assert not chat_question._keeps_the_rules(question, language, ["शौचालय तुटलं आहे"], "", "")
+
+
+def test_asking_which_office_is_still_allowed():
+    question = "जन्म प्रमाण पत्र के लिए आप कौन से कार्यालय में गए थे?"
+    assert chat_question._keeps_the_rules(question, "hi", ["प्रमाण पत्र नहीं मिला"], "", "")
+
+
+def test_a_question_does_not_end_in_a_stray_you(talk, models):  # noqa: F811
+    models(gemini=asks("किती घरांना पाणी येत नाही तुम्ही?", "एका घराला", "सगळ्यांना"))
+    assert talk.say(NO_TAP)["text"].endswith("किती घरांना पाणी येत नाही?")
+
+
+@pytest.mark.parametrize("how", ["tap", "say"])
+def test_a_short_answer_is_judged_together_with_its_question(talk, models, how):  # noqa: F811
+    """Seen with the real service: the word "Both" alone counted as a wish to die, and a broken toilet was never filed."""
+    calls, _ = models(alone=PICKS[1])
+    talk.say(NO_TAP)
+    reply = talk.tap(f"pick:{PICKS[1]}") if how == "tap" else talk.say(PICKS[1])
+    assert not reply["help"] and buttons(reply) == ["here", "elsewhere"]
+    seen = [c[1]["json"]["state"] for c in calls if c[0] == "v2/systemone" and "self" in c[1]["json"]["questions"]]
+    assert seen[-1] == f"The helper asked: {LANE}\nThe person answered: {PICKS[1]}"
+    case = finish(talk)
+    assert not case["sensitive"] and case["category_id"] == "C004"
 
 
 @pytest.mark.parametrize("words", ["माहीत नाही", "हो", "नाही"])

@@ -1,4 +1,4 @@
-import type { AdminTab } from "../components/Layout";
+import type { AdminTab } from "../lib/pages";
 
 interface CommandGuidePageProps {
   categoriesCount: number;
@@ -55,6 +55,14 @@ const RULES: Array<[string, string]> = [
   [
     "Citizens have the last word",
     "Nothing is sent until the citizen confirms it, and they can reopen a complaint that was not really fixed.",
+  ],
+  [
+    "Everybody sees only their own work",
+    "The head of the district makes one login for each person. A Tahsildar sees one taluka, a department officer one department, and a field worker only the work given to them.",
+  ],
+  [
+    "Opened is not sent",
+    "Gmail and WhatsApp open with a ready message, and you press Send there. The dashboard never says “sent” when it cannot know it.",
   ],
   ["Every decision is recorded", "The decision log shows who did what and when, and reveals later changes to any entry."],
 ];

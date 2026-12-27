@@ -16,9 +16,13 @@ import psycopg
 from app.config import Settings, get_settings
 from app.db import DatabaseRepository, get_repo
 from app.routers.admin import router as admin_router
+from app.routers.calls import router as calls_router
 from app.routers.chat import router as chat_router
+from app.routers.contact import router as contact_router
+from app.routers.field import router as field_router
 from app.routers.grievances import router as grievances_router
 from app.routers.media import router as media_router
+from app.routers.officers import router as officers_router
 from app.routers.reference import router as reference_router
 from app.routers.webhooks import router as webhooks_router
 from app.schemas import (
@@ -29,7 +33,6 @@ from app.schemas import (
     CitizenStartResponse,
     DemoTokenRequest,
     DemoTokenResponse,
-    OfficerLoginRequest,
 )
 from app.security import (
     OfficerLoginRateLimiter,
@@ -38,10 +41,8 @@ from app.security import (
     hash_citizen_phone,
     normalize_e164_phone,
     to_auth_uuid,
-    officer_department,
-    verify_officer_passcode,
 )
-from app.services import observability
+from app.services import observability, officer_accounts
 from app.services.ai_client import provider_health
 from app.services.idempotency import IdempotencyStore
 from app.services.otp_service import CitizenOtpProvider, get_otp_provider
@@ -61,6 +62,10 @@ async def lifespan(app: FastAPI):
     repo_provider = app.dependency_overrides.get(get_repo, get_repo)
     repo = repo_provider()
     observability.warm_up(cfg)
+    try:
+        await asyncio.to_thread(officer_accounts.ensure_first_account, repo, cfg)
+    except psycopg.Error as exc:
+        logger.error("The first officer login was not checked (%s). It happens again at the sign in.", type(exc).__name__)
     stop_event = asyncio.Event()
     sweeper_task: asyncio.Task[None] | None = None
 
@@ -107,10 +112,6 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     settings = settings_override or get_settings()
     if settings_override is not None:
         settings.validate_security_config()
-    login_limiter = OfficerLoginRateLimiter(
-        max_attempts=settings.officer_login_max_attempts,
-        window_seconds=settings.officer_login_window_seconds,
-    )
     citizen_otp_ip_limiter = OfficerLoginRateLimiter(
         max_attempts=settings.citizen_otp_network_max_attempts,
         window_seconds=settings.citizen_otp_window_seconds,
@@ -147,6 +148,14 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     app.state.ai_network_limiter = OfficerLoginRateLimiter(
         max_attempts=settings.ai_requests_per_network,
         window_seconds=settings.ai_requests_window_seconds,
+    )
+    app.state.officer_name_limiter = OfficerLoginRateLimiter(
+        max_attempts=settings.officer_login_max_attempts,
+        window_seconds=settings.officer_login_window_seconds,
+    )
+    app.state.officer_network_limiter = OfficerLoginRateLimiter(
+        max_attempts=settings.officer_login_network_max_attempts,
+        window_seconds=settings.officer_login_window_seconds,
     )
     app.state.media_upload_ip_limiter = media_upload_ip_limiter
     app.state.media_upload_user_limiter = media_upload_user_limiter
@@ -187,6 +196,10 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     app.include_router(media_router)
     app.include_router(chat_router)
     app.include_router(grievances_router)
+    app.include_router(field_router)
+    app.include_router(contact_router)
+    app.include_router(calls_router)
+    app.include_router(officers_router)
     app.include_router(admin_router)
     app.include_router(webhooks_router)
 
@@ -216,6 +229,9 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
                 "langfuse": cfg.has_langfuse,
                 "modal": cfg.has_modal,
                 "work_order_webhook": cfg.has_work_order_webhook,
+                "gmail": cfg.has_gmail,
+                "update_calls": cfg.has_twilio_calls,
+                "google_maps": cfg.has_google_maps,
                 "notification_mode": cfg.notification_mode,
             },
         }
@@ -286,8 +302,13 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     ) -> CitizenStartResponse:
         """Ask for a code when this server can send one. If not, let the person in with a new, empty identity."""
         if otp_provider.is_ready():
-            start_citizen_otp(CitizenOtpStartRequest(phone=body.phone), request, cfg, otp_provider)
-            return CitizenStartResponse(status="code_sent")
+            try:
+                start_citizen_otp(CitizenOtpStartRequest(phone=body.phone), request, cfg, otp_provider)
+                return CitizenStartResponse(status="code_sent")
+            except HTTPException as exc:
+                if exc.status_code not in {status.HTTP_400_BAD_REQUEST, status.HTTP_503_SERVICE_UNAVAILABLE}:
+                    raise  # Not a phone number, or too many tries.
+                logger.warning("No code could be sent (%s). The person starts with an unchecked number.", exc.status_code)
         try:
             contact_phone = normalize_e164_phone(body.phone)
         except ValueError as exc:
@@ -417,7 +438,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         if body.role != "citizen":
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Officer authentication requires POST /api/auth/officer-login with valid credentials.",
+                detail="Officers sign in with their own name and password at POST /api/auth/officer/login.",
             )
         client_ip = extract_client_ip(request, cfg)
         allowed, retry_after = anonymous_session_limiter.consume_attempt(f"anon:{client_ip}")
@@ -429,53 +450,6 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
             )
         # Legacy compatibility: ignore client-supplied user_id, phone, and name to prevent impersonation.
         return _issue_anonymous_citizen_response(cfg)
-
-    @app.post("/api/auth/officer-login", response_model=DemoTokenResponse, tags=["auth"])
-    def login_officer(
-        body: OfficerLoginRequest,
-        request: Request,
-        cfg: Settings = Depends(get_settings),
-        repo: DatabaseRepository = Depends(get_repo),
-    ) -> DemoTokenResponse:
-        """The passcode decides who this is: one department's desk, or the district supervisor."""
-        if not cfg.demo_officer_passcode.strip() and not cfg.department_passcodes:
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Officer demo authentication is not configured on the server.",
-            )
-        client_ip = extract_client_ip(request, cfg)
-        allowed, retry_after = login_limiter.consume_attempt(client_ip)
-        if not allowed:
-            raise HTTPException(
-                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail="Too many failed officer login attempts. Please wait before retrying.",
-                headers={"Retry-After": str(retry_after)},
-            )
-        department_id = officer_department(body.passcode, cfg)
-        department = repo.get_department(department_id) if department_id else None
-        if not department and not verify_officer_passcode(body.passcode, cfg):
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid officer passcode.",
-            )
-        login_limiter.reset(client_ip)
-        name = f"{department['department_name']} officer" if department else "District Duty Officer"
-        token = create_access_token(
-            user_id=f"officer-{department['department_id']}" if department else "officer-demo-01",
-            role="officer",
-            auth_type="officer",
-            display_name=name,
-            department_id=department["department_id"] if department else None,
-            settings=cfg,
-            expires_hours=cfg.officer_token_expire_hours,
-        )
-        return DemoTokenResponse(
-            access_token=token,
-            role="officer",
-            display_name=name,
-            auth_type="officer",
-            is_anonymous=False,
-        )
 
     return app
 

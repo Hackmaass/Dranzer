@@ -1,0 +1,276 @@
+import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from "react";
+import { AuthenticatedMediaImage } from "../components/AuthenticatedMediaImage";
+import { api, type FieldCase, type Officer } from "../lib/api";
+
+type Language = "mr" | "hi" | "en";
+const KEPT = "nivaran_field_language";
+
+const WORDS: Record<Language, Record<string, string>> = {
+  mr: {
+    title: "माझं काम", empty: "आता कुठलंही काम नाही.", failed: "काम दिसत नाही. इंटरनेट बघा.", again: "पुन्हा बघा",
+    start: "काम सुरू करतो", done: "काम झालं", what: "काय केलं ते थोडक्यात लिहा", photo: "कामाचा फोटो जोडा", photoReady: "फोटो जोडला. बदला",
+    send: "ऑफिसला कळवा", back: "मागे", due: "शेवटची तारीख", late: "उशीर झाला आहे", urgent: "तातडीचं", order: "ऑफिसची सूचना",
+    citizen: "नागरिकाने सांगितलं", waiting: "तुम्ही काम झालं असं कळवलं. आता ऑफिस तपासेल.", going: "काम सुरू आहे",
+    private: "ही खाजगी तक्रार आहे. याबद्दल बाहेर कोणाशीही बोलू नका.", out: "बाहेर पडा", place: "ठिकाण", wait: "थांबा…",
+    before: "नागरिकाचा फोटो", password: "पासवर्ड बदला",
+  },
+  hi: {
+    title: "मेरा काम", empty: "अभी कोई काम नहीं है।", failed: "काम नहीं दिख रहा। इंटरनेट देखिए।", again: "फिर से देखें",
+    start: "काम शुरू कर रहा हूँ", done: "काम हो गया", what: "क्या किया, थोड़े में लिखिए", photo: "काम की फ़ोटो जोड़ें", photoReady: "फ़ोटो जुड़ गई। बदलें",
+    send: "दफ़्तर को बताएँ", back: "पीछे", due: "आख़िरी तारीख", late: "देर हो गई है", urgent: "ज़रूरी", order: "दफ़्तर की सूचना",
+    citizen: "नागरिक ने बताया", waiting: "आपने बताया कि काम हो गया। अब दफ़्तर जाँच करेगा।", going: "काम चल रहा है",
+    private: "यह निजी शिकायत है। इसके बारे में बाहर किसी से बात न करें।", out: "बाहर निकलें", place: "जगह", wait: "रुकिए…",
+    before: "नागरिक की फ़ोटो", password: "पासवर्ड बदलें",
+  },
+  en: {
+    title: "My work", empty: "There is no work for you now.", failed: "Your work could not be loaded. Check the internet.", again: "Try again",
+    start: "I am starting", done: "The work is done", what: "Write shortly what you did", photo: "Add a photo of the work", photoReady: "Photo added. Change it",
+    send: "Tell the office", back: "Back", due: "Last day", late: "This is late", urgent: "Urgent", order: "Order from the office",
+    citizen: "The citizen said", waiting: "You said that the work is done. The office checks it now.", going: "Work has started",
+    private: "This is a private complaint. Do not talk about it with anybody outside.", out: "Log out", place: "Place", wait: "Please wait…",
+    before: "Photo from the citizen", password: "Change my password",
+  },
+};
+
+interface MyWorkPageProps {
+  token: string;
+  officer: Officer;
+  onSignOut: () => void;
+  onChangePassword: () => void;
+}
+
+/** Everything a field worker needs, at phone size: what, where, until when, and two buttons. */
+export function MyWorkPage({ token, officer, onSignOut, onChangePassword }: MyWorkPageProps) {
+  const [language, setLanguage] = useState<Language>(() => {
+    const kept = localStorage.getItem(KEPT);
+    return kept === "hi" || kept === "en" ? kept : "mr";
+  });
+  const [cases, setCases] = useState<FieldCase[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const words = WORDS[language];
+
+  const load = useCallback(async () => {
+    try {
+      setCases(await api.getMyWork(token, language));
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    }
+  }, [token, language]);
+
+  // New work appears without a tap: when the page is looked at again, and every half minute.
+  useEffect(() => {
+    void load();
+    const look = () => document.visibilityState === "visible" && void load();
+    const timer = setInterval(look, 30_000);
+    document.addEventListener("visibilitychange", look);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", look);
+    };
+  }, [load]);
+
+  const changed = (updated: FieldCase) =>
+    setCases((all) => all?.map((c) => (c.grievance_id === updated.grievance_id ? updated : c)) ?? all);
+
+  return (
+    <div className="mx-auto min-h-dvh max-w-xl" lang={language}>
+      <header className="on-green flex items-center gap-3 bg-brand-900 px-4 py-4 text-white">
+        <img src="/logo.png" alt="" width={36} height={36} className="rounded-lg" />
+        <div className="min-w-0 flex-1">
+          <h1 className="font-display text-lg font-semibold leading-6">{words.title}</h1>
+          <p className="truncate text-xs text-brand-200">{officer.full_name}</p>
+        </div>
+        <select
+          aria-label="भाषा / Language"
+          className="field w-auto"
+          value={language}
+          onChange={(event) => {
+            localStorage.setItem(KEPT, event.target.value);
+            setLanguage(event.target.value as Language);
+          }}
+        >
+          <option value="mr">मराठी</option>
+          <option value="hi">हिन्दी</option>
+          <option value="en">English</option>
+        </select>
+      </header>
+
+      <main className="space-y-4 p-4">
+        {failed && (
+          <div role="alert" className="rounded-lg bg-amber-50 p-4 text-amber-900">
+            <p>{words.failed}</p>
+            <button type="button" className="btn mt-3" onClick={() => void load()}>
+              {words.again}
+            </button>
+          </div>
+        )}
+        {!cases && !failed && <div role="status" className="skeleton h-48 rounded-xl" />}
+        {cases?.length === 0 && <p className="panel p-6 text-base">{words.empty}</p>}
+        {cases?.map((c) => (
+          <Work key={c.grievance_id} token={token} work={c} language={language} onChanged={changed} />
+        ))}
+      </main>
+
+      <footer className="flex justify-between gap-3 px-4 pb-8">
+        <button type="button" className="btn btn-quiet" onClick={onChangePassword}>
+          {words.password}
+        </button>
+        <button type="button" className="btn btn-quiet" onClick={onSignOut}>
+          {words.out}
+        </button>
+      </footer>
+    </div>
+  );
+}
+
+function Work({
+  token,
+  work,
+  language,
+  onChanged,
+}: {
+  token: string;
+  work: FieldCase;
+  language: Language;
+  onChanged: (updated: FieldCase) => void;
+}) {
+  const words = WORDS[language];
+  const [reporting, setReporting] = useState(false);
+  const [note, setNote] = useState("");
+  const [photo, setPhoto] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const act = async (what: () => Promise<void>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await what();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : words.failed);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const addPhoto = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (file) void act(async () => setPhoto((await api.uploadMedia(token, file, false)).attachment_id));
+  };
+  const report = (event: FormEvent) => {
+    event.preventDefault();
+    void act(async () => {
+      onChanged(
+        await api.finishMyWork(token, work.grievance_id, language, {
+          note: note.trim(),
+          ...(photo ? { after_attachment_id: photo } : {}),
+        })
+      );
+      setReporting(false);
+    });
+  };
+
+  return (
+    <article className="panel overflow-hidden" aria-label={work.service}>
+      <div className="space-y-3 p-4">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <h2 className="section-title">{work.service}</h2>
+          <span className="text-xs text-slate-600">{work.grievance_id}</span>
+        </div>
+        <p className="flex flex-wrap gap-2 empty:hidden">
+          {work.late && <span className="tag bg-rose-50 text-rose-700">{words.late}</span>}
+          {work.urgent && <span className="tag bg-amber-50 text-amber-700">{words.urgent}</span>}
+          {work.state === "started" && <span className="tag bg-brand-100 text-brand-700">{words.going}</span>}
+        </p>
+        <dl className="space-y-2 text-base">
+          <Line name={words.place} value={[work.place, work.taluka].filter(Boolean).join(", ")} />
+          <Line name={words.due} value={work.due} />
+          {work.instruction && <Line name={words.order} value={work.instruction} />}
+          {work.words && <Line name={words.citizen} value={work.words} />}
+        </dl>
+        {work.private && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{words.private}</p>}
+        {work.photo && (
+          <AuthenticatedMediaImage
+            token={token}
+            grievanceId={work.grievance_id}
+            kind="before"
+            alt={words.before}
+            className="max-h-64 w-full rounded-lg object-cover"
+          />
+        )}
+      </div>
+
+      <div className="space-y-3 border-t border-slate-200 p-4">
+        {work.state === "done" ? (
+          <>
+            <p className="font-semibold text-brand-700">{words.waiting}</p>
+            {work.note && <p>{work.note}</p>}
+          </>
+        ) : reporting ? (
+          <form className="space-y-3" onSubmit={report}>
+            <label className="label" htmlFor={`note-${work.grievance_id}`}>
+              {words.what}
+            </label>
+            <textarea
+              id={`note-${work.grievance_id}`}
+              className="field text-base"
+              rows={3}
+              required
+              minLength={3}
+              autoFocus
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+            />
+            {!work.private && (
+              <label className="btn relative w-full focus-within:outline-2 focus-within:outline-brand-600">
+                {photo ? words.photoReady : words.photo}
+                <input type="file" accept="image/*" className="absolute inset-0 opacity-0" onChange={addPhoto} />
+              </label>
+            )}
+            <button type="submit" className="btn btn-primary min-h-12 w-full text-base" disabled={busy || note.trim().length < 3}>
+              {busy ? words.wait : words.send}
+            </button>
+            <button type="button" className="btn w-full" disabled={busy} onClick={() => setReporting(false)}>
+              {words.back}
+            </button>
+          </form>
+        ) : (
+          <>
+            {work.state === "given" && (
+              <button
+                type="button"
+                className="btn btn-primary min-h-12 w-full text-base"
+                disabled={busy}
+                onClick={() => void act(async () => onChanged(await api.startMyWork(token, work.grievance_id, language)))}
+              >
+                {busy ? words.wait : words.start}
+              </button>
+            )}
+            <button
+              type="button"
+              className={`btn min-h-12 w-full text-base ${work.state === "started" ? "btn-primary" : ""}`}
+              disabled={busy}
+              onClick={() => setReporting(true)}
+            >
+              {words.done}
+            </button>
+          </>
+        )}
+        {error && (
+          <p role="alert" className="text-sm text-rose-700">
+            {error}
+          </p>
+        )}
+      </div>
+    </article>
+  );
+}
+
+function Line({ name, value }: { name: string; value: string }) {
+  return (
+    <div>
+      <dt className="text-xs text-slate-600">{name}</dt>
+      <dd className="whitespace-pre-wrap break-words">{value}</dd>
+    </div>
+  );
+}

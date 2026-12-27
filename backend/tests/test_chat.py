@@ -343,6 +343,114 @@ def test_a_known_area_name_helps_but_is_not_needed(talk, settings, monkeypatch):
     assert "Shivaji Nagar" in card["place"] and "मारुती" in card["place"]
 
 
+HOLE = {
+    "mr": "आमच्या गावात शाळेजवळ रस्त्यावर मोठा खड्डा पडलाय",
+    "hi": "सड़क पर बड़ा गड्ढा है",
+    "en": "There is a big pothole on the road",
+}
+
+
+@pytest.mark.parametrize(
+    "language, answer, shown",
+    [
+        ("mr", "तरोडा गाव, शाळेजवळ", "तरोडा गाव, शाळेजवळ"),
+        ("mr", "तरोडा, शाळेजवळ", "तरोडा, शाळेजवळ"),
+        ("mr", "मु. पो. तरोडा, ता. नांदेड", "तरोडा, शाळेजवळ"),
+        ("mr", "तरोडा गावात, चार दिवसांपासून", "तरोडा गावात, शाळेजवळ"),
+        ("mr", "नाही, दुसरीकडे, तरोडा गावात", "तरोडा गावात, शाळेजवळ"),
+        ("mr", "मंदिराजवळ नाही, तरोडा शाळेजवळ आहे", "तरोडा शाळेजवळ, शाळेजवळ"),
+        ("hi", "तरोड़ा गाँव, स्कूल के पास", "तरोड़ा गाँव, स्कूल के पास"),
+        ("hi", "यह जगह है तरोड़ा गाँव में स्कूल के पास", "तरोड़ा गाँव में स्कूल के पास"),
+        ("en", "Taroda village, near the school", "Taroda village, near the school"),
+        ("en", "It is in Taroda village near the school", "Taroda village near the school"),
+        ("en", "near the school in Taroda", "near the school in Taroda"),
+        ("en", "Taroda", "Taroda"),
+    ],
+)
+def test_the_village_in_the_answer_stays_with_the_landmark(client, language, answer, shown):
+    """"तरोडा गाव, शाळेजवळ" became only "शाळेजवळ": there is a school in every village."""
+    talk = Talk(client, anonymous(client), language)
+    talk.say(HOLE[language])
+    talk.tap("elsewhere")
+    reply = talk.say(answer)
+    if "taluka:Nanded" in buttons(reply):
+        reply = talk.tap("taluka:Nanded")
+    if "days" in " ".join(buttons(reply)):
+        reply = talk.say({"mr": "चार दिवस", "hi": "चार दिन", "en": "four days"}[language])
+    assert reply["draft"]["place"] == shown
+    talk.tap("yes")
+    assert talk.cases()[0]["broad_location_locality"] == shown
+
+
+@pytest.mark.parametrize(
+    ("language", "answer", "shown"),
+    [
+        ("en", "Taroda village, Nanded", "Taroda village"),
+        ("en", "Taroda, Nanded", "Taroda"),
+        ("en", "No, it is in Taroda village, Nanded", "Taroda village"),
+        ("mr", "तरोडा गाव, नांदेड", "तरोडा गाव"),
+        ("mr", "नाही, तरोडा गावात आहे, नांदेड तालुका", "तरोडा गाव"),
+        ("hi", "तरोडा गाँव, नांदेड", "तरोडा गाँव"),
+    ],
+)
+def test_the_place_as_the_answer_to_where_you_are_now_is_kept(client, language, answer, shown):
+    """The app asks "Is it where you are now?", and most people simply say where it is."""
+    talk = Talk(client, anonymous(client), language)
+    assert buttons(talk.say(HOLE[language])) == ["here", "elsewhere"]
+    reply = talk.say(answer)
+    assert not {"here", "elsewhere"} & {*buttons(reply)}
+    for word in ({"mr": "चार दिवस", "hi": "चार दिन", "en": "four days"}[language], "?"):
+        if reply["draft"]:
+            break
+        reply = talk.say(word)
+    assert shown in reply["draft"]["place"]
+    assert reply["draft"]["taluka_id"] == "Nanded"
+
+
+@pytest.mark.parametrize("answer", ["No, somewhere else", "नाही, दुसरीकडे आहे", "No, in Nanded", "थोडं पुढे आहे"])
+def test_without_a_place_in_the_answer_the_app_asks_for_it(client, answer):
+    talk = Talk(client, anonymous(client), "en" if answer.isascii() else "mr")
+    talk.say(HOLE["en" if answer.isascii() else "mr"])
+    talk.say(answer)
+    reply = talk.say("Taroda village" if answer.isascii() else "तरोडा गाव")
+    if "taluka:Nanded" in buttons(reply):
+        reply = talk.tap("taluka:Nanded")
+    card = reply["draft"] or talk.say("four days" if answer.isascii() else "चार दिवस")["draft"]
+    assert card["place"].startswith("Taroda village" if answer.isascii() else "तरोडा गाव")
+
+
+def test_a_second_answer_never_makes_the_place_shorter(client):
+    talk = Talk(client, anonymous(client))
+    talk.say("तरोडा गावात शाळेजवळ रस्त्यावर मोठा खड्डा पडलाय")
+    talk.tap("elsewhere")
+    reply = talk.say("शाळेजवळ")
+    if "taluka:Nanded" in buttons(reply):
+        reply = talk.tap("taluka:Nanded")
+    assert "तरोडा" in (reply["draft"] or talk.say("चार दिवस")["draft"])["place"]
+
+
+def test_words_about_the_problem_do_not_become_the_place(client):
+    talk = Talk(client, anonymous(client))
+    talk.say(HOLE["mr"])
+    talk.tap("elsewhere")
+    reply = talk.say("तरोडा गाव, शाळेजवळ खड्डा आहे")
+    if "taluka:Nanded" in buttons(reply):
+        reply = talk.tap("taluka:Nanded")
+    card = reply["draft"] or talk.say("चार दिवस")["draft"]
+    assert card["place"] == "तरोडा गाव, शाळेजवळ"
+
+
+def test_the_writer_adds_the_village_of_the_first_message(talk, settings, monkeypatch):
+    """The rules find the landmark. The model also finds the village, and the person really said it."""
+    hole = "तरोडा गावात मोठा खड्डा पडलाय, शाळेजवळ"
+    decide = brain(hole={"words": "खड्डा", "type": "C001", "intent": "problem", "clear": 0.95, "place": 0.95})
+    use_fake_sarvam(monkeypatch, settings, decide=decide, write=lambda _b: wrote(what="मोठा खड्डा पडलाय", place="तरोडा गाव, शाळेजवळ"))
+    talk.say(hole)
+    talk.tap("here", **NANDED)
+    card = talk.helper["draft"] or talk.say("चार दिवस")["draft"]
+    assert card["place"] == "तरोडा गाव, शाळेजवळ"
+
+
 # ------------------------------------------------------------------ danger
 @pytest.mark.parametrize(
     ("language", "text", "numbers"),
@@ -897,6 +1005,26 @@ def test_our_village_is_not_part_of_the_name_of_a_place(said, place):
     assert place_in(said) == place
 
 
+@pytest.mark.parametrize(
+    "said",
+    ["पानी की टंकी के पास", "पानी टंकी के पास", "पाणी पुरवठा कार्यालयाजवळ", "पाण्याच्या टाकीजवळ", "राशन की दुकान के सामने", "लाइट के खंभे के पास",
+     "near the water tank", "गाँव के बाहर मंदिर के पास", "बस स्टैंड के पीछे"],
+)
+def test_a_landmark_keeps_its_whole_name(said):
+    """Found by the final test: "near the water tank" had lost the water."""
+    from app.services.chat_rules import place_told
+
+    assert place_told(said, answers=True) == said and place_in(f"{said} खड्डा" if " " in said else said).startswith(said)
+
+
+@pytest.mark.parametrize(
+    "said, place",
+    [("नांदेड के स्टेशन के पास", "स्टेशन के पास"), ("मेरे घर के पास", None), ("पाणी मंदिराजवळ साचलंय", "मंदिराजवळ"), ("गली के सामने", None)],
+)
+def test_what_stands_before_a_landmark_is_no_part_of_it(said, place):
+    assert place_in(said) == place
+
+
 @pytest.mark.parametrize("end", ["।", "॥", ".", " ।"])
 def test_a_sentence_sign_is_no_part_of_a_word(end):
     """Spoken Hindi arrives as "हाँ।" and "तरोड़ा गाँव, नांदेड़।"."""
@@ -910,6 +1038,30 @@ def test_a_sentence_sign_is_no_part_of_a_word(end):
     assert chat_rules.time_in("यह परेशानी एक महीना" + end) == "एक महीना"
     assert place_in("यह जगह है शिव मंदिर के पास" + end) == "शिव मंदिर के पास"
     assert not chat_writer.right_script("पाणी नाही, खूप त्रास है" + end, "mr"), "a Hindi word in a Marathi reply"
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Yes, that is right, register it", "yes ok go ahead", "ok, correct. register it", "हो, बरोबर आहे, नोंदवा", "हो हो, ठीक आहे, करा",
+        "हाँ, ठीक है, दर्ज कर दीजिए", "हाँ, दर्ज करें", "जी हाँ, सही है, दर्ज कर दो",
+    ],
+)
+def test_several_short_words_for_yes_are_still_one_yes(said):
+    """Without a model this is how a person can still say yes in a few more words."""
+    from app.services import chat_rules
+
+    assert chat_rules.whole_message(said) == "yes"
+
+
+@pytest.mark.parametrize(
+    "said",
+    ["ha ha ha", "हा हा हा", "yes but change the place", "yes, near the temple", "हो, पण गाव वेगळं आहे", "right side of the road", "yes no", "ok bye"],
+)
+def test_other_words_beside_the_yes_are_not_a_yes(said):
+    from app.services import chat_rules
+
+    assert chat_rules.whole_message(said) != "yes"
 
 
 @pytest.mark.parametrize(
@@ -929,3 +1081,59 @@ def test_a_sentence_sign_is_no_part_of_a_word(end):
 )
 def test_the_taluka_is_not_written_twice(place, taluka, shown):
     assert without_taluka(place, taluka) == shown
+
+
+# ------------------------------------------------------------------ the card before the yes
+def test_the_card_shows_type_urgency_and_what_is_not_told(talk):
+    """The organizers ask for a structured draft: type, description, place, urgency and missing details."""
+    talk.language = "en"
+    talk.say("The street lights in Taroda village in Nanded are off")
+    for words in ("I don't know", "I don't know", "I don't know"):
+        if not talk.helper["draft"]:
+            talk.say(words)
+    card = talk.helper["draft"]
+    assert card["kind"] == "Streetlight not working" and card["urgency"] == "MEDIUM"
+    assert "since" in card["missing"] and ("place" in card["missing"]) == (not card["place"])
+    card = talk.say("for four days")["draft"]
+    assert "since" not in card["missing"] and card["since"]
+
+
+def test_the_type_on_the_card_is_in_the_language_of_the_person(client, talk, settings, monkeypatch):
+    know_water(monkeypatch, settings)
+    talk.say(EVERYTHING)
+    while not talk.helper["draft"]:
+        talk.say("मारुती मंदिराजवळ")
+    card = talk.helper["draft"]
+    assert card["kind"] and not card["kind"].isascii() and card["urgency"] in ("LOW", "MEDIUM", "HIGH", "CRITICAL")
+
+
+def test_the_card_of_a_private_complaint_names_no_type(talk):
+    """Other people in the home may see the phone."""
+    talk.language = "en"
+    talk.say("My husband beats me every day")
+    for button in ("yes", "taluka:Nanded"):
+        if not talk.helper["draft"]:
+            talk.tap(button)
+    card = talk.helper["draft"]
+    assert card["private"] and card["kind"] == "" and card["missing"] == []
+
+
+def test_another_problem_also_changes_the_type_on_the_card(talk):
+    talk.language = "en"
+    talk.say("The street lights near the school in Nanded are off for four days")
+    if not talk.helper["draft"]:
+        talk.say("near the school in Taroda village")
+    assert talk.helper["draft"]["kind"] == "Streetlight not working"
+    card = talk.say("No, I meant the big pothole on the road near the school")["draft"]
+    assert card["kind"] == "Potholes / damaged roads"
+
+
+def test_every_sentence_of_the_complaint_starts_like_a_sentence(talk, repo):
+    talk.language = "en"
+    talk.say("the street lights near the school are off")
+    talk.tap("here", **NANDED)
+    while not talk.helper["draft"]:
+        talk.say("for four days")
+    talk.tap("yes")
+    words = repo.get_grievance(talk.cases()[0]["grievance_id"])["raw_complaint_text"]
+    assert words.startswith("The street lights near the school are off. For four days")

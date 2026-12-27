@@ -84,6 +84,10 @@ export interface ChatMessage {
     photo: boolean;
     name_hidden: boolean;
     private: boolean;
+    /** The official type, in the person's language. Empty: not clear yet, or private. An older server leaves these out. */
+    kind?: string;
+    urgency?: "" | "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+    missing?: ("place" | "since")[];
   } | null;
   case?: {
     grievance_id: string;

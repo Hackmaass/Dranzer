@@ -67,12 +67,15 @@ def test_citizen_demo_token_preserves_isolated_citizen_role(
     ).status_code == 403
 
 
+LOGIN = "/api/auth/officer/login"
+
+
 def test_officer_login_missing_placeholder_and_invalid_passcode_rejected(
     client: TestClient,
 ) -> None:
-    assert client.post("/api/auth/officer-login", json={}).status_code == 422
-    assert client.post("/api/auth/officer-login", json={"passcode": ""}).status_code == 422
-    assert client.post("/api/auth/officer-login", json={"passcode": "wrong-passcode"}).status_code == 401
+    assert client.post(LOGIN, json={}).status_code == 422
+    assert client.post(LOGIN, json={"username": "collector", "password": ""}).status_code == 422
+    assert client.post(LOGIN, json={"username": "collector", "password": "wrong-passcode"}).status_code == 401
 
     # Known example placeholder must fail authentication even if copied verbatim into dev env
     dev_placeholder = Settings(
@@ -85,34 +88,27 @@ def test_officer_login_missing_placeholder_and_invalid_passcode_rejected(
     app.dependency_overrides[config.get_settings] = lambda: dev_placeholder
     app.dependency_overrides[db.get_repo] = lambda: DatabaseRepository(dev_placeholder)
     with TestClient(app) as dev_client:
-        res = dev_client.post(
-            "/api/auth/officer-login",
-            json={"passcode": "replace-with-officer-demo-passcode"},
-        )
+        res = dev_client.post(LOGIN, json={"username": "collector", "password": "replace-with-officer-demo-passcode"})
         assert res.status_code == 401
 
 
 def test_officer_login_rate_limits_and_resets_after_success(
     client: TestClient, settings: Settings
 ) -> None:
+    wrong = {"username": "collector", "password": "bad-secret"}
+    right = {"username": "collector", "password": settings.demo_officer_passcode}
     for _ in range(settings.officer_login_max_attempts - 1):
-        assert client.post("/api/auth/officer-login", json={"passcode": "bad-secret"}).status_code == 401
+        assert client.post(LOGIN, json=wrong).status_code == 401
 
     # Valid login clears accumulated failures for the caller
-    ok = client.post(
-        "/api/auth/officer-login",
-        json={"passcode": settings.demo_officer_passcode},
-    )
+    ok = client.post(LOGIN, json=right)
     assert ok.status_code == 200
 
     # Caller now has full retry budget again rather than blocking after 1 more bad attempt
     for _ in range(settings.officer_login_max_attempts):
-        assert client.post("/api/auth/officer-login", json={"passcode": "bad-secret"}).status_code == 401
+        assert client.post(LOGIN, json=wrong).status_code == 401
 
-    blocked = client.post(
-        "/api/auth/officer-login",
-        json={"passcode": settings.demo_officer_passcode},
-    )
+    blocked = client.post(LOGIN, json=right)
     assert blocked.status_code == 429
     assert "Retry-After" in blocked.headers
 
@@ -244,8 +240,9 @@ def test_officer_login_unconfigured_passcode_fails_closed() -> None:
     app.dependency_overrides[config.get_settings] = lambda: test_cfg
     app.dependency_overrides[db.get_repo] = lambda: repo
     with TestClient(app) as prod_client:
-        res = prod_client.post("/api/auth/officer-login", json={"passcode": "anything"})
-        assert res.status_code == 503
+        for password in ("anything", " "):
+            assert prod_client.post(LOGIN, json={"username": "collector", "password": password}).status_code == 401
+    assert repo.list_officers() == []
 
 
 def test_valid_officer_passcode_issues_server_controlled_identity(
@@ -253,23 +250,26 @@ def test_valid_officer_passcode_issues_server_controlled_identity(
     settings: Settings,
 ) -> None:
     res = client.post(
-        "/api/auth/officer-login",
+        LOGIN,
         json={
-            "passcode": settings.demo_officer_passcode,
+            "username": "collector",
+            "password": settings.demo_officer_passcode,
             "user_id": "attacker-override",
+            "officer_id": "attacker-override",
             "role": "superadmin",
             "name": "Chief Overrider",
+            "full_name": "Chief Overrider",
         },
     )
     assert res.status_code == 200
     body = res.json()
-    assert body["role"] == "officer"
-    assert body["display_name"] == "District Duty Officer"
-
-    claims = decode_access_token(body["access_token"], settings=settings)
-    assert claims.user_id == "officer-demo-01"
-    assert claims.role == "officer"
-    assert claims.display_name == "District Duty Officer"
+    headers = {"Authorization": f"Bearer {body['access_token']}"}
+    for officer in (body["officer"], client.get("/api/auth/officer/me", headers=headers).json()):
+        assert officer["role"] == "district_head"
+        assert officer["full_name"] == "District head"
+        assert officer["officer_id"] != "attacker-override"
+    with pytest.raises(HTTPException):
+        decode_access_token(body["access_token"], settings=settings)
 
 
 @pytest.mark.parametrize("env_value", ["", "test", "staging", "production"])
@@ -474,7 +474,7 @@ def test_authenticated_user_and_token_response_enforce_strict_invariants(
             phone="+919876543210",
         )
 
-    officer = AuthenticatedUser(user_id="off-1", role="officer", display_name="Duty Officer")
+    officer = AuthenticatedUser(user_id="off-1", role="officer", display_name="Duty Officer", officer_role="district_head")
     assert officer.auth_type == "officer" and officer.is_anonymous is False
 
     # DemoTokenResponse rejects inconsistent role/auth_type/is_anonymous combinations

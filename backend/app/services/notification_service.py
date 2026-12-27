@@ -1,4 +1,4 @@
-"""Privacy-safe citizen notification dispatcher (WhatsApp Cloud API, Twilio SMS/Call, & outbox)."""
+"""What citizens are told: in the app for every update, and the messages that an officer sends by hand."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ logger = logging.getLogger(__name__)
 
 PENDING = "PENDING"
 UNKNOWN = "UNKNOWN"
+IN_APP = "IN_APP"  # The app shows it. Not a message that was sent.
 
 
 def build_safe_notification_body(
@@ -43,64 +44,26 @@ def _format_e164(phone: str) -> str:
 
 
 def dispatch_citizen_notification(
-    repo: DatabaseRepository,
-    settings: Settings,
-    *,
-    grievance_id: str,
-    status: str,
-    identity_hiding: bool,
-    department_name: str,
-    phone: str | None = None,
-    email: str | None = None,
+    repo: DatabaseRepository, *, grievance_id: str, status: str, identity_hiding: bool, department_name: str
 ) -> list[dict]:
-    """Send status notification via WhatsApp Cloud API (if live) and record outbox entries."""
-    body = build_safe_notification_body(
+    """Note that the app shows this update. The chat tells it at the citizen's next look (``chat_service.history``).
+
+    Nothing leaves the server here. Calls are made by ``update_calls``. WhatsApp is only a button for officers.
+    """
+    reopened = int((repo.get_grievance(grievance_id) or {}).get("dispute_count") or 0)
+    key = f"{grievance_id}:PUSH:{status}:{reopened}"  # One update about one case, however often this is called.
+    row = repo.create_notification(
         grievance_id=grievance_id,
-        status=status,
-        identity_hiding=identity_hiding,
-        department_name=department_name,
+        channel="PUSH",
+        recipient_masked="protected-in-app" if identity_hiding else "in the app",
+        message_body=build_safe_notification_body(
+            grievance_id=grievance_id, status=status, identity_hiding=identity_hiding, department_name=department_name
+        ),
+        # Never outside of the app for a protected complaint: other people in the home may see the phone.
+        status="WITHHELD_SAFETY_LOCK" if identity_hiding else IN_APP,
+        dedupe_key=key,
     )
-    case = repo.get_grievance(grievance_id)
-    reopened = int((case or {}).get("dispute_count") or 0)
-
-    def record(channel: str, recipient: str, outcome: str) -> tuple[dict, bool]:
-        """One update about one case is one message, however often this is called."""
-        key = f"{grievance_id}:{channel}:{status}:{reopened}"
-        row = repo.create_notification(
-            grievance_id=grievance_id,
-            channel=channel,
-            recipient_masked=recipient,
-            message_body=body,
-            status=outcome,
-            dedupe_key=key,
-        )
-        return (row, True) if row else (repo.get_notification(dedupe_key=key) or {}, False)
-
-    if identity_hiding:
-        # Never push external messages on protected complaints: other people in the home may see the phone.
-        return [record("PUSH", "protected-in-app", "WITHHELD_SAFETY_LOCK")[0]]
-    if not phone and not email:
-        return [record("PUSH", "anonymous", "SKIPPED_ANONYMOUS")[0]]
-
-    created: list[dict] = []
-    if phone:
-        live = _whatsapp_is_live(settings)
-        # Recorded before sending, so a crash or a second call can never send it again.
-        row, is_new = record("WHATSAPP_DEMO", mask_contact(phone), PENDING if live else "SIMULATED_SENT")
-        if live and is_new:
-            repo.after_commit(lambda: row.update(status=_send_recorded_message(repo, settings, row, phone)))
-        created.append(row)
-    if email:
-        created.append(record("EMAIL_DEMO", mask_contact(email), "SIMULATED_SENT")[0])
-    return created
-
-
-def _whatsapp_is_live(settings: Settings) -> bool:
-    return bool(
-        settings.notification_mode.lower() == "live"
-        and settings.whatsapp_access_token
-        and settings.whatsapp_phone_number_id
-    )
+    return [row or repo.get_notification(dedupe_key=key) or {}]
 
 
 def was_refused(status: str) -> bool:
@@ -117,15 +80,6 @@ def _send_recorded_message(repo: DatabaseRepository, settings: Settings, row: di
     except Exception as exc:  # Already sent: a fault here must not make anyone send it again.
         logger.error("Message %s: the result was not saved (%s)", row["id"], type(exc).__name__)
     return outcome
-
-
-def retry_refused_message(repo: DatabaseRepository, settings: Settings, row: dict, phone: str) -> str | None:
-    """Send a refused message again. Returns None when it is not safe or not possible."""
-    if not row.get("dedupe_key") or not was_refused(row["status"]) or not _whatsapp_is_live(settings):
-        return None
-    if not repo.update_notification_status(str(row["id"]), PENDING, only_from=row["status"]):
-        return None  # Someone else is already retrying it.
-    return _send_recorded_message(repo, settings, row, phone)
 
 
 def build_autonomous_call_script(

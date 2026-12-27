@@ -49,5 +49,5 @@ def list_historical_grievances(
         q=q,
         limit=limit,
         offset=offset,
-        department_id=officer.department_id,
+        scope=officer.scope,
     )

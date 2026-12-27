@@ -366,6 +366,56 @@
       "hi": ["{service}: काम नहीं हुआ, इसलिए शिकायत फिर से खोली गई है। अधिकारी इसे दोबारा देख रहे हैं।"],
       "en": ["{service}: it was not fixed, so the complaint is open again. An officer is looking at it once more."]
     },
+    "call_hello": {
+      "mr": ["नमस्कार! {district} जिल्हा तक्रार केंद्राकडून बोलतेय. हा संगणकाचा आवाज आहे."],
+      "hi": ["नमस्ते! {district} ज़िला शिकायत केंद्र से बोल रही हूँ। यह कंप्यूटर की आवाज़ है।"],
+      "en": ["Hello! This is the {district} district complaint centre. You are hearing a computer voice."]
+    },
+    "call_keys": {
+      "mr": ["काम झालं असेल तर एक दाबा. झालं नसेल तर दोन दाबा. किंवा तोंडी सांगा."],
+      "hi": ["काम हो गया हो तो एक दबाइए। नहीं हुआ हो तो दो दबाइए। या बोलकर बताइए।"],
+      "en": ["If it is fixed, press 1. If it is not fixed, press 2. Or just tell me."]
+    },
+    "call_unclear": {
+      "mr": ["मला नीट कळलं नाही. काम झालं असेल तर एक दाबा. झालं नसेल तर दोन दाबा."],
+      "hi": ["मैं ठीक से समझ नहीं पाई। काम हो गया हो तो एक दबाइए। नहीं हुआ हो तो दो दबाइए।"],
+      "en": ["I did not quite understand. If it is fixed, press 1. If it is not fixed, press 2."]
+    },
+    "call_unclear_place": {
+      "mr": ["मला ऐकू आलं नाही. ती जागा नेमकी कुठे आहे?"],
+      "hi": ["मुझे सुनाई नहीं दिया। वह जगह ठीक कहाँ है?"],
+      "en": ["I could not hear you. Where exactly is that place?"]
+    },
+    "call_unclear_since": {
+      "mr": ["मला ऐकू आलं नाही. हे कधीपासून चालू आहे?"],
+      "hi": ["मुझे सुनाई नहीं दिया। यह कब से चल रहा है?"],
+      "en": ["I could not hear you. Since when is it like this?"]
+    },
+    "call_bye": {
+      "mr": ["निवारण ॲपमध्ये तुम्ही तुमची तक्रार कधीही बघू शकता. धन्यवाद!"],
+      "hi": ["अपनी शिकायत की जानकारी आप निवारण ऐप में कभी भी देख सकते हैं। धन्यवाद!"],
+      "en": ["You can see your complaint in the Nivaran app at any time. Thank you!"]
+    },
+    "officer_asks_place": {
+      "mr": ["{service}: अधिकाऱ्यांना एक गोष्ट हवी आहे. ही जागा नेमकी कुठे आहे? जवळची शाळा, मंदिर किंवा दुकान सांगा."],
+      "hi": ["{service}: अधिकारी को एक बात जाननी है। यह जगह ठीक कहाँ है? पास का स्कूल, मंदिर या दुकान बताइए।"],
+      "en": ["{service}: the officer needs one more thing. Where exactly is it? Tell me a school, temple or shop nearby."]
+    },
+    "officer_asks_since": {
+      "mr": ["{service}: अधिकाऱ्यांना एक गोष्ट हवी आहे. हे कधीपासून चालू आहे?"],
+      "hi": ["{service}: अधिकारी को एक बात जाननी है। यह कब से चल रहा है?"],
+      "en": ["{service}: the officer needs one more thing. Since when is it like this?"]
+    },
+    "detail_saved": {
+      "mr": ["धन्यवाद! मी हे अधिकाऱ्यांना कळवलं."],
+      "hi": ["धन्यवाद! मैंने यह अधिकारी को बता दिया।"],
+      "en": ["Thank you! I have told the officer."]
+    },
+    "whatsapp": {
+      "mr": ["नमस्कार! जिल्हा तक्रार केंद्राकडून ही माहिती.\nतुमची तक्रार: {id}\nसध्या: {state}\nविभाग: {department}\n{news}\nनिवारण ॲप: {link}"],
+      "hi": ["नमस्ते! ज़िला शिकायत केंद्र की ओर से यह जानकारी।\nआपकी शिकायत: {id}\nअभी: {state}\nविभाग: {department}\n{news}\nनिवारण ऐप: {link}"],
+      "en": ["Hello! This is an update from the district complaint centre.\nYour complaint: {id}\nNow: {state}\nDepartment: {department}\n{news}\nNivaran app: {link}"]
+    },
     "fixed_thanks": {
       "mr": ["छान झालं! मी ही तक्रार बंद केली. परत त्रास झाला तर सांगा."],
       "hi": ["बहुत अच्छा! मैंने यह शिकायत बंद कर दी। फिर परेशानी हो तो बताइए।"],
@@ -433,6 +483,13 @@
   "help": {
     "112": {"mr": "पोलीस, रुग्णवाहिका, अग्निशमन", "hi": "पुलिस, एम्बुलेंस, दमकल", "en": "Police, ambulance, fire service"},
     "14416": {"mr": "टेलि-मानस: मनाला आधार, मोफत, दिवसरात्र", "hi": "टेली-मानस: मन की बात, मुफ़्त, दिन-रात", "en": "Tele-MANAS: someone to talk to, free, day and night"}
+  },
+  "stages": {
+    "received": {"mr": "मिळाली", "hi": "मिल गई", "en": "Received"},
+    "working": {"mr": "काम सुरू आहे", "hi": "काम चल रहा है", "en": "Being fixed"},
+    "fixed": {"mr": "काम झालं, कृपया तपासा", "hi": "काम हुआ, कृपया जाँचें", "en": "Fixed, please check"},
+    "closed": {"mr": "बंद", "hi": "बंद", "en": "Closed"},
+    "reopened": {"mr": "पुन्हा उघडली", "hi": "फिर से खुली", "en": "Reopened"}
   },
   "months": {
     "mr": ["जानेवारी", "फेब्रुवारी", "मार्च", "एप्रिल", "मे", "जून", "जुलै", "ऑगस्ट", "सप्टेंबर", "ऑक्टोबर", "नोव्हेंबर", "डिसेंबर"],

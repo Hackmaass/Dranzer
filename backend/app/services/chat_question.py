@@ -7,7 +7,7 @@ its question breaks a rule, the chat goes on with the stored questions.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import re
 import time
 import unicodedata
@@ -35,11 +35,13 @@ _OPEN = re.compile(
     re.IGNORECASE,
 )
 _WHERE = re.compile(
-    r"कुठे|कुठं|(?:कोणत्या|कुठल्या) (?:गाव|भाग|ठिकाण|जाग|रस्त|तालुक|गल्ल|चौक|वॉर्ड|वार्ड)|कहाँ|कहां"
-    r"|(?:किस|कौन से|कौन सी) (?:गाँव|गांव|इलाक|जगह|सड़क|तालुक|गली|चौक|मोहल्ल|वार्ड)|\bwhere\b"
-    r"|\bwh(?:ich|at) (?:area|village|place|street|road|taluka|location|lane|ward)\b",
+    r"कुठे|कुठं|(?:कोणत्या|कुठल्या) (?:गाव|भाग|ठिकाण|जाग|रस्त|तालुक|गल्ल|चौक|वॉर्ड|वार्ड|शाळ)|कहाँ|कहां"
+    r"|(?:किस|कौन से|कौन सी) (?:गाँव|गांव|इलाक|जगह|सड़क|तालुक|गली|चौक|मोहल्ल|वार्ड|स्कूल)|\bwhere\b"
+    r"|\bwh(?:ich|at) (?:[a-z]+ or )?(?:public )?(?:area|village|place|street|road|taluka|location|lane|ward|school|spot)\b",
     re.IGNORECASE,
 )
+# Some answers of a model end in a stray "you": "पाणी किती खोल आहे तुम्ही?"
+_STRAY_YOU = re.compile(r"\s+(?:तुम्ही|आप)\s*\?$")
 
 
 def _same_letters(text: str) -> str:
@@ -68,6 +70,7 @@ _ASKS_REACH = _rule(
 class Question:
     text: str
     picks: tuple[str, ...] = ()  # Short answers, for people who would rather tap.
+    by: str = ""  # The model that chose it.
 
 
 NOTHING = Question("")  # The person told everything that matters.
@@ -158,7 +161,7 @@ def choose(settings: Settings, language: str, words: list[str], since: str, befo
         lines = _read(text or "")
         if "MISSING" not in lines:
             return None
-        question = lines.get("ASK", "")
+        question = _STRAY_YOU.sub("?", lines.get("ASK", ""))
         if not lines["MISSING"]:
             return NOTHING
         if not _keeps_the_rules(question, language, words, since, before) or said(lines.get("ANSWERED", ""), *words):
@@ -169,15 +172,18 @@ def choose(settings: Settings, language: str, words: list[str], since: str, befo
 
     began = time.monotonic()
     calls = [
-        *([lambda: GeminiService(settings).write(prompt)] if settings.has_gemini else []),
-        *([lambda: sarvam_service.write(settings, prompt, seconds=_SECONDS)] if settings.has_sarvam else []),
+        *([(settings.gemini_model, lambda: GeminiService(settings).write(prompt))] if settings.has_gemini else []),
+        *([(sarvam_service.WRITER, lambda: sarvam_service.write(settings, prompt, seconds=_SECONDS))] if settings.has_sarvam else []),
     ]
-    favourite, *others = [*ask_all(calls), None][: len(calls)] or [None]
-    for job, until in ((favourite, _PATIENCE if others else _SECONDS), *((job, _SECONDS) for job in others), (favourite, _SECONDS)):
+    jobs = [(name, job) for (name, _), job in zip(calls, ask_all([call for _, call in calls]))]
+    first, others = jobs[:1], jobs[1:]
+    for (name, job), until in (
+        *((one, _PATIENCE if others else _SECONDS) for one in first), *((one, _SECONDS) for one in (*others, *first))
+    ):
         try:
-            found = checked(job.result(timeout=max(0.0, began + until - time.monotonic()))) if job else None
+            found = checked(job.result(timeout=max(0.0, began + until - time.monotonic())))
         except Exception:
             continue  # Not ready yet, or away.
         if found:
-            return found
+            return found if found is NOTHING else replace(found, by=name)
     return None

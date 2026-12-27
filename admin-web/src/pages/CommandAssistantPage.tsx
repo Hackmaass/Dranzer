@@ -1,6 +1,6 @@
 import { ArrowUpRight, Send } from "lucide-react";
 import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { TAB_TITLES, type AdminTab } from "../components/Layout";
+import { TAB_TITLES, type AdminTab } from "../lib/pages";
 import { api, type Category, type Department, type Grievance } from "../lib/api";
 
 

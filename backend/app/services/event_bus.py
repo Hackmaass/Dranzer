@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Iterable
 from datetime import datetime, timezone
 from functools import lru_cache
 import threading
@@ -10,6 +11,9 @@ from typing import Any
 import uuid
 
 from app.services.holds import visible_department
+
+# What decides who hears about an update. It never leaves the server.
+_FOR_THE_FILTER = ("department_id", "broad_location_taluka", "sensitive", "policy_gate_reason", "assigned_officer_id")
 
 
 class AdminEventBus:
@@ -40,13 +44,16 @@ class AdminEventBus:
         with self._lock:
             return len(self._subscribers)
 
-    def publish(self, event_type: str, data: dict[str, Any] | None = None) -> dict[str, Any]:
-        """Publish an event from any sync or async FastAPI thread without blocking."""
+    def publish(
+        self, event_type: str, data: dict[str, Any] | None = None, *, cases: Iterable[dict[str, Any]] = ()
+    ) -> dict[str, Any]:
+        """Publish from any thread without blocking. Only officers who may see one of ``cases`` hear about it."""
         event = {
             "id": uuid.uuid4().hex[:12],
             "type": event_type,
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "data": data or {},
+            "cases": [{key: case.get(key) for key in _FOR_THE_FILTER} for case in cases],
         }
         with self._lock:
             targets = list(self._subscribers.items())
@@ -98,6 +105,7 @@ class AdminEventBus:
                 "sensitive": bool(grievance.get("sensitive") or grievance.get("identity_hiding")),
                 "message": message,
             },
+            cases=[grievance],
         )
 
 

@@ -1,4 +1,4 @@
-import { CheckCircle2, Lock, Mail, MessageSquare, PhoneCall, Search, Send, ShieldCheck, Volume2 } from "lucide-react";
+import { CheckCircle2, Lock, PhoneCall, Search, Send, ShieldCheck, Volume2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { LoadFailed } from "../components/ui";
 import { api, type Category, type Department, type Grievance, type OutreachStatusResponse, type VoicePreviewResponse } from "../lib/api";
@@ -12,7 +12,7 @@ interface OutreachHubPageProps {
   onOpenTicketId: (grievanceId: string) => void;
 }
 
-type Channel = "voice_call" | "whatsapp" | "sms" | "email";
+type Channel = "voice_call" | "sms";
 type QueueFilter = "all" | "resolved" | "at_risk" | "sensitive";
 
 export function OutreachHubPage({
@@ -31,7 +31,7 @@ export function OutreachHubPage({
   const [selectedId, setSelectedId] = useState<string>("");
   const [voicePreview, setVoicePreview] = useState<VoicePreviewResponse | null>(null);
   const [customNote, setCustomNote] = useState("");
-  const [channels, setChannels] = useState<Channel[]>(["voice_call", "whatsapp"]);
+  const [channels, setChannels] = useState<Channel[]>(["voice_call"]);
   const [language, setLanguage] = useState<"en" | "hi" | "mr">("en");
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [audioBusy, setAudioBusy] = useState(false);
@@ -180,7 +180,7 @@ export function OutreachHubPage({
     try {
       for (const t of targets) {
         await api.sendCitizenOutreach(token, t.grievance_id, {
-          channels: ["whatsapp", "sms"],
+          channels: ["sms"],
         });
         sent += 1;
       }
@@ -224,9 +224,9 @@ export function OutreachHubPage({
           </button>
         </div>
 
-        {statusData && !statusData.whatsapp_configured && !statusData.twilio_configured && (
+        {statusData && !statusData.twilio_configured && (
           <p className="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900">
-            Test mode: WhatsApp, SMS and calls are not connected, so messages are recorded here but not sent.
+            Test mode: SMS and calls are not connected, so they are recorded here but not sent.
           </p>
         )}
 
@@ -354,9 +354,7 @@ export function OutreachHubPage({
                     <span className="font-semibold text-slate-950">
                       {isProtected
                         ? "Kept private"
-                        : `${voicePreview.masked_phone || "No phone"} · ${
-                            voicePreview.masked_email || "No email"
-                          }`}
+                        : voicePreview.masked_phone || "No checked phone number"}
                     </span>
                   </div>
                 </div>
@@ -440,9 +438,7 @@ export function OutreachHubPage({
                       {(
                         [
                           { id: "voice_call", label: "Phone call", icon: PhoneCall },
-                          { id: "whatsapp", label: "WhatsApp", icon: MessageSquare },
                           { id: "sms", label: "SMS", icon: Send },
-                          { id: "email", label: "Email", icon: Mail },
                         ] as const
                       ).map(({ id, label, icon: Icon }) => {
                         const active = channels.includes(id);

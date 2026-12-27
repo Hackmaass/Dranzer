@@ -31,10 +31,15 @@ Update this list in the same commit as the work. A new session starts at the fir
 - [x] [Step 2: the chat on the server](STEP_2_CHAT.md)
 - [x] [Step 3: the app is only a chat](STEP_3_APP.md)
 - [x] [Step 4: natural voice and 40 test conversations](STEP_4_VOICE.md)
-- [ ] [Step 5: officer logins, simple cases, own dashboards](STEP_5_OFFICERS.md)
-- [ ] [Step 6: real updates by email, WhatsApp and phone](STEP_6_UPDATES.md)
+- [x] [Step 5: officer logins, simple cases, own dashboards](STEP_5_OFFICERS.md)
+- [x] [Step 6: real updates in the app, by phone and by work order email](STEP_6_UPDATES.md)
 - [ ] [Step 7: finish and show it](STEP_7_FINISH.md)
-- [ ] After step 7: 30 new complaints by text, photo and voice, repairs, and the table in [REQUIREMENTS.md](REQUIREMENTS.md)
+- [ ] Final test: 30 new complaints (15 typed, 10 with a photo, 5 spoken, all three languages), repairs, and the table in
+  [REQUIREMENTS.md](REQUIREMENTS.md)
+- [ ] `HANDOFF.md` in the main folder for Omkar, who takes over the development
+
+**Order (owner, 27 December, evening).** First what the organizers require, then the extras (calls, Gmail and WhatsApp buttons).
+Skip videos from citizens, new features and extra design work. An extra that blocks is left out and written into `HANDOFF.md`.
 
 ## How to work
 
@@ -49,7 +54,8 @@ Update this list in the same commit as the work. A new session starts at the fir
 
 ## Sarvam credit used for tests
 
-Limit: Rs 50. Ask before using more.
+Limit since 27 December, evening: at most 10 more credits for all tests and voice clips together (the first limit was Rs 50).
+When they are used up, go on without Sarvam and write down what was not tested.
 
 | Date | Test | Rs |
 |---|---|---|
@@ -59,4 +65,4 @@ Limit: Rs 50. Ask before using more.
 | 27 Dec | Step 3: 12 journeys in a browser with real speech, photo and text | about 4 |
 | 27 Dec | Step 4: choosing the voices, 2 x 2 x 40 conversations, office questions, journeys | about 14 |
 | 27 Dec | Step 4: 151 stored voice clips | about 12 |
-| | **Together** | **about 40** |
+| | **Together, before the new limit** | **about 40** |

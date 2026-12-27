@@ -6,6 +6,7 @@ import {
   Compass,
   CopyCheck,
   Database,
+  KeyRound,
   LayoutList,
   MapPin,
   Menu,
@@ -14,40 +15,43 @@ import {
   Users,
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { LiveStreamStatus } from "../lib/api";
+import type { LiveStreamStatus, Officer } from "../lib/api";
+import { pagesOf, titleOf, type AdminTab } from "../lib/pages";
 
-export type AdminTab =
-  | "overview"
-  | "assistant"
-  | "outreach"
-  | "queue"
-  | "teams"
-  | "duplicates"
-  | "sla"
-  | "map"
-  | "history"
-  | "audit"
-  | "guide";
-
-export const TAB_TITLES: Record<AdminTab, string> = {
-  overview: "Dashboard",
-  queue: "Complaints",
-  duplicates: "Similar reports",
-  sla: "Delays",
-  teams: "Officers and teams",
-  map: "District map",
-  assistant: "Ask the assistant",
-  outreach: "Calls and messages",
-  history: "Past cases and policies",
-  audit: "Decision log",
-  guide: "How this works",
-};
+const MENU: Array<{ heading: string; items: Array<{ id: AdminTab; icon: typeof LayoutList; count?: keyof LayoutProps["stats"] }> }> = [
+  {
+    heading: "Work",
+    items: [
+      { id: "overview", icon: Compass },
+      { id: "queue", icon: LayoutList, count: "needsDecision" },
+      { id: "duplicates", icon: CopyCheck, count: "clusters" },
+      { id: "sla", icon: AlertTriangle, count: "slaAtRisk" },
+    ],
+  },
+  {
+    heading: "Tools",
+    items: [
+      { id: "teams", icon: Users },
+      { id: "map", icon: MapPin },
+      { id: "assistant", icon: Bot },
+      { id: "outreach", icon: PhoneCall },
+      { id: "logins", icon: KeyRound },
+    ],
+  },
+  {
+    heading: "Records",
+    items: [
+      { id: "history", icon: Database },
+      { id: "audit", icon: ShieldCheck },
+      { id: "guide", icon: BookOpen },
+    ],
+  },
+];
 
 interface LayoutProps {
   activeTab: AdminTab;
   onSelectTab: (tab: AdminTab) => void;
-  officerName: string;
-  isSupervisor: boolean;
+  officer: Officer;
   stats: { needsDecision: number; slaAtRisk: number; clusters: number };
   refreshing: boolean;
   runningDemo: boolean;
@@ -56,6 +60,7 @@ interface LayoutProps {
   onRunDemo: () => void;
   onExportCsv: () => void;
   onShowShortcuts: () => void;
+  onChangePassword: () => void;
   onSignOut: () => void;
   children: ReactNode;
 }
@@ -63,8 +68,7 @@ interface LayoutProps {
 export function Layout({
   activeTab,
   onSelectTab,
-  officerName,
-  isSupervisor,
+  officer,
   stats,
   refreshing,
   runningDemo,
@@ -73,6 +77,7 @@ export function Layout({
   onRunDemo,
   onExportCsv,
   onShowShortcuts,
+  onChangePassword,
   onSignOut,
   children,
 }: LayoutProps) {
@@ -88,37 +93,8 @@ export function Layout({
     return () => document.removeEventListener("click", closeAccount);
   }, []);
 
-  const groups: Array<{
-    heading: string;
-    items: Array<{ id: AdminTab; icon: typeof LayoutList; count?: number }>;
-  }> = [
-    {
-      heading: "Work",
-      items: [
-        { id: "overview", icon: Compass },
-        { id: "queue", icon: LayoutList, count: stats.needsDecision },
-        { id: "duplicates", icon: CopyCheck, count: stats.clusters },
-        { id: "sla", icon: AlertTriangle, count: stats.slaAtRisk },
-      ],
-    },
-    {
-      heading: "Tools",
-      items: [
-        { id: "teams", icon: Users },
-        { id: "map", icon: MapPin },
-        { id: "assistant", icon: Bot },
-        { id: "outreach", icon: PhoneCall },
-      ],
-    },
-    {
-      heading: "Records",
-      items: [
-        { id: "history", icon: Database },
-        { id: "audit", icon: ShieldCheck },
-        { id: "guide", icon: BookOpen },
-      ],
-    },
-  ];
+  const pages = pagesOf(officer);
+  const groups = MENU.map((group) => ({ ...group, items: group.items.filter((item) => pages.includes(item.id)) }));
 
   const accountAction = (action: () => void) => () => {
     accountRef.current?.removeAttribute("open");
@@ -167,7 +143,9 @@ export function Layout({
           {groups.map((group) => (
             <div key={group.heading}>
               <h2 className="px-3 pb-2 text-xs font-medium text-brand-300">{group.heading}</h2>
-              {group.items.map(({ id, icon: Icon, count }) => (
+              {group.items.map(({ id, icon: Icon, count: counted }) => {
+                const count = counted && stats[counted];
+                return (
                 <button
                   key={id}
                   type="button"
@@ -179,10 +157,11 @@ export function Layout({
                   }}
                 >
                   <Icon className="size-4 shrink-0" aria-hidden="true" />
-                  <span className="flex-1">{TAB_TITLES[id]}</span>
+                  <span className="flex-1">{titleOf(id, officer)}</span>
                   {!!count && <span className="text-xs tabular-nums">{count}</span>}
                 </button>
-              ))}
+                );
+              })}
             </div>
           ))}
         </nav>
@@ -201,12 +180,18 @@ export function Layout({
             {refreshing ? "Refreshing" : "Refresh"}
           </button>
           <details ref={accountRef} className="relative">
-            <summary className="btn list-none [&::-webkit-details-marker]:hidden">{officerName}</summary>
+            <summary className="btn list-none [&::-webkit-details-marker]:hidden">{officer.full_name}</summary>
             <div className="absolute right-0 z-[1050] mt-2 w-64 rounded-lg border border-slate-200 bg-white p-2 shadow-lg">
+              <p className="border-b border-slate-200 px-3 pb-3 pt-1 text-sm">
+                <span className="block font-semibold">{officer.role_title}</span>
+                <span className="block text-slate-600">
+                  {officer.department_name || (officer.taluka ? `${officer.taluka} taluka` : "The whole district")}
+                </span>
+              </p>
               {[
                 { label: "Download all cases (CSV)", action: onExportCsv },
                 { label: "Keyboard shortcuts", action: onShowShortcuts },
-                ...(isSupervisor
+                ...(officer.may.includes("supervise")
                   ? [
                       {
                         label: runningDemo ? "Creating demo cases" : "Create demo cases",
@@ -215,6 +200,7 @@ export function Layout({
                       },
                     ]
                   : []),
+                { label: "Change my password", action: onChangePassword },
                 { label: "Log out", action: onSignOut },
               ].map(({ label, action, disabled }: { label: string; action: () => void; disabled?: boolean }) => (
                 <button

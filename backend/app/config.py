@@ -3,6 +3,7 @@
 from functools import lru_cache
 import os
 from pathlib import Path
+import re
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -29,14 +30,13 @@ class Settings(BaseSettings):
     app_env: str = ""
     backend_port: int = 8000
     jwt_secret: str = DEFAULT_DEV_JWT_SECRET
-    demo_officer_passcode: str = ""
-    # One passcode per department desk: "D002:passcode, D016:passcode". demo_officer_passcode is the supervisor.
-    department_officer_passcodes: str = ""
-    officer_token_expire_hours: int = 8
+    demo_officer_passcode: str = ""  # The first password of the first officer login, "collector".
+    officer_session_hours: int = 8  # A working day. Then the officer signs in again.
     # A complaint can take weeks, and nobody should lose sight of it because a session ran out.
     citizen_token_expire_hours: int = 24 * 90
     anonymous_token_expire_hours: int = 24 * 90
-    officer_login_max_attempts: int = 5
+    officer_login_max_attempts: int = 5  # For one name. A whole office can share one network address.
+    officer_login_network_max_attempts: int = 30
     officer_login_window_seconds: int = 300
     citizen_otp_max_attempts: int = 5
     citizen_otp_window_seconds: int = 300
@@ -123,7 +123,20 @@ class Settings(BaseSettings):
     twilio_api_key_secret: str = ""
     twilio_verify_service_sid: str = ""
 
-    # Department work-orders. Empty keeps them simulated; both values are needed to send for real.
+    # Phone numbers that may be contacted in live mode, with commas between them: +919812345678,+919876543210.
+    # Empty: nobody. The word "everyone" opens it for every number that was checked with a code.
+    test_contacts: str = ""
+
+    # Links in messages.
+    citizen_app_url: str = "https://nivaran-nanded.vercel.app"
+    dashboard_url: str = "https://nivaran-command-centre.vercel.app"
+
+    # Department work orders by email, from this Gmail address to that one. "Open in Gmail" uses the second one too.
+    gmail_address: str = ""
+    gmail_app_password: str = ""  # From Google Account, Security, App passwords. Not the normal password.
+    work_order_email_to: str = ""
+
+    # Department work-orders to another computer system. It wins over email. Without both ways they stay simulated.
     work_order_webhook_url: str = ""
     work_order_webhook_secret: str = ""
 
@@ -174,6 +187,38 @@ class Settings(BaseSettings):
         return bool(self.work_order_webhook_url.strip() and self.work_order_webhook_secret.strip())
 
     @property
+    def is_live(self) -> bool:
+        """May real people outside of the app be contacted?"""
+        return self.notification_mode.strip().lower() == "live"
+
+    @property
+    def has_twilio_calls(self) -> bool:
+        """Twilio needs our public address too: it opens it during the call."""
+        return bool(self.twilio_account_sid and self.twilio_auth_token and self.twilio_from_number and self.public_base_url)
+
+    @property
+    def contacts_everyone(self) -> bool:
+        return self.test_contacts.strip().lower() == "everyone"
+
+    def may_contact(self, phone: str) -> bool:
+        """In live mode the first phase only reaches the people in TEST_CONTACTS."""
+        wanted = re.sub(r"\D", "", phone)[-10:]
+        listed = {re.sub(r"\D", "", number)[-10:] for number in re.split(r"[,;\n]", self.test_contacts)}
+        return self.contacts_everyone or len(wanted) == 10 and wanted in listed
+
+    @property
+    def has_gmail(self) -> bool:
+        return all(value.strip() for value in (self.gmail_address, self.gmail_app_password, self.work_order_email_to))
+
+    @property
+    def has_work_order_email(self) -> bool:
+        return self.is_live and self.has_gmail
+
+    @property
+    def sends_work_orders(self) -> bool:
+        return self.has_work_order_webhook or self.has_work_order_email
+
+    @property
     def has_modal(self) -> bool:
         return bool(self.modal_ml_endpoint.strip())
 
@@ -184,11 +229,6 @@ class Settings(BaseSettings):
     @property
     def has_langfuse(self) -> bool:
         return bool(self.langfuse_public_key.strip() and self.langfuse_secret_key.strip())
-
-    @property
-    def department_passcodes(self) -> dict[str, str]:
-        pairs = (entry.partition(":") for entry in self.department_officer_passcodes.split(",") if entry.strip())
-        return {dept.strip(): passcode.strip() for dept, _, passcode in pairs if passcode.strip()}
 
     def is_development_env(self) -> bool:
         return self.app_env.strip().lower() in {"development", "dev", "local"}
@@ -229,18 +269,7 @@ class Settings(BaseSettings):
         ):
             raise RuntimeError(
                 f"Unsafe DEMO_OFFICER_PASSCODE for APP_ENV={env_label}. "
-                f"Leave empty to disable officer demo login or configure a random secret (>= {DEMO_PASSCODE_MIN_LENGTH} chars)."
-            )
-        desks = self.department_passcodes
-        entries = [e for e in self.department_officer_passcodes.split(",") if e.strip()]
-        if entries and (
-            len(desks) != len(entries)
-            or len({*desks.values(), passcode}) != len(desks) + 1
-            or any(len(p) < DEMO_PASSCODE_MIN_LENGTH or is_placeholder_secret(p) for p in desks.values())
-        ):
-            raise RuntimeError(
-                f"Unsafe DEPARTMENT_OFFICER_PASSCODES for APP_ENV={env_label}. Use D002:passcode pairs, "
-                f"each passcode different, random and at least {DEMO_PASSCODE_MIN_LENGTH} characters."
+                f"Leave it empty for no first officer login, or use a random secret (>= {DEMO_PASSCODE_MIN_LENGTH} chars)."
             )
         pepper = (self.citizen_identity_pepper or "").strip()
         if (

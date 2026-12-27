@@ -1,4 +1,4 @@
-# Step 6: real updates by email, WhatsApp and phone
+# Step 6: real updates in the app, by phone and by work order email
 
 The owner replaced the first version of this step on 27 December 2026.
 
@@ -8,13 +8,13 @@ The owner replaced the first version of this step on 27 December 2026.
 - **Chat.** Every change appears in the chat in simple words. After "Resolved": "Is it really fixed?"
 - **Email, only for work orders to departments.** Sent through Gmail (`GMAIL_ADDRESS`, `GMAIL_APP_PASSWORD`) to the address in
   `WORK_ORDER_EMAIL_TO`. Citizens get no email, and the chat does not offer or check one.
-- **WhatsApp.** Meta's Cloud API, to send and to receive. The app has a button "Get updates on WhatsApp". Templates exist in
-  Marathi, Hindi and English, so the owner can get them approved.
+- **WhatsApp is only a button for officers** (built in step 5). Meta's Cloud API is not used: no WhatsApp keys, no templates, no
+  incoming WhatsApp messages. The server itself never sends one, and no list says that it did.
 - **Outgoing update calls.** Twilio calls and Sarvam speaks. The call says that it is a computer voice, gives the update, then
   asks "Is it really fixed?" or for one missing detail. The person speaks or presses 1 or 2. The answer is saved on the case.
   "Not fixed" reopens it.
-- **Language.** Calls and WhatsApp messages use the language that the citizen chose in the app. If it is not known: Marathi.
-  Only fixed sentences in that language are read or sent, never the officer's English note.
+- **Language.** Calls use the language that the citizen chose in the app, like the WhatsApp message of step 5. If it is not known: Marathi.
+  Only fixed sentences in that language are read, never the officer's English note.
 - **Incoming calls belong to the friend.** There a citizen calls a number and registers a complaint. The two stay separate.
   A short note tells the friend how their call can use our chat.
 
@@ -29,7 +29,8 @@ The owner replaced the first version of this step on 27 December 2026.
 
 **Failing tests first.** Mock mode never sends. A refused or unanswered send shows "not sent" or "not sure", never "sent".
 An unchecked number, a sensitive case, a hidden identity and a person outside `TEST_CONTACTS` never get anything. The same
-update goes out once. Without a known language the words are Marathi. The officer's note is never read out. A forged WhatsApp or Twilio request is refused. "Not fixed" by phone or WhatsApp reopens the case.
+update goes out once. Without a known language the words are Marathi. The officer's note is never read out. A forged Twilio
+request is refused. "Not fixed" by phone reopens the case.
 
 **Done when.** The tests pass, complaints by text, photo and voice in three languages can be followed to closing, and the
-owner has the list of names, the templates and the note for the friend.
+owner has the list of names and the note for the friend.

@@ -55,7 +55,7 @@ def verify_preflight() -> None:
     )
     app = create_app(settings_override=valid)
     openapi_paths = set(app.openapi().get("paths", {}).keys())
-    for required_path in ("/api/health", "/api/auth/officer-login", "/api/grievances", "/api/admin/events"):
+    for required_path in ("/api/health", "/api/auth/officer/login", "/api/grievances", "/api/admin/events"):
         if required_path not in openapi_paths:
             raise RuntimeError(f"Missing expected FastAPI route in OpenAPI schema: {required_path}")
 

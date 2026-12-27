@@ -39,9 +39,19 @@ subject and text filled in. The officer chooses: work order, reminder for a late
 - The case shows "opened in Gmail", never "sent", because the dashboard cannot see whether the officer pressed Send.
 - The automatic work order email of step 6 stays. The officers' own Gmail accounts are not connected.
 
+**"Send on WhatsApp" next to it** (asked for by the owner on 27 December, instead of Meta's Cloud API). It opens WhatsApp with
+the citizen's number and a ready message. The officer presses Send.
+- The message is in the language that the citizen chose: complaint number, status, department, one simple sentence and the
+  link to the app. Only fixed sentences, never the officer's note or the citizen's name. Unknown language: Marathi.
+- Only for a number that was confirmed by SMS code. Never for a sensitive complaint or a hidden identity, and not for a field
+  worker.
+- The case page shows the number masked. The server gives the link only when the button is pressed.
+- The case shows "opened in WhatsApp", never "sent".
+
 **Failing tests first.** For each role: what it may open, change and count, and what it may not. Wrong password, too many
 tries, stopped login, old passcode and demo token refused. Brief without AI. No map link for private cases. The Gmail text never
-holds a name or a number, and a sensitive case gives nothing but its number.
+holds a name or a number, and a sensitive case gives nothing but its number. The WhatsApp link exists only for a
+confirmed number of an ordinary case, and its text holds no name, no note and no complaint words.
 
 **Check.** The four checks, on PostgreSQL too if it is available, and screenshots of each role's first page.
 

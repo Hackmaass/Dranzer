@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.agents.nodes.policy_gate import policy_rule
+from app.agents.nodes.policy_gate import RULES_VERSION, policy_rule
 from app.agents.state import GrievanceAgentState
 from app.config import Settings
 from app.db import DatabaseRepository
-from app.services.audit_service import record_audit_event
+from app.services import ai_log, case_brief
+from app.services.ai_client import start
+from app.services.audit_service import record_audit_events
 from app.services.embedding_service import EmbeddingService
 from app.services.gemini_service import GeminiService
 from app.services.notification_service import dispatch_citizen_notification
@@ -33,7 +35,7 @@ def explain(gemini: GeminiService, state: GrievanceAgentState, *, by_ai: bool = 
 
 
 def write_explanation(repo: DatabaseRepository, settings: Settings, state: GrievanceAgentState) -> None:
-    """The AI's text for a case that is saved already. If it fails, the fixed text stays."""
+    """The AI's texts for a case that is saved already. If it fails, the fixed texts stay."""
     kind = state["category_row"]
     if kind["sensitive"] or kind["identity_hiding"] or state.get("safety_hold_reason") or not settings.has_gemini:
         return
@@ -42,24 +44,32 @@ def write_explanation(repo: DatabaseRepository, settings: Settings, state: Griev
         numbers = EmbeddingService(settings).embed_complaint(english_text=state["english_complaint_text"])
         if numbers:
             repo.update_grievance(gid, {"embedding": numbers})
-    fixed, text = state["ai_explanation"], explain(GeminiService(settings), state)
-    if text == fixed:
+    gemini = GeminiService(settings)
+    asking = start(
+        lambda: gemini.brief_case(
+            english_text=state["english_complaint_text"],
+            department=state["department_row"],
+            taluka=state["broad_location_taluka"],
+            locality=state["broad_location_locality"],
+            retrieved_cases=state.get("retrieved_cases", []),
+        )
+    )
+    fixed, text = state["ai_explanation"], explain(gemini, state)
+    lines = case_brief.read_lines(asking.result())
+    changes: dict[str, Any] = {} if text == fixed else {"ai_explanation": text}
+    if lines:
+        notes = state["case_notes"]
+        brief = case_brief.with_ai(notes["brief"], lines, settings.gemini_model)
+        changes.update(ai_summary=brief["what"], case_notes={**notes, "brief": brief})
+    if not changes:
         return
     with repo.transaction():
         # Not over a text that an officer or another run changed in the meantime.
-        if repo.update_grievance(gid, {"ai_explanation": text}, only_if={"ai_explanation": fixed}):
-            record_audit_event(
-                repo,
-                grievance_id=gid,
-                actor="AI_SYSTEM",
-                agent_or_user_name="Nivaran-Explainer",
-                model_name=settings.gemini_model,
-                confidence_score=float(state.get("confidence_score", 0.0)),
-                action="EXPLANATION_WRITTEN",
-                policy_rule_applied=policy_rule(state["policy_gate_reason"]),
-                decision_summary="Wrote a short text for the officer from the complaint and similar past cases. A suggestion, not a fact.",
-                metadata={"retrieved_cases": [c["grievance_id"] for c in state.get("retrieved_case_ids", [])]},
-            )
+        if repo.update_grievance(gid, changes, only_if={"ai_explanation": fixed}):
+            record_audit_events(repo, gid, [ai_log.explanation_written(
+                settings.gemini_model, float(state.get("confidence_score", 0.0)), policy_rule(state["policy_gate_reason"]),
+                [c["grievance_id"] for c in state.get("retrieved_case_ids", [])],
+            )])
 
 
 def make_action_explain_node(
@@ -83,7 +93,9 @@ def make_action_explain_node(
                 "sla_alert_status": state["sla_alert_status"],
             },
         ) as span_out:
-            full_explanation = explain(gemini, state, by_ai=not state.get("explain_later"))
+            fixed_text = explain(gemini, state, by_ai=False)
+            full_explanation = fixed_text if state.get("explain_later") else explain(gemini, state)
+            case_notes = {**(state.get("case_notes") or {}), "brief": case_brief.by_rules(state, cat)}
 
             # The case, its work order, the message and the audit entry are saved together. Sending comes after.
             with repo.transaction():
@@ -126,7 +138,7 @@ def make_action_explain_node(
                         "resolution_text": state.get("resolution_text"),
                         "ai_auto_closed": bool(state["ai_auto_closed"]),
                         "embedding": state.get("embedding"),
-                        "case_notes": state.get("case_notes") or {},
+                        "case_notes": case_notes,
                     },
                     vault_payload=state.get("vault_payload"),
                     attachment_id=state.get("attachment_id"),
@@ -151,51 +163,38 @@ def make_action_explain_node(
                 )
                 work_order_id = str(work_order["work_order_id"]) if work_order else None
 
-                dispatch_citizen_notification(
+                messages = dispatch_citizen_notification(
                     repo,
-                    settings,
                     grievance_id=state["grievance_id"],
                     status=state["status"],
                     identity_hiding=bool(state["identity_hiding"]),
                     department_name=dept["department_name"],
-                    phone=None if state.get("anonymous") else state.get("citizen_phone"),
-                    email=None if state.get("anonymous") else state.get("citizen_email"),
                 )
 
-                record_audit_event(
-                    repo,
-                    grievance_id=state["grievance_id"],
-                    actor="AI_SYSTEM",
-                    agent_or_user_name="Nivaran-PolicyGate-Router",
-                    model_name=state.get("sorted_by") or settings.gemini_model,
-                    confidence_score=float(state.get("confidence_score", 0.85)),
-                    action="TRIAGE_AND_ROUTE",
-                    policy_rule_applied=state["policy_gate_reason"],
-                    decision_summary=(
-                        f"Assigned to {dept['department_name']} ({dept['department_id']}); "
-                        f"status={state['status']}; ai_auto_closed={state['ai_auto_closed']}."
-                    ),
-                    metadata={
-                        "work_order_id": work_order_id,
-                        "mock_webhook_id": dept["mock_webhook_id"],
-                        "retrieved_cases": [c["grievance_id"] for c in state.get("retrieved_case_ids", [])],
-                        "duplicate_group_id": state.get("duplicate_group_id"),
-                        "priority": state.get("priority_explained"),
-                    },
+                rule = policy_rule(state["policy_gate_reason"])
+                decision = ai_log.line(
+                    ai_log.POLICY,
+                    "TRIAGE_AND_ROUTE",
+                    ai_log.decided(rule, dept, state["priority"]),
+                    model=f"{ai_log.RULES} {RULES_VERSION}",
+                    sure=float(state.get("confidence_score", 0.85)),
+                    rule=state["policy_gate_reason"],
+                    department_id=dept["department_id"],
+                    status=state["status"],
+                    ai_auto_closed=bool(state["ai_auto_closed"]),
+                    work_order_id=work_order_id,
+                    mock_webhook_id=dept["mock_webhook_id"],
+                    retrieved_cases=[c["grievance_id"] for c in state.get("retrieved_case_ids", [])],
+                    duplicate_group_id=state.get("duplicate_group_id"),
+                    priority=state.get("priority_explained"),
                 )
-
-                if state["sla_alert_status"] in {"AT_RISK", "BREACHED", "ESCALATED"}:
-                    record_audit_event(
-                        repo,
-                        grievance_id=state["grievance_id"],
-                        actor="AI_SYSTEM",
-                        agent_or_user_name="Nivaran-SLA-Watchdog",
-                        model_name="deterministic-sla-v1",
-                        confidence_score=float(state["sla_risk_score"]),
-                        action=f"SLA_{state['sla_alert_status']}_ALERT",
-                        policy_rule_applied=f"SLA_DAYS={state['sla_days']}",
-                        decision_summary=state["sla_rationale"],
-                    )
+                *before, deadline = state["ai_steps"]
+                done = [*([ai_log.work_order(work_order, dept)] if work_order else []), ai_log.citizen_told(messages)]
+                written = [] if full_explanation == fixed_text else [ai_log.explanation_written(
+                    settings.gemini_model, float(state.get("confidence_score", 0.0)), rule,
+                    [c["grievance_id"] for c in state.get("retrieved_case_ids", [])],
+                )]
+                record_audit_events(repo, state["grievance_id"], [*before, decision, deadline, *done, *written])
 
             final_summary = {
                 "grievance_id": state["grievance_id"],
@@ -205,12 +204,14 @@ def make_action_explain_node(
                 "sla_alert_status": state["sla_alert_status"],
                 "work_order_id": work_order_id,
                 "work_order_status": work_order["dispatch_status"] if work_order else "NOT_NEEDED",
+                "says": " ".join(step["decision_summary"] for step in done),
             }
             span_out.update(final_summary)
             tracer.finalize_output(final_summary)
 
             return {
                 "ai_explanation": full_explanation,
+                "case_notes": case_notes,
                 "work_order_id": work_order_id,
                 "langfuse_trace_id": tracer.trace_id,
                 "langfuse_trace_url": tracer.trace_url,

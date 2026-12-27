@@ -48,8 +48,8 @@ def test_a_question_becomes_an_answered_case_after_a_clear_yes(client, citizen_h
     assert repo.list_work_orders(grievance_id=case["grievance_id"]) == [], "nobody is sent out for a question"
     gid = case["grievance_id"]
     assert buttons(done) == [f"helped:{gid}", f"not_helped:{gid}"] and done["case"]["answered"] is True
-    log = [e for e in repo.list_audit_logs(grievance_id=gid) if e["actor"] == "AI_SYSTEM"]
-    assert log and "INFORMATION_ANSWERED" in log[0]["policy_rule_applied"]
+    policy = next(e for e in repo.list_audit_logs(grievance_id=gid) if e["action"] == "TRIAGE_AND_ROUTE")
+    assert policy["actor"] == "AI_SYSTEM" and "INFORMATION_ANSWERED" in policy["policy_rule_applied"]
 
 
 def test_the_person_says_whether_the_answer_helped(talk, settings, monkeypatch, repo):

@@ -7,6 +7,7 @@ from typing import Any
 from app.agents.state import GrievanceAgentState
 from app.config import Settings
 from app.db import DatabaseRepository
+from app.services import ai_log
 from app.services.embedding_service import EmbeddingService
 from app.services.incident_service import same_incident
 from app.services.observability import TraceSession
@@ -128,7 +129,13 @@ def make_rag_duplicate_node(
                             {"duplicate_group_id": duplicate_group_id},
                         )
 
+            model = settings.gemini_embedding_model if embedding and settings.has_gemini else "word and place comparison"
+            found = [ai_log.similar_cases(retrieved_refs, model=model, private=private)]
+            if strong_dups:
+                found.append(ai_log.duplicate_suggested(strong_dups, model=model))
+
             out = {
+                "ai_steps": [*(state.get("ai_steps") or []), *found],
                 "embedding": embedding,
                 "retrieved_cases": hist_matches,
                 "retrieved_case_ids": retrieved_refs,
@@ -142,6 +149,7 @@ def make_rag_duplicate_node(
                     "duplicate_group_id": duplicate_group_id,
                     "duplicate_cluster_size": cluster_size,
                     "duplicate_candidate_ids": candidate_ids,
+                    "says": ai_log.talk(found, to="Policy Agent, please decide."),
                 }
             )
             return out

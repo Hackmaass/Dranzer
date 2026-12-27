@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import itertools
 import os
+import socket
 from urllib.parse import urlparse
 import uuid
 
@@ -12,9 +14,23 @@ from fastapi.testclient import TestClient
 from app.config import Settings
 from app.db import DatabaseRepository
 from app.main import create_app
+from app.services import officer_accounts
 
 # Tests must not depend on, or spend, the keys in a developer's own .env.
 Settings.model_config["env_file"] = None
+
+
+@pytest.fixture(autouse=True)
+def no_internet(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test can call somebody, send something or spend money, even with real keys in this computer's environment."""
+    real = socket.getaddrinfo
+
+    def only_this_computer(host, *more, **named):
+        if host not in (None, "localhost", "127.0.0.1", "::1"):
+            raise socket.gaierror(f"Tests have no internet: {host}")
+        return real(host, *more, **named)
+
+    monkeypatch.setattr(socket, "getaddrinfo", only_this_computer)
 
 
 def _throwaway_postgres() -> str:
@@ -88,10 +104,17 @@ def repo(settings: Settings, request: pytest.FixtureRequest):
         with store._pool.connection() as conn:
             conn.execute(
                 "TRUNCATE grievances, citizen_vault, citizen_accounts, duplicate_groups, work_orders, audit_logs,"
-                " notifications_outbox, media_attachments, submission_keys, supervisor_alerts, citizen_chats CASCADE"
+                " notifications_outbox, media_attachments, submission_keys, supervisor_alerts, citizen_chats,"
+                " officer_accounts, officer_sessions CASCADE"
             )
     yield store
     store.close()
+
+
+@pytest.fixture(autouse=True)
+def _quick_passwords(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Real passwords are slow to check on purpose. ``test_officer_accounts`` checks the real cost."""
+    monkeypatch.setattr(officer_accounts, "COST", (16, 1, 1))
 
 
 @pytest.fixture(autouse=True)
@@ -132,8 +155,25 @@ def citizen_headers(client: TestClient) -> dict[str, str]:
 
 @pytest.fixture()
 def officer_headers(client: TestClient, settings: Settings) -> dict[str, str]:
-    tok = client.post(
-        "/api/auth/officer-login",
-        json={"passcode": settings.demo_officer_passcode},
-    ).json()["access_token"]
-    return {"Authorization": f"Bearer {tok}"}
+    """The head of the district, who sees and does everything."""
+    answer = client.post(
+        "/api/auth/officer/login", json={"username": "collector", "password": settings.demo_officer_passcode}
+    )
+    assert answer.status_code == 200, answer.text
+    return {"Authorization": f"Bearer {answer.json()['access_token']}"}
+
+
+@pytest.fixture()
+def login(repo: DatabaseRepository, settings: Settings):
+    """``login("tahsildar", taluka="Mukhed")`` makes such an officer. ``want``: "headers", "officer" or "both"."""
+    numbers = itertools.count(1)
+
+    def make(role: str, *, full_name: str = "Test Officer", want: str = "headers", **limits: str):
+        account, password = officer_accounts.make(
+            repo, full_name=full_name, username=f"{role}-{next(numbers)}", role=role, created_by="test", **limits
+        )
+        token, account = officer_accounts.sign_in(repo, settings, account["username"], password)
+        headers = {"Authorization": f"Bearer {token}"}
+        return {"headers": headers, "officer": account, "both": (account, headers)}[want]
+
+    return make

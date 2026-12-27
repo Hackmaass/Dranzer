@@ -66,6 +66,97 @@ export interface RetrievedCaseRef {
   similarity?: number;
 }
 
+export type Role = "district_head" | "grievance_officer" | "tahsildar" | "department_officer" | "field_worker";
+
+/** What a role may do. The server checks every one of them again. */
+export type May =
+  | "start"
+  | "order"
+  | "contact"
+  | "field"
+  | "sort"
+  | "move"
+  | "resolve"
+  | "groups"
+  | "supervise"
+  | "accounts";
+
+export interface Officer {
+  officer_id: string;
+  username: string;
+  full_name: string;
+  role: Role;
+  role_title: string;
+  department_id: string | null;
+  department_name: string | null;
+  taluka: string | null;
+  may: May[];
+  must_change_password: boolean;
+}
+
+/** One line of the page "Logins". */
+export interface OfficerLogin extends Officer {
+  active: boolean;
+  created_at: string;
+  last_login_at: string | null;
+}
+
+/** The password is in this answer and nowhere else. */
+export interface NewLogin {
+  officer: OfficerLogin;
+  password: string;
+}
+
+export interface FieldWorker {
+  officer_id: string;
+  full_name: string;
+  open_cases: number;
+}
+
+/** What a field worker sees of a case. The words are in the language of the page. */
+export interface FieldCase {
+  grievance_id: string;
+  state: "given" | "started" | "done";
+  service: string;
+  place: string;
+  taluka: string;
+  due: string;
+  late: boolean;
+  urgent: boolean;
+  private: boolean;
+  words: string;
+  photo: boolean;
+  after_photo: boolean;
+  instruction: string;
+  note: string;
+}
+
+/** The case in short answers. "by" is the AI model, or "fixed rules". */
+export interface CaseBrief {
+  what: string;
+  where: string;
+  since: string;
+  affected: string;
+  danger: string;
+  missing: string[];
+  first_step: string;
+  by: string;
+}
+
+/** A detail that an officer can ask the citizen for. */
+export type Detail = "place" | "since";
+
+export interface FieldState {
+  officer_id: string;
+  name: string;
+  state: "given" | "started" | "done";
+  instruction?: string | null;
+  note?: string | null;
+  given_at?: string | null;
+  started_at?: string | null;
+  done_at?: string | null;
+}
+
 export interface Grievance {
   grievance_id: string;
   vault_id: string | null;
@@ -112,6 +203,18 @@ export interface Grievance {
   dispute_count: number;
   created_at: string;
   updated_at: string;
+  case_notes?: {
+    brief?: CaseBrief;
+    /** The question that the chat asked, and the answer. */
+    asked?: Array<{ question: string; answer: string }>;
+    suggestion?: "NOT_A_COMPLAINT";
+    /** What an officer asked and the citizen has not answered yet. */
+    question?: Detail;
+  };
+  /** The field worker who has the case, and how far the work is. */
+  field?: FieldState | null;
+  /** Other reports that are probably about the same problem. */
+  linked_reports?: number;
 }
 
 export interface FullPrecedentCase extends HistoricalGrievance {
@@ -156,6 +259,11 @@ export interface FullTicketDossier {
     masked_email: string | null;
     identity_protected: boolean;
   };
+  /** The citizen's number, only masked. "checked": proved with a code by SMS. */
+  contact: { masked_phone: string | null; checked: boolean; whatsapp: boolean };
+  /** Never for a private case or a hidden name. */
+  map_link: string | null;
+  work_order_email: string;
   historical_precedents: FullPrecedentCase[];
   duplicate_cluster: DuplicateGroup | null;
   work_orders: WorkOrder[];
@@ -383,6 +491,7 @@ export interface WorkOrder {
   department_id: string;
   mock_webhook_id: string;
   dispatch_status: string;
+  webhook_payload?: { sent_by?: "webhook" | "email" | "simulation" };
   created_by: string;
   created_at: string;
 }
@@ -436,7 +545,7 @@ async function fetchWithAuthRetry(
   token: string | null,
   init: RequestInit = {}
 ): Promise<Response> {
-  const requiresSessionTracking = Boolean(token) && !path.startsWith("/api/auth/");
+  const requiresSessionTracking = Boolean(token);
   let originBridge: AuthSessionBridge | null = null;
   let originSessionId = -1;
   if (requiresSessionTracking) {
@@ -481,16 +590,84 @@ async function request<T>(
   if (!res.ok) {
     throw new Error(await parseErrorMessage(res));
   }
-  return (await res.json()) as T;
+  return (res.status === 204 ? undefined : await res.json()) as T;
 }
 
 export const api = {
-  loginOfficer: (passcode: string) =>
-    request<{ access_token: string; display_name: string }>(
-      "/api/auth/officer-login",
-      null,
-      { method: "POST", body: JSON.stringify({ passcode }) }
-    ),
+  // ---------------------------------------------------------------- the officer's own login
+  signIn: (username: string, password: string) =>
+    request<{ access_token: string; expires_at: string; officer: Officer }>("/api/auth/officer/login", null, {
+      method: "POST",
+      body: JSON.stringify({ username, password }),
+    }),
+  whoAmI: (token: string) => request<Officer>("/api/auth/officer/me", token),
+  signOut: (token: string) => fetchWithAuthRetry("/api/auth/officer/logout", token, { method: "POST" }),
+  choosePassword: (token: string, current_password: string, new_password: string) =>
+    request<{ changed: boolean }>("/api/auth/officer/password", token, {
+      method: "POST",
+      body: JSON.stringify({ current_password, new_password }),
+    }),
+
+  // ---------------------------------------------------------------- logins, only for the head of the district
+  getLogins: (token: string) => request<OfficerLogin[]>("/api/admin/officers", token),
+  makeLogin: (
+    token: string,
+    person: { full_name: string; username: string; role: Role; department_id: string | null; taluka: string | null }
+  ) => request<NewLogin>("/api/admin/officers", token, { method: "POST", body: JSON.stringify(person) }),
+  makeStarterTeam: (token: string) =>
+    request<NewLogin[]>("/api/admin/officers/starter-team", token, { method: "POST" }),
+  changeLogin: (
+    token: string,
+    officerId: string,
+    changes: Partial<Pick<OfficerLogin, "full_name" | "role" | "department_id" | "taluka" | "active">>
+  ) =>
+    request<OfficerLogin>(`/api/admin/officers/${officerId}`, token, {
+      method: "PATCH",
+      body: JSON.stringify(changes),
+    }),
+  giveNewPassword: (token: string, officerId: string) =>
+    request<{ password: string }>(`/api/admin/officers/${officerId}/password`, token, { method: "POST" }),
+
+  // ---------------------------------------------------------------- work in the field
+  getFieldWorkers: (token: string, departmentId: string) =>
+    request<FieldWorker[]>(`/api/admin/field-workers?department_id=${encodeURIComponent(departmentId)}`, token),
+  /** Without an officer the work is taken back. */
+  giveToFieldWorker: (token: string, id: string, officer_id: string | null, instruction = "") =>
+    request<Grievance>(`/api/grievances/${id}/field-worker`, token, {
+      method: "PATCH",
+      body: JSON.stringify({ officer_id, instruction }),
+    }),
+  getMyWork: (token: string, language: string) =>
+    request<FieldCase[]>(`/api/field/cases?language=${language}`, token),
+  startMyWork: (token: string, id: string, language: string) =>
+    request<FieldCase>(`/api/field/cases/${id}/start?language=${language}`, token, { method: "POST" }),
+  finishMyWork: (
+    token: string,
+    id: string,
+    language: string,
+    report: { note: string; after_attachment_id?: string }
+  ) =>
+    request<FieldCase>(`/api/field/cases/${id}/done?language=${language}`, token, {
+      method: "POST",
+      body: JSON.stringify(report),
+    }),
+
+  // ---------------------------------------------------------------- other programs, with everything filled in
+  openInGmail: (token: string, id: string, email: { kind: "work_order" | "reminder" | "question"; to?: string }) =>
+    request<{ url: string }>(`/api/admin/grievances/${id}/gmail`, token, {
+      method: "POST",
+      body: JSON.stringify(email),
+    }),
+  openInWhatsApp: (token: string, id: string) =>
+    request<{ url: string }>(`/api/admin/grievances/${id}/whatsapp`, token, { method: "POST" }),
+
+  /** The question appears in the citizen's chat. */
+  askCitizen: (token: string, id: string, about: Detail) =>
+    request<void>(`/api/admin/grievances/${id}/ask`, token, { method: "POST", body: JSON.stringify({ about }) }),
+
+  /** A computer voice calls the citizen. In test mode nobody is called. */
+  callCitizen: (token: string, id: string) =>
+    request<{ status: string; words: string }>(`/api/admin/grievances/${id}/call`, token, { method: "POST" }),
 
   getDistrict: () => request<District>("/api/district", null),
   getCategories: (token: string) => request<Category[]>("/api/categories", token),

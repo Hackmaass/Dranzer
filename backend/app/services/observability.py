@@ -7,7 +7,7 @@ field stays private until someone decides that it is safe.
 from __future__ import annotations
 
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from functools import lru_cache
 import threading
 from typing import Any
@@ -15,6 +15,7 @@ import uuid
 
 from langfuse import Langfuse
 from langfuse.span_filter import is_langfuse_span
+from opentelemetry.context import Context, attach, detach
 
 from app.config import Settings
 from app.security import scrub_dict_for_trace
@@ -68,10 +69,10 @@ _SAFE = frozenset(
     confidence_score category_sensitive category_identity_hiding auto_resolution_allowed human_review_required
     ai_auto_closed policy_rule rules_version location_precision retrieved_case_ids duplicate_group_id
     duplicate_cluster_size duplicate_candidate_ids sla_days due_at sla_risk_score sla_alert_status
-    work_order_id work_order_status explained_by_model sorted_by""".split()
+    work_order_id work_order_status explained_by_model sorted_by says""".split()
 )
 # What the problem is about and where. For a private case even this says too much.
-_HINTS = frozenset({"category_id", "service", "department_id", "taluka", "priority_points", "language"})
+_HINTS = frozenset({"category_id", "service", "department_id", "taluka", "priority_points", "language", "says"})
 
 
 def safe_for_trace(payload: dict[str, Any], *, private: bool = False) -> dict[str, Any]:
@@ -92,9 +93,19 @@ class TraceSession:
         self._client = connect(settings)
         self._root_cm: Any = None
         self._root_span: Any = None
+        self._request: Any = None
+
+    def _publish(self) -> None:
+        """Every step says it. The steps travel in several parcels, and in one copy that Langfuse keeps, a later
+        parcel without the mark makes the trace private again."""
+        if self._client is not None and not self.private:
+            with suppress(Exception):
+                self._client.set_current_trace_as_public()
 
     def __enter__(self) -> TraceSession:
         if self._client is not None:
+            # The web server makes a step of its own around every request. It is not sent, so ours starts a new trace.
+            self._request = attach(Context())
             try:
                 self._root_cm = self._client.start_as_current_observation(
                     name="nivaran_grievance_pipeline",
@@ -103,8 +114,7 @@ class TraceSession:
                     metadata={"project": "HackFusion-4.0", "brand": "Nivaran"},
                 )
                 self._root_span = self._root_cm.__enter__()
-                if not self.private:
-                    self._client.set_current_trace_as_public()
+                self._publish()
                 tid = self._client.get_current_trace_id()
                 if tid:
                     self.trace_id = tid
@@ -115,6 +125,14 @@ class TraceSession:
         return self
 
     def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        try:
+            self._close()
+        finally:
+            if self._request is not None:
+                detach(self._request)
+                self._request = None
+
+    def _close(self) -> None:
         if self._root_cm is not None:
             try:
                 self._root_cm.__exit__(None, None, None)  # The error text could quote the citizen.
@@ -151,6 +169,7 @@ class TraceSession:
                 input=safe_in,
             )
             obs = cm.__enter__()
+            self._publish()
         except Exception:
             cm = None
             obs = None

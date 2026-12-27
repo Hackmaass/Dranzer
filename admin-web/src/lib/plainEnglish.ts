@@ -76,22 +76,50 @@ export function formatTimeLeft(g: Grievance): { text: string; className: string;
   };
 }
 
-/** One sentence: why did the system stop and ask a person? */
+/** What the AI wrote is a help for the officer, never a fact. The same words everywhere. */
+export const AI_LABEL = "AI suggestion, not verified";
+
+/** One sentence: why does the case wait, or why did it not have to wait? */
 export function whyHeld(g: Grievance): string {
   const reason = g.policy_gate_reason || "";
   if (g.status === "Disputed") return "The citizen says the problem is not fixed.";
-  if (reason.includes("OFFICER_CORRECTED_CATEGORY")) return "An officer changed the category. Start the work when ready.";
-  if (reason.includes("SAFETY_SCREEN_HOLD"))
-    return "The complaint mentions possible danger, so an officer must decide.";
   if (reason.includes("INTEGRITY_HOLD"))
     return "The complaint mentions a bribe or corruption. Read it before the department receives it.";
+  if (reason.includes("SAFETY_SCREEN_HOLD"))
+    return "The complaint mentions possible danger, so an officer must decide.";
+  if (reason.includes("INFORMATION_ANSWERED")) return "A simple question. It was answered from the official list.";
+  if (reason.includes("OFFICER_CORRECTED_CATEGORY")) return "An officer changed the category. Start the work when ready.";
+  if (reason.includes("INTEGRITY_RELEASED")) return "The supervisor has read the complaint about a bribe and released it.";
+  if (reason.includes("URGENT_REVIEW")) return "Somebody may need help right now, so an officer must look first.";
   if (g.sensitive) return "This is a sensitive complaint, so an officer must decide.";
-  if (g.identity_hiding) return "The person asked to stay anonymous, so an officer must decide.";
   if (reason.includes("LOW_CONFIDENCE_HOLD")) return "The AI was not sure of the category. Please check it.";
   if (reason.includes("DUPLICATE_CLUSTER_ALERT")) return "Similar reports exist nearby. Check whether they are the same problem.";
   if (isAutoRouted(g)) return "Routine case. It was sent to the department automatically.";
   return "An officer needs to check this case.";
 }
+
+const MOODS: Record<string, string> = {
+  Calm: "calm",
+  Neutral: "calm",
+  Concerned: "worried",
+  Frustrated: "angry",
+  Urgent: "needs help fast",
+  Distressed: "very upset",
+};
+/** How the citizen sounds, as the AI heard it. */
+export const moodOf = (g: Grievance): string => MOODS[g.sentiment ?? ""] ?? (g.sentiment || "not known").toLowerCase();
+
+/** The warning about the deadline. Null while there is nothing to warn about. */
+export function lateAlert(g: Grievance): { label: string; className: string } | null {
+  if (!isLate(g)) return null;
+  if (g.sla_alert_status === "BREACHED") return { label: "Deadline missed", className: "bg-rose-50 text-rose-700" };
+  return {
+    label: g.sla_alert_status === "ESCALATED" ? "Deadline is close" : "May run late",
+    className: "bg-amber-50 text-amber-700",
+  };
+}
+
+export const maybeNoComplaint = (g: Grievance): boolean => g.case_notes?.suggestion === "NOT_A_COMPLAINT";
 
 export function formatLocationPlain(g: Grievance): {
   headline: string;
@@ -170,7 +198,13 @@ export function explainPolicyInPlainEnglish(g: Grievance, category?: Category): 
       }). Auto-closure is locked off; requires manual inspection and field confirmation.`
     );
   }
-  if (reason.includes("MANDATORY_HUMAN_REVIEW") || g.sensitive || g.identity_hiding) {
+  if (reason.includes("INFORMATION_ANSWERED")) {
+    return (
+      "A simple question, answered from the official department list after the citizen agreed. No work order is needed. " +
+      "The citizen can still say that the answer did not help, and then an officer looks at it."
+    );
+  }
+  if (reason.includes("MANDATORY_HUMAN_REVIEW") || g.sensitive) {
     return (
       `${catName} is flagged as sensitive / identity-protected in the Category Policy Master. ` +
       `Complainant details remain locked under alias ${g.anonymized_alias || "ANON"}, exact GPS is hidden ` +
@@ -374,12 +408,16 @@ const DELIVERY: Record<string, string> = {
   LIVE_SENT: "Sent",
   UNKNOWN: "No answer, it may have arrived",
   COMPLETED: "Work done",
+  IN_APP: "Shown in the app",
+  CALLING: "Calling now",
+  ANSWERED: "Picked up",
+  NOT_REACHED: "Nobody picked up",
 };
 
 /** The server stores SMS and calls under one code; the message text says which it was. */
 export function formatChannel(channel: string, body = ""): string {
   if (body.startsWith("[SMS")) return "SMS";
-  if (body.startsWith("[Twilio Voice Call]")) return "Phone call";
+  if (channel === "CALL" || body.startsWith("[Twilio Voice Call]")) return "Phone call";
   if (channel.startsWith("WHATSAPP")) return "WhatsApp";
   if (channel.startsWith("EMAIL")) return "Email";
   return "App";

@@ -8,29 +8,20 @@ import pytest
 
 from app.routers import admin
 from app.security import AuthenticatedUser
+from app.services import officer_accounts
+from app.services.event_bus import get_event_bus
 from tests.test_known_gaps import submit
-
-PASSCODES = "D002:water-desk-passcode-01, D016:police-desk-passcode-01"
 
 
 @pytest.fixture()
-def desk(client, settings, monkeypatch):
-    """Sign in with a desk's own passcode. The department comes from the passcode, never from the request."""
-    monkeypatch.setattr(settings, "department_officer_passcodes", PASSCODES)
-
-    def sign_in(passcode: str) -> dict[str, str]:
-        res = client.post(
-            "/api/auth/officer-login", json={"passcode": passcode, "department_id": "D016"}
-        )
-        assert res.status_code == 200, res.text
-        return {"Authorization": f"Bearer {res.json()['access_token']}"}
-
-    return sign_in
+def desk(login):
+    """An officer of one department."""
+    return lambda department_id: login("department_officer", department_id=department_id)
 
 
 @pytest.fixture()
 def water(desk):
-    return desk("water-desk-passcode-01")
+    return desk("D002")
 
 
 @pytest.fixture()
@@ -118,14 +109,14 @@ def test_own_cases_work_and_can_be_handed_over(client, water, water_case):
 
 def test_police_and_supervisor_can_open_the_police_case(client, desk, officer_headers, police_case):
     path = f"/api/admin/grievances/{police_case['grievance_id']}/full"
-    assert client.get(path, headers=desk("police-desk-passcode-01")).status_code == 200
+    assert client.get(path, headers=desk("D016")).status_code == 200
     assert client.get(path, headers=officer_headers).status_code == 200
 
 
 def test_only_a_supervisor_moves_a_private_case(client, desk, officer_headers, police_case):
     path = f"/api/grievances/{police_case['grievance_id']}/assign"
     body = {"assigned_officer": "Roads engineer", "department_id": "D001", "reason": "Wrong desk"}
-    assert client.patch(path, headers=desk("police-desk-passcode-01"), json=body).status_code == 403
+    assert client.patch(path, headers=desk("D016"), json=body).status_code == 403
     assert client.patch(path, headers=officer_headers, json=body).status_code == 200
 
 
@@ -158,30 +149,22 @@ def test_demo_cases_and_sweep_details_stay_with_the_supervisor(client, water, po
     [("D002", "D002", True), ("D016", "D002", False), (None, "D002", False), ("D016", None, True), (None, None, True)],
 )
 def test_live_events_are_filtered(event_department, department, shown):
-    officer = AuthenticatedUser(user_id="o", role="officer", display_name="o", department_id=department)
-    event = {"data": {"department_id": event_department} if event_department else {}}
+    role = "department_officer" if department else "district_head"
+    officer = AuthenticatedUser(user_id="o", role="officer", display_name="o", officer_role=role, department_id=department)
+    event = get_event_bus().publish("x", cases=[{"department_id": event_department}] if event_department else [])
     assert admin.event_visible(officer, event) is shown
 
 
-def test_desk_passcodes_are_checked_on_a_live_server(settings):
-    live = settings.model_copy(
-        update={
-            "app_env": "production",
-            "citizen_otp_provider": "twilio",
-            "demo_officer_passcode": "strong-supervisor-passcode-01",
-            "database_url": "postgresql://db.invalid/nivaran",
-        }
-    )
-    live.model_copy(update={"department_officer_passcodes": PASSCODES}).validate_security_config()
-    for bad in (
-        "D002:short",
-        "D002",
-        "D002:strong-supervisor-passcode-01",
-        "D002:the-same-long-passcode, D016:the-same-long-passcode",
-    ):
-        with pytest.raises(RuntimeError, match="DEPARTMENT_OFFICER_PASSCODES"):
-            live.model_copy(update={"department_officer_passcodes": bad}).validate_security_config()
-
-
-def test_a_department_name_is_not_a_passcode(client, desk):
-    assert client.post("/api/auth/officer-login", json={"passcode": "D002"}).status_code == 401
+def test_the_department_comes_from_the_login_and_never_from_the_request(client, desk, repo):
+    """Neither the department's number nor an extra field in the request opens a desk."""
+    desk("D002")
+    name = next(o["username"] for o in repo.list_officers() if o["department_id"] == "D002")
+    for body in ({"username": "D002", "password": "D002"}, {"username": name, "password": "D002", "department_id": "D002"}):
+        assert client.post("/api/auth/officer/login", json=body).status_code == 401
+    known = next(o for o in repo.list_officers() if o["username"] == name)
+    password = officer_accounts.reset_password(repo, known)
+    answer = client.post(
+        "/api/auth/officer/login",
+        json={"username": name, "password": password, "department_id": "D016", "role": "district_head"},
+    ).json()
+    assert (answer["officer"]["department_id"], answer["officer"]["role"]) == ("D002", "department_officer")

@@ -33,10 +33,9 @@ from app.routers.grievances import (
 )
 from app.schemas import ChatRequest, DisputeRequest, GrievanceSubmitRequest, IntakeDraftRequest, IntakeDraftResponse
 from app.security import AuthenticatedUser, scrub_pii, to_auth_uuid
-from app.services import chat_question, chat_words, chat_writer, geo_service, sarvam_service
+from app.services import ai_log, chat_question, chat_words, chat_writer, geo_service, missing_detail, sarvam_service
 from app.services.ai_client import first_answer, start
 from app.services.audit_service import record_audit_event
-from app.services.case_lifecycle import FIXED_STATUSES
 from app.services.chat_rules import (
     about,
     corrects_place_or_time,
@@ -44,7 +43,9 @@ from app.services.chat_rules import (
     guess_intent,
     is_named_place,
     meant_something_else,
+    names_village,
     place_in,
+    place_told,
     said,
     says_but,
     says_nothing,
@@ -65,6 +66,7 @@ from app.services.gemini_service import GeminiService
 from app.services.information_service import asks_for_office, may_be_saved
 from app.services.local_names import department_name, service_name, taluka_name
 from app.services.media_service import decode_audio_payload
+from app.services.priority_service import explain_priority
 from app.services.routing_service import (
     NO_MATCH,
     alleges_corruption,
@@ -74,6 +76,7 @@ from app.services.routing_service import (
     suggest_route,
 )
 from app.services.sorting_service import Danger, Reading, check_danger, read_words, which_office
+from app.services.stages import FIXED_STATUSES, due_of, is_late, stage_of
 from app.services.tts_service import SpeechUnavailable, TTSService
 
 logger = logging.getLogger(__name__)
@@ -84,6 +87,7 @@ _QUESTIONS = ("what", "detail", "here", "place", "landmark", "since")
 _MOST_QUESTIONS = 3
 _DETAILS = ("detail", "here", "place", "landmark", "taluka", "since")  # The answer is not a new problem.
 _IDLE = ("hello", "", "joke", "stopped", "save")
+_ABOUT_A_CASE = ("fixed", "officer_asks")  # The open question is about a case that exists already.
 _KEEP_MESSAGES = 200
 _KEEP_ANSWERS = 20
 _DRAFT_HOURS = 12  # After that a new message is not taken as the answer to yesterday's question.
@@ -126,6 +130,7 @@ _EXPECTED = {
     "change": _CONFIRM,
     "offer": _CONFIRM,
     "fixed": ("fixed", "not_fixed", "problem", "status", "question", "greeting"),
+    "officer_asks": ("answer", "unknown", "problem", "status", "question", "stop"),
 }
 # After a question that the AI chose. Measured on 16 made-up answers: 13 right, and 8 with the words above.
 _AFTER_ITS_QUESTION = {
@@ -133,9 +138,6 @@ _AFTER_ITS_QUESTION = {
     "answer": "Answers this question",
     "unknown": "Does not answer it: does not know, does not want to say, or tells us to look ourselves",
     "adds": "Tells about another problem instead",
-}
-_STAGES = {
-    "Closed": "closed", "Resolved": "fixed", "Auto-Resolved": "fixed", "Disputed": "reopened", "In Progress": "working",
 }
 
 
@@ -152,6 +154,10 @@ def _cut(text: str, longest: int) -> str:
     return text if len(text) <= longest else text[:longest].rsplit(" ", 1)[0].rstrip(" ,.") + "…"
 
 
+def _sentence(text: str) -> str:
+    return text[:1].upper() + text[1:].rstrip(" .।!,")
+
+
 def _blank_draft() -> dict[str, Any]:
     return {
         "id": uuid.uuid4().hex, "start": "",
@@ -160,11 +166,13 @@ def _blank_draft() -> dict[str, Any]:
         "spot": False,  # The taluka came from the phone's position.
         "elsewhere": False, "refused": False,
         "photo": "", "seen": "",
+        "heard_by": [],  # The model that wrote down each spoken message.
         "danger": [], "danger_id": None, "found_by": None, "private": False, "agreed": False,
         "clear": False, "joke": False, "hide_name": False,
         "asked": [], "repeated": [], "unknown": [], "felt": False,
         "chosen": False,  # The AI has had its turn to choose a question.
-        "question": "", "picks": [], "answer": "",
+        "question": "", "question_by": "", "picks": [], "answer": "",
+        "kind": "",  # The official type of the first clear reading, for the card. At the yes the server sorts again.
         "asks": {},  # Not a complaint: a question with its official answer, which the person may have saved.
     }
 
@@ -180,6 +188,7 @@ def _new_state(user: AuthenticatedUser, language: str) -> dict[str, Any]:
         "question": hello,
         "draft": None,
         "about": "",  # The case we asked "is it fixed?" about.
+        "told": {},  # Case -> the last news that the person has read here.
         "hide_name": False,
     }
 
@@ -230,9 +239,51 @@ def _search_numbers(draft: Future[IntakeDraftResponse], cfg: Settings, categorie
 
 
 # ------------------------------------------------------------------ what the router calls
-def history(user: AuthenticatedUser, language: str, repo: DatabaseRepository) -> list[dict[str, Any]]:
-    saved = repo.get_chat(to_auth_uuid(user.user_id))
-    return (saved[1] if saved else _new_state(user, language))["messages"]
+def history(user: AuthenticatedUser, language: str, cfg: Settings, repo: DatabaseRepository) -> list[dict[str, Any]]:
+    """The conversation. What changed on a case since the last look is told in it, so nobody has to ask."""
+    owner = to_auth_uuid(user.user_id)
+    guard = _lock_of(owner)
+    free = guard.lock.acquire(blocking=False)
+    try:
+        version, state = repo.get_chat(owner) or (0, _new_state(user, language))
+        before = state["messages"]
+        if not free or not _tell_news(state, user, language, cfg, repo):  # Not free: a message is being answered.
+            return before
+        return state["messages"] if repo.save_chat(owner, state, version) else before
+    finally:
+        if free:
+            guard.lock.release()
+
+
+def _news_of(case: dict[str, Any]) -> str:
+    """What there is to tell about a case now. The chat speaks up by itself when this changes."""
+    stage, asked = stage_of(case), (case.get("case_notes") or {}).get("question")
+    if asked and stage not in ("fixed", "closed"):
+        return f"asks_{asked}"
+    return "late" if is_late(case) and stage in ("received", "working") else stage
+
+
+def _tell_news(state: dict[str, Any], user: AuthenticatedUser, language: str, cfg: Settings, repo: DatabaseRepository) -> bool:
+    """Every change of a case appears once. True when ``state`` has to be saved."""
+    cases = {c["grievance_id"]: c for c in repo.list_grievances_by_auth_user(to_auth_uuid(user.user_id))}
+    now = {gid: _news_of(case) for gid, case in cases.items()}
+    told: dict[str, str] = state.setdefault("told", {})
+    unknown = now.keys() - told.keys()  # Older than this list. Nobody wants ten old messages at once.
+    told.update({gid: now[gid] for gid in unknown})
+    changed = [gid for gid in now if told[gid] != now[gid]]
+    last = datetime.fromisoformat(state["messages"][-1]["at"])
+    fresh = datetime.now(timezone.utc) - last < timedelta(hours=_DRAFT_HOURS)
+    if changed and fresh and state["draft"] and state["step"] not in ("", "hello", "stopped", *_ABOUT_A_CASE):
+        changed = []  # In the middle of a complaint. The buttons of its last question must stay the last ones.
+    for gid in sorted(changed, key=lambda gid: now[gid].startswith(("fixed", "asks_"))):  # A question comes last: it has buttons.
+        if state["step"] in _ABOUT_A_CASE:
+            state.update(step="", about="", question="")  # A later "yes" must not close a case that is no longer on the screen.
+        body = ChatRequest(message_id=f"news-{uuid.uuid4().hex}", language=language, button=f"status:{gid}")  # type: ignore[arg-type]
+        turn = _Turn(body, user, cfg, repo, state)
+        turn._show_case(cases[gid])
+        state["messages"] = [*state["messages"], turn.reply_message()][-_KEEP_MESSAGES:]
+        told[gid] = now[gid]
+    return bool(unknown or changed)
 
 
 def erase(user: AuthenticatedUser, repo: DatabaseRepository) -> None:
@@ -249,7 +300,9 @@ def answer(body: ChatRequest, user: AuthenticatedUser, cfg: Settings, repo: Data
         if ids is not None:
             messages = [m for m in state["messages"] if m["id"] in ids]
         else:
-            messages = _Turn(body, user, cfg, repo, state).run()
+            turn = _Turn(body, user, cfg, repo, state)
+            messages = turn.run()
+            state.setdefault("told", {}).update(turn.shown)
             state["messages"] = [*state["messages"], *messages][-_KEEP_MESSAGES:]
             state["answers"] = [*state["answers"], [body.message_id, [m["id"] for m in messages]]][-_KEEP_ANSWERS:]
             if not repo.save_chat(owner, state, version):
@@ -281,8 +334,10 @@ class _Turn:
         self.owner = to_auth_uuid(user.user_id)
         self.categories = repo.get_categories()
         self.mine: dict[str, Any] | None = None
+        self.heard_by = ""  # The model that wrote down this message, if it was spoken.
         self.parts: list[str] = []  # The sentences of the reply.
         self.reply: dict[str, Any] = {}  # Buttons, help numbers and cards of the reply.
+        self.shown: dict[str, str] = {}  # Case -> what the reply says about it.
         if state["draft"]:
             state["draft"] = {**_blank_draft(), **state["draft"]}  # It may come from an older version of this file.
         last = state["messages"][-1]
@@ -308,7 +363,7 @@ class _Turn:
     def open_draft(self) -> dict[str, Any] | None:
         """The complaint we are talking about right now."""
         draft = self.draft
-        return draft if draft and draft["words"] and self.step not in _IDLE and self.step != "fixed" else None
+        return draft if draft and draft["words"] and self.step not in (*_IDLE, *_ABOUT_A_CASE) else None
 
     @property
     def complaint(self) -> dict[str, Any] | None:
@@ -355,16 +410,18 @@ class _Turn:
             if text:
                 self._write_mine(text, voice=True)
                 self._said(text)
+                if self.heard_by and self.draft:
+                    self.draft["heard_by"].append(self.heard_by)
         else:
             text = self._clean(body.text)
             self._write_mine(text)
             self._said(text)
+        return [message for message in (self.mine, self.reply_message()) if message]
+
+    def reply_message(self) -> dict[str, Any]:
         text = " ".join(self.parts)
         spoken = chat_words.aloud(self.reply.pop("say", "") or text)
-        helper = _message(
-            f"{body.message_id}-a", "helper", text, say=spoken if spoken != text else None, **self.reply
-        )
-        return [message for message in (self.mine, helper) if message]
+        return _message(f"{self.body.message_id}-a", "helper", text, say=spoken if spoken != text else None, **self.reply)
 
     def _clean(self, text: str) -> str:
         """Without phone numbers, e-mail addresses and names. They reach no model and no officer's screen."""
@@ -375,18 +432,22 @@ class _Turn:
     def _listen(self) -> str | None:
         """The recording as text. None: nothing was heard, and the reply already says so."""
         clip = decode_audio_payload(self.body.audio_base64, self.body.audio_mime_type)
-        text = None
+        found = None
         if clip:
 
-            def sarvam() -> str | None:
+            def sarvam() -> tuple[str, str] | None:
                 heard = sarvam_service.transcribe(self.cfg, *clip, self.language, seconds=self.body.audio_seconds)
-                return heard.text if heard else None
+                return (heard.text, sarvam_service.LISTENER) if heard else None
 
-            listeners = [sarvam, lambda: GeminiService(self.cfg).listen(*clip, self.language)]
-            text = first_answer(listeners, patience=_LISTEN_PATIENCE, seconds=_LISTEN_SECONDS)
-        if text is None:
+            def gemini() -> tuple[str, str] | None:
+                heard = GeminiService(self.cfg).listen(*clip, self.language)
+                return None if heard is None else (heard, self.cfg.gemini_model)
+
+            found = first_answer([sarvam, gemini], patience=_LISTEN_PATIENCE, seconds=_LISTEN_SECONDS)
+        if found is None:
             self.say("cannot_hear")
             return None
+        text, self.heard_by = found
         text = self._clean(text)
         if self.language == "mr":
             text = text.replace("।", ".")  # The listener ends sentences the Hindi way.
@@ -411,18 +472,18 @@ class _Turn:
         if len(fold(text)) < 3 or self.step in (*_IDLE, "what") and says_nothing(text):
             return self._ask_again()
         guessing = None if meaning else start(lambda: self._understand(text))
-        reading = (
-            Reading(check_danger(self.cfg, text, self.categories))
-            if self.step in _DETAILS
-            else read_words(self.cfg, text, self.categories)
-        )
+        if self.step in (*_DETAILS, "officer_asks"):
+            asked = f"The helper asked: {self.state['question']}\nThe person answered: {text}"
+            reading = Reading(check_danger(self.cfg, text, self.categories, about=asked))
+        else:
+            reading = read_words(self.cfg, text, self.categories)
         meaning = meaning or guessing.result()
         if self._is_news(reading.danger, meaning):
             return self._danger(text, reading.danger, meaning)
         if wants_no_name(text) and meaning != "question":
             return self._hide_name(text)
         if gives_ai_orders(text) and not self._is_clear(text, reading):
-            if self.open_draft:
+            if self.open_draft or self.step == "officer_asks":
                 return self._ask_again()
             self.step = "what"
             return self.say("only_complaints")
@@ -486,6 +547,8 @@ class _Turn:
             meaning = "change"
         if meaning == "yes" and step == "save" and not self._clear_yes(text):
             return self._offer_to_save() if not says_but(text) else self._no()
+        if step == "officer_asks" and meaning in ("answer", "adds", "unknown", "no"):
+            return self._answer_officer("" if meaning in ("unknown", "no") else text)
         if meaning in ("fixed", "not_fixed") or step == "fixed" and meaning in ("yes", "no"):
             return self._is_it_fixed(meaning in ("fixed", "yes"), text)
         if meaning == "greeting" and not self.open_draft:
@@ -532,6 +595,7 @@ class _Turn:
         if not goes_on:
             draft = self._start_draft()
         clear = self._is_clear(text, reading)
+        self._note_kind(reading)
         learned = self._learn(text, meaning)
         if step == "detail" and goes_on and meaning == "answer":
             draft["words"].append(text)
@@ -545,13 +609,17 @@ class _Turn:
                 draft["asked"].remove(step)  # They told us more, but the question is still open.
                 draft["repeated"].append(step)
             elif step == "here":
-                draft["elsewhere"] = not place_in(text)
+                draft["elsewhere"] = not self._told_place(text, meaning)
         else:
             if clear and not draft["clear"]:
                 draft["what"] = _cut(text, 90) if draft["words"] else ""  # "Something is broken" was not the problem yet.
             draft["words"].append(text)
             draft["clear"] = draft["clear"] or clear
         self._go_on(text)
+
+    def _note_kind(self, reading: Reading) -> None:
+        if not self.draft.get("kind") and reading.clear and reading.category_id and reading.confidence >= _SURE_OF_TOPIC:
+            self.draft["kind"] = reading.category_id
 
     def _add_problem(self, text: str, *, on_card: bool) -> None:
         """One more thing. The first problem stays; the officer reads every word, and the card shows both."""
@@ -562,19 +630,30 @@ class _Turn:
         if on_card and not said(more, self._what()):
             draft["more"].append(more)
 
+    def _told_place(self, text: str, meaning: str) -> str:
+        """The place in this message. To "Is it where you are now?" most people simply say where it is."""
+        landmark, taluka = place_in(text) or "", taluka_in(text)
+        if self.step not in ("here", "place", "landmark"):
+            return landmark
+        answers = meaning == "answer" and (self.step != "here" or bool(taluka))
+        told = place_told(text, answers=answers) or landmark
+        if taluka and not landmark and (not without_taluka(told, taluka) or "," not in text and len(text.split()) <= 2):
+            return ""  # "No, in Nanded" names only the taluka.
+        return told
+
     def _learn(self, text: str, meaning: str = "") -> str:
         """Take taluka, place and time out of the person's own sentence. Returns the words that were used."""
         draft = self.draft
-        taluka, place, since = taluka_in(text), place_in(text) or "", time_in(text) or ""
+        taluka, place, since = taluka_in(text), self._told_place(text, meaning), time_in(text) or ""
         if taluka and taluka != draft["taluka"]:
             draft.update(taluka=taluka, lat=None, lng=None, area="", spot=False)
-        if meaning == "answer" and self.step in ("place", "landmark") and not place:
-            place = "" if taluka and len(text.split()) <= 2 else _cut(re.sub(r"^\s*(?:नाही|नहीं|no)\s*,\s*", "", text), 120)
         if meaning == "answer" and self.step == "since" and not since:
             since = _cut(text, 60)
         if place and not draft["private"]:
-            changing = self.step in ("confirm", "change") or not draft["place"]
-            draft["place"] = place if changing or place in draft["place"] else f"{place}, {draft['place']}"
+            if self.step in ("confirm", "change") or not draft["place"]:
+                draft["place"] = place
+            elif place not in draft["place"]:
+                draft["place"] = f"{place}, {draft['place']}"
         if since:
             draft["since"] = since
         return " ".join((taluka or "", place, since)).strip()
@@ -585,7 +664,8 @@ class _Turn:
         problem = self._is_clear(text, reading)
         if problem and meant_something_else(text):
             meant = what_was_meant(text)
-            draft.update(words=[meant], what=_cut(meant, 90), more=[], question="", picks=[], answer="")
+            draft.update(words=[meant], what=_cut(meant, 90), more=[], question="", question_by="", picks=[], answer="", kind="")
+            self._note_kind(reading)
             self._learn(meant)
             return self._go_on(meant, kind="summary_again")
         learned = self._learn(text)
@@ -659,7 +739,7 @@ class _Turn:
                 about_known_time = draft["since"] and chat_writer.about_time(question.text)
                 if question.text and not about_known_time:
                     step, ask = "since" if chat_writer.about_time(question.text) else "detail", question.text
-                    draft.update(question=question.text, picks=list(question.picks))
+                    draft.update(question=question.text, question_by=question.by, picks=list(question.picks))
         if step == "file":
             return self._file()
         if not self.parts and step != "confirm":
@@ -699,10 +779,11 @@ class _Turn:
             and (first or said(self._what(), written.what))
         ):
             draft["what"] = written.what
-        place = written.place
+        place = _cut(written.place, 120)
         only_taluka = taluka_in(place) and len(place.split()) <= 2
-        if place and not draft["place"] and said(place, text) and is_named_place(place) and not only_taluka:
-            draft["place"] = _cut(place, 120)
+        named = place and said(place, text) and is_named_place(place) and not only_taluka
+        if named and not draft["private"] and (not draft["place"] or said(draft["place"], place) and names_village(place)):
+            draft["place"] = place  # The rules find "शाळेजवळ". The model also finds the village.
         if written.since and not draft["since"] and said(written.since, text):
             draft["since"] = _cut(written.since, 60)
 
@@ -768,7 +849,7 @@ class _Turn:
         self.reply["draft"] = {
             "what": self._what(), "place": self._place(), "taluka": taluka, "taluka_id": draft["taluka"],
             "since": draft["since"], "photo": bool(draft["photo"]),
-            "name_hidden": self._hidden(), "private": draft["private"],
+            "name_hidden": self._hidden(), "private": draft["private"], **self._sorted_as(),
         }
         if draft["private"]:
             self.reply["buttons"] = [self._button("tell", "yes"), self._button("change"), self._button("do_not_tell", "no")]
@@ -778,10 +859,27 @@ class _Turn:
                 self._button("register", "yes"), self._button("change"), *can_hide, self._button("stop"),
             ]
 
+    def _sorted_as(self) -> dict[str, Any]:
+        """For the card: the type, how urgent it is, and what we still do not know."""
+        draft, story = self.draft, self._story()
+        if draft["private"]:
+            return {}  # Other people in the home may see the phone.
+        kind_id = draft["danger_id"] or draft.get("kind")
+        if not kind_id:  # No model could answer. The word rules know the clear ones.
+            by_words = suggest_route(story, self.categories)
+            kind_id = by_words.category_id if by_words.clear else ""
+        kind = next((c for c in self.categories if c["category_id"] == kind_id), None)
+        known = {"place": self._place() or draft["lat"] is not None, "since": draft["since"] or draft["danger"]}
+        out: dict[str, Any] = {"missing": [name for name, value in known.items() if not value]}
+        if kind and kind["category_id"] != fallback_category_id(self.categories):
+            out["kind"] = "" if kind["sensitive"] else service_name(kind, self.language)
+            out["urgency"] = explain_priority(category=kind, text=story, urgent="now" in draft["danger"])["level"]
+        return out
+
     def _ask_again(self) -> None:
         """The same question in other words."""
         step = self.step
-        if step == "fixed":
+        if step in _ABOUT_A_CASE:
             case = self._own_cases().get(self.state["about"])
             if case:
                 return self._show_case(case, ask_only=True)
@@ -905,6 +1003,8 @@ class _Turn:
             return self._status(target)
         if name in ("fixed", "not_fixed", "helped", "not_helped"):
             return self._is_it_fixed(name in ("fixed", "helped"), "", target)
+        if self.step == "officer_asks" and name in ("today", "days", "weeks", "months", "unknown"):
+            return self._answer_officer("" if name == "unknown" else label)
         if name == "yes":
             return self._yes()
         if name == "no":
@@ -1141,14 +1241,13 @@ class _Turn:
         return service_name(self.repo.get_category(case["category_id"]) or {"subcategory": ""}, self.language)
 
     def _card(self, case: dict[str, Any]) -> dict[str, Any]:
-        due = case["due_at"] if isinstance(case["due_at"], datetime) else datetime.fromisoformat(case["due_at"])
-        stage = _STAGES.get(case["status"], "received")
+        self.shown[case["grievance_id"]] = _news_of(case)
         return {
             "grievance_id": case["grievance_id"],
-            "stage": stage,
+            "stage": stage_of(case),
             "service": self._service(case),
-            "due": chat_words.day(due, self.language),
-            "late": stage not in ("fixed", "closed") and due < datetime.now(timezone.utc),
+            "due": chat_words.day(due_of(case), self.language),
+            "late": is_late(case),
             "answered": self._was_a_question(case),
         }
 
@@ -1177,13 +1276,20 @@ class _Turn:
         gid, stage = card["grievance_id"], card["stage"]
         if card["answered"]:
             return self._show_answer(case, card, ask_only=ask_only)
-        if ask_only:
+        asks = self.shown[gid].startswith("asks_")
+        if asks:
+            self.say(f"officer_{self.shown[gid]}", service=card["service"])
+        elif ask_only:
             self.say("ask_fixed")
         else:
             late = card["late"] and stage in ("received", "working")
             self.say(f"status_{'late' if late else stage}", service=card["service"], date=card["due"])
         self.reply["case"] = card
-        if stage == "fixed":
+        if asks and not self.open_draft:
+            answers = ("today", "days", "weeks", "months") if self.shown[gid] == "asks_since" else ()
+            self.reply["buttons"] = [self._button(name) for name in (*answers, "unknown")]
+            self.state.update(step="officer_asks", about=gid, question=self.parts[-1])
+        elif stage == "fixed":
             self.reply["buttons"] = [self._button("fixed", f"fixed:{gid}"), self._button("not_fixed", f"not_fixed:{gid}")]
             if not self.open_draft:
                 self.state.update(step="fixed", about=gid, question=self.parts[-1])
@@ -1202,6 +1308,18 @@ class _Turn:
         self.reply["buttons"] = [self._button("helped", f"helped:{gid}"), self._button("not_helped", f"not_helped:{gid}")]
         if not self.open_draft:
             self.state.update(step="fixed", about=gid, question=self.parts[-1])
+
+    def _answer_officer(self, text: str) -> None:
+        """The answer to the one thing that an officer asked. Empty: the person does not know."""
+        case = self._own_cases().get(self.state["about"])
+        self.state.update(step="", about="", question="")
+        vault = self.repo.get_citizen_vault(str(case["vault_id"])) if case else None
+        who = (vault or {}).get("anonymized_alias") or "citizen"
+        saved = missing_detail.save(self.repo, case, text, who=who, action="DETAIL_TOLD") if case else None
+        if not saved:
+            return self.say("changed_meanwhile")
+        self.say("detail_saved")
+        self.reply["case"] = self._card(saved)
 
     def _is_it_fixed(self, fixed: bool, text: str, target: str = "") -> None:
         case = self._own_cases().get(target or self.state["about"])
@@ -1251,9 +1369,9 @@ class _Turn:
     def _story(self) -> str:
         """The complaint in the person's own words. Places are left out: "near the hospital" is not about a hospital."""
         draft = self.draft
-        text = ". ".join(words.rstrip(" .।!,") for words in draft["words"]) or draft["seen"]
+        text = ". ".join(map(_sentence, draft["words"])) or draft["seen"]
         if draft["since"] and draft["since"] not in text and not said(draft["since"], text):
-            text = f"{text}. {draft['since']}"
+            text = f"{text}. {_sentence(draft['since'])}"
         if len(text) < 5:
             text = f"{text}: {self._place() or taluka_name(draft['taluka'], self.language)}"
         return text[:5000]
@@ -1337,6 +1455,17 @@ class _Turn:
             self._show_help(words=False)
         self._close_draft()
 
+    def _ai_steps(self) -> list[dict[str, Any]]:
+        """What the AI did in this conversation, for the log of the case."""
+        draft = self.draft
+        voices = [*draft["heard_by"], *([self.heard_by] if self.heard_by else [])]
+        steps = [ai_log.heard(voices)] if voices else []
+        if draft["seen"]:
+            steps.append(ai_log.photo_described(self.cfg.gemini_model, agreed=True))
+        if draft["question_by"]:
+            steps.append(ai_log.question_chosen(draft["question"], draft["question_by"]))
+        return steps
+
     def _save_answer(self, key: tuple[str, str]) -> dict[str, Any]:
         """The question and the answer that the person has just heard, as a case that is already answered."""
         draft, asks = self.draft, self.draft["asks"]
@@ -1353,7 +1482,7 @@ class _Turn:
         )
         return create_grievance(
             request, self.user, self.cfg, self.repo,
-            submission_key=key, embedding=[], explain_later=lambda _work: None, answered=asks["answer"],
+            submission_key=key, embedding=[], explain_later=lambda _work: None, answered=asks["answer"], ai_steps=self._ai_steps(),
         )
 
     def _create(self, key: tuple[str, str]) -> dict[str, Any]:
@@ -1384,8 +1513,9 @@ class _Turn:
         danger = Danger(tuple(draft["danger"]), draft["danger_id"], draft["found_by"]) if draft["danger"] else None
         return create_grievance(
             request, self.user, self.cfg, self.repo,
-            submission_key=key, place_known=bool(place or on_map), known_danger=danger,
+            submission_key=key, place_known=bool(place or on_map), since=draft["since"], known_danger=danger,
             asked=[{"question": draft["question"], "answer": draft["answer"]}] if draft["answer"] else [],
             embedding=numbers if len(english.strip()) >= 5 else None,
             explain_later=_after_the_reply,
+            ai_steps=self._ai_steps(),
         )

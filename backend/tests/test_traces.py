@@ -5,6 +5,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 import json
 import time
+import uuid
 
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
@@ -13,6 +14,11 @@ import pytest
 from app.config import Settings
 from app.services import observability
 from tests.test_known_gaps import submit
+
+
+def _own_key() -> str:
+    """The real library keeps one connection per key for the whole process, so each test needs another key."""
+    return f"pk-lf-{uuid.uuid4()}"
 
 
 class FakeLangfuse:
@@ -153,7 +159,7 @@ def test_the_real_library_sends_a_public_trace_without_personal_data(client, cit
         made._project_id = "made-up-project"
         return made
 
-    settings.langfuse_public_key, settings.langfuse_secret_key = "pk-lf-made-up", "sk-lf-made-up"
+    settings.langfuse_public_key, settings.langfuse_secret_key = _own_key(), "sk-lf-made-up"
     settings.langfuse_base_url = "https://langfuse.invalid"
     monkeypatch.setattr(observability, "Langfuse", local)
     observability.forget_connection()
@@ -171,3 +177,38 @@ def test_the_real_library_sends_a_public_trace_without_personal_data(client, cit
     assert case["langfuse_trace_url"] == f"https://langfuse.invalid/project/made-up-project/traces/{spans[0].context.trace_id:032x}"
     for word in ("ramesh", "kulkarni", "9876543210", "pothole near", "secret lane", "asha", "anon-", "sk-lf", "+91"):
         assert word not in everything, word
+
+
+def _real_library(settings, monkeypatch) -> tuple[InMemorySpanExporter, TracerProvider]:
+    out, provider = InMemorySpanExporter(), TracerProvider()
+    real = observability.Langfuse
+
+    def local(**options):
+        made = real(**options, span_exporter=out, tracer_provider=provider)
+        made._project_id = "made-up-project"
+        return made
+
+    settings.langfuse_public_key, settings.langfuse_secret_key = _own_key(), "sk-lf-made-up"
+    settings.langfuse_base_url = "https://langfuse.invalid"
+    monkeypatch.setattr(observability, "Langfuse", local)
+    observability.forget_connection()
+    return out, provider
+
+
+@pytest.mark.parametrize("private", [False, True])
+def test_every_step_says_that_the_trace_is_public(settings, monkeypatch, private):
+    """The steps travel in several parcels. In one copy that Langfuse keeps, a later parcel without the mark
+    made the trace private again: a stranger saw the names of the steps, but not what they did."""
+    out, provider = _real_library(settings, monkeypatch)
+    # The web server makes a step of its own around every request. It is not sent, so ours must not hang below it.
+    with provider.get_tracer("fastapi").start_as_current_span("POST /api/chat") as request:
+        with observability.TraceSession(settings, grievance_id="G1", private=private) as tracer:
+            with tracer.span(name="1 Intake", input_data={"status": "In Review"}) as step_out:
+                step_out["status"] = "In Progress"
+        with provider.get_tracer("fastapi").start_as_current_span("afterwards") as after:
+            assert after.parent.span_id == request.get_span_context().span_id, "the request goes on as before"
+    observability.forget_connection()
+    intake, pipeline = out.get_finished_spans()
+    assert (intake.name, pipeline.name) == ("1 Intake", "nivaran_grievance_pipeline")
+    assert pipeline.parent is None and intake.parent.span_id == pipeline.context.span_id
+    assert [span.attributes.get("langfuse.trace.public") for span in (intake, pipeline)] == [None if private else True] * 2

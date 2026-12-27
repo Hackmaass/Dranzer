@@ -1,7 +1,7 @@
-import { useDistrict } from "./lib/district";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { Layout, TAB_TITLES, type AdminTab } from "./components/Layout";
+import { Layout } from "./components/Layout";
+import { PasswordDialog } from "./components/PasswordForm";
 import { LoadFailed, PageSkeleton, ShortcutHelp, Toast, type ToastState } from "./components/ui";
 import {
   api,
@@ -10,11 +10,16 @@ import {
   type Department,
   type Grievance,
   type LiveStreamStatus,
+  type Officer,
 } from "./lib/api";
 import { AuthProvider, useAuth } from "./lib/auth";
+import { pagesOf, TAB_TITLES, type AdminTab } from "./lib/pages";
 import { exportQueueBriefCsv, isLate, needsOfficerDecision } from "./lib/plainEnglish";
 import { CommandOverviewPage } from "./pages/CommandOverviewPage";
+import { DeskPage } from "./pages/DeskPage";
+import { MyWorkPage } from "./pages/MyWorkPage";
 import { QueuePage } from "./pages/QueuePage";
+import { FirstPasswordPage, SignInPage } from "./pages/SignInPage";
 
 const AuditLogsPage = lazy(() => import("./pages/AuditLogsPage").then((m) => ({ default: m.AuditLogsPage })));
 const CaseDetailPage = lazy(() => import("./pages/CaseDetailPage").then((m) => ({ default: m.CaseDetailPage })));
@@ -26,6 +31,7 @@ const DuplicatesPage = lazy(() => import("./pages/DuplicatesPage").then((m) => (
 const HistoryDatasetPage = lazy(() =>
   import("./pages/HistoryDatasetPage").then((m) => ({ default: m.HistoryDatasetPage }))
 );
+const LoginsPage = lazy(() => import("./pages/LoginsPage").then((m) => ({ default: m.LoginsPage })));
 const HotspotMapPage = lazy(() => import("./pages/HotspotMapPage").then((m) => ({ default: m.HotspotMapPage })));
 const OfficersTeamsPage = lazy(() =>
   import("./pages/OfficersTeamsPage").then((m) => ({ default: m.OfficersTeamsPage }))
@@ -40,88 +46,13 @@ function readRoute(): { tab: AdminTab; ticketId: string | null } {
   return { tab: tab in TAB_TITLES ? (tab as AdminTab) : "overview", ticketId: null };
 }
 
-function OfficerLoginCard({
-  loading,
-  error,
-  onLogin,
-}: {
-  loading: boolean;
-  error: string | null;
-  onLogin: (passcode: string) => Promise<boolean>;
-}) {
-  const [passcode, setPasscode] = useState("");
-  const district = useDistrict();
-
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    const submitted = passcode;
-    setPasscode("");
-    if (!submitted.trim()) return;
-    await onLogin(submitted);
-  };
-
-  return (
-    <main className="grid min-h-dvh lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-      <section className="flex flex-col justify-between gap-10 bg-brand-900 px-6 py-8 text-white lg:px-12 lg:py-12">
-        <div className="flex items-center gap-3">
-          <img src="/logo.png" alt="" width={40} height={40} className="rounded-lg" />
-          <span className="font-display text-lg font-semibold">Nivaran</span>
-        </div>
-        <div>
-          <p className="max-w-[16ch] font-display text-[2.5rem] font-semibold leading-[3rem]" lang="mr">
-            प्रत्येक तक्रारीला उत्तर मिळते.
-          </p>
-          <p className="mt-4 text-brand-200">Every complaint gets an answer.</p>
-        </div>
-        <p className="text-sm text-brand-200">{district && `Grievance redressal for ${district.name.en} district`}</p>
-      </section>
-      <section className="grid place-items-center px-6 py-12">
-        <form onSubmit={(e) => void handleSubmit(e)} className="w-full max-w-sm">
-          <h1 className="page-title">Officer sign in</h1>
-          <label htmlFor="officer-passcode" className="label mt-8">
-            Passcode
-          </label>
-          <input
-            id="officer-passcode"
-            type="password"
-            autoComplete="current-password"
-            required
-            autoFocus
-            value={passcode}
-            onChange={(e) => setPasscode(e.target.value)}
-            aria-describedby={error ? "login-error" : undefined}
-            className="field"
-          />
-          {error && (
-            <p id="login-error" role="alert" className="mt-2 text-sm text-rose-700">
-              {error}
-            </p>
-          )}
-          <button type="submit" disabled={loading || !passcode.trim()} className="btn btn-primary mt-6 w-full">
-            {loading ? "Signing in" : "Sign in"}
-          </button>
-        </form>
-      </section>
-    </main>
-  );
-}
-
-function DashboardShell() {
-  const {
-    token,
-    sessionId,
-    officerName,
-    departmentId,
-    loading: authLoading,
-    error: authError,
-    login,
-    signOut,
-    getSessionId,
-    isSessionCurrent,
-    getActiveToken,
-  } = useAuth();
+/** The pages of the office. Which of them an officer gets depends on the role. */
+function DashboardShell({ officer, onChangePassword }: { officer: Officer; onChangePassword: () => void }) {
+  const { token, sessionId, signOut, getSessionId, isSessionCurrent, getActiveToken } = useAuth();
+  const departmentId = officer.department_id;
   const [route, setRoute] = useState(readRoute);
-  const { tab: activeTab, ticketId: activeTicketId } = route;
+  const { ticketId: activeTicketId } = route;
+  const activeTab: AdminTab = pagesOf(officer).includes(route.tab) ? route.tab : "overview";
   const goTo = useCallback((path: string) => {
     window.location.hash = `/${path}`;
   }, []);
@@ -357,9 +288,7 @@ function DashboardShell() {
     return () => window.removeEventListener("keydown", onKey);
   }, [token, goTo]);
 
-  if (!token) {
-    return <OfficerLoginCard loading={authLoading} error={authError} onLogin={login} />;
-  }
+  if (!token) return null;
 
   const stats = {
     needsDecision: queue.filter(needsOfficerDecision).length,
@@ -371,8 +300,7 @@ function DashboardShell() {
     <Layout
       activeTab={activeTab}
       onSelectTab={handleSelectTab}
-      officerName={officerName}
-      isSupervisor={!departmentId}
+      officer={officer}
       stats={stats}
       refreshing={refreshing}
       runningDemo={runningDemo}
@@ -380,6 +308,7 @@ function DashboardShell() {
       onRefresh={() => void loadCore(false)}
       onRunDemo={() => void handleRunDemo()}
       onShowShortcuts={() => setShowShortcuts(true)}
+      onChangePassword={onChangePassword}
       onExportCsv={() => exportQueueBriefCsv(queue, catMap, deptMap)}
       onSignOut={() => {
         signOut();
@@ -393,11 +322,11 @@ function DashboardShell() {
         <CaseDetailPage
           grievanceId={activeTicketId}
           token={token}
+          officer={officer}
           categories={categories}
           departments={departments}
           key={activeTicketId}
           notify={notify}
-          deskDepartmentId={departmentId}
           listedAt={queue.find((g) => g.grievance_id === activeTicketId)?.updated_at}
           onBack={() => goTo("queue")}
           onTicketUpdated={handleTicketUpdated}
@@ -408,7 +337,22 @@ function DashboardShell() {
           {!loaded && loadFailed && ["overview", "queue", "teams", "outreach"].includes(activeTab) ? (
             <LoadFailed what="Complaints" onRetry={() => void loadCore(false)} />
           ) : null}
-          {activeTab === "overview" && (loaded || !loadFailed) && (
+          {activeTab === "overview" && officer.role !== "district_head" && (loaded || !loadFailed) && (
+            <DeskPage
+              token={token}
+              officer={officer}
+              queue={queue}
+              loading={!loaded}
+              categories={categories}
+              departments={departments}
+              onSelectTicket={(g) => openCase(g.grievance_id)}
+              onOpenFilteredQueue={handleOpenFilteredQueue}
+            />
+          )}
+          {activeTab === "logins" && (
+            <LoginsPage token={token} me={officer} departments={departments} notify={notify} />
+          )}
+          {activeTab === "overview" && officer.role === "district_head" && (loaded || !loadFailed) && (
             <CommandOverviewPage
               token={token}
               queue={queue}
@@ -476,7 +420,7 @@ function DashboardShell() {
               categories={categories}
               departments={departments}
               liveVersion={liveVersion}
-              isSupervisor={!departmentId}
+              isSupervisor={officer.may.includes("supervise")}
               onOpenCaseId={openCase}
               onRefreshParent={() => handleRefreshFromChild(true)}
               onSelectTicket={(g) => openCase(g.grievance_id)}
@@ -508,10 +452,39 @@ function DashboardShell() {
   );
 }
 
+/** Who is signed in decides what opens: the sign-in, the field worker's page, or the office. */
+function Entrance() {
+  const { token, officer, signOut, passwordChosen } = useAuth();
+  const [later, setLater] = useState(false);
+  const [changing, setChanging] = useState(false);
+  if (!token || !officer) return <SignInPage />;
+  if (officer.must_change_password && !later) return <FirstPasswordPage onLater={() => setLater(true)} />;
+  const changePassword = () => setChanging(true);
+  return (
+    <>
+      {officer.role === "field_worker" ? (
+        <MyWorkPage token={token} officer={officer} onSignOut={signOut} onChangePassword={changePassword} />
+      ) : (
+        <DashboardShell key={officer.officer_id} officer={officer} onChangePassword={changePassword} />
+      )}
+      <PasswordDialog
+        open={changing}
+        token={token}
+        username={officer.username}
+        onClose={() => setChanging(false)}
+        onDone={() => {
+          passwordChosen();
+          setChanging(false);
+        }}
+      />
+    </>
+  );
+}
+
 export default function App() {
   return (
     <AuthProvider>
-      <DashboardShell />
+      <Entrance />
     </AuthProvider>
   );
 }

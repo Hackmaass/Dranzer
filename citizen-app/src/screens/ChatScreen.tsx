@@ -334,8 +334,11 @@ function Bubble({
         {draft ? (
           <View style={styles.card}>
             <Row label={t.cardWhat} value={draft.what} />
+            <Row label={t.cardKind} value={draft.kind ?? ""} />
             <Row label={t.cardPlace} value={[draft.place, draft.taluka].filter(Boolean).join(", ")} />
             <Row label={t.cardSince} value={draft.since} />
+            <Row label={t.cardUrgency} value={draft.urgency ? t[`urgency${draft.urgency}`] : ""} />
+            <Row label={t.cardMissing} value={(draft.missing ?? []).map((name) => t[`missing_${name}`]).join(", ")} />
             <Row label={t.cardPhoto} value={draft.photo ? t.cardPhotoYes : ""} />
             <Row label={t.cardName} value={draft.name_hidden ? t.cardNameHidden : ""} />
           </View>

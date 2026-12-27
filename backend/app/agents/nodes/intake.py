@@ -7,6 +7,7 @@ from typing import Any
 from app.agents.state import GrievanceAgentState
 from app.db import DatabaseRepository
 from app.security import scrub_pii
+from app.services import ai_log
 from app.services.observability import TraceSession
 
 
@@ -41,7 +42,14 @@ def make_intake_node(repo: DatabaseRepository, tracer: TraceSession):
                 f"{state['broad_location_taluka']}."
             )
 
+            steps = state.get("ai_steps") or []
+            if not any(step["action"] == "TYPE_SUGGESTED" for step in steps):
+                sure = float(state.get("confidence_score", 0.0))
+                by = state.get("sorted_by") or ai_log.RULES
+                steps = [*steps, ai_log.type_suggested(category_row, model=by, sure=sure, joke=False)]
+
             out = {
+                "ai_steps": steps,
                 "raw_complaint_text": raw_clean,
                 "english_complaint_text": eng_clean,
                 "category_id": category_row["category_id"],
@@ -56,6 +64,7 @@ def make_intake_node(repo: DatabaseRepository, tracer: TraceSession):
                     "service": category_row["subcategory"],
                     "sorted_by": state.get("sorted_by"),
                     "confidence_score": state.get("confidence_score"),
+                    "says": ai_log.talk(steps, to="Memory Agent, do we know this problem?"),
                 }
             )
             return out
