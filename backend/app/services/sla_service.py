@@ -13,6 +13,7 @@ from app.services.event_bus import get_event_bus
 from app.services.holds import visible_department
 
 logger = logging.getLogger(__name__)
+SLA_MODEL = "deterministic-sla-v1"  # Statistics of the old cases, no language model.
 
 _ALERT_SEVERITY_RANK = {
     "NONE": 0,
@@ -209,7 +210,9 @@ def sweep_open_grievances(
             repo,
             grievance_id=gid,
             actor="AI_SYSTEM",
-            agent_or_user_name="sla-watchdog-sweeper",
+            agent_or_user_name="Deadline Agent",
+            model_name=SLA_MODEL,
+            confidence_score=round(max(current_risk, target_risk), 3),
             action=f"SLA_AUTO_{target_status}",
             policy_rule_applied="PROACTIVE_SLA_WATCHDOG",
             decision_summary=(

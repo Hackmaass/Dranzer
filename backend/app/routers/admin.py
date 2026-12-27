@@ -26,7 +26,6 @@ from app.services.information_service import official_answer
 from app.services.command_assistant import answer_command_query
 from app.services.embedding_service import EmbeddingService
 from app.services.event_bus import get_event_bus
-from app.services.field_work import add_field_workers
 from app.services.gemini_service import GeminiService
 from app.services.holds import waits_for_supervisor
 from app.services.geo_service import TALUKA_CENTROIDS
@@ -35,7 +34,9 @@ from app.services.notification_service import (
     build_safe_notification_body,
     retry_refused_message,
 )
+from app.services.office_view import for_office
 from app.services.officer_accounts import session_is_open
+from app.services.open_links import contact_of, map_link
 from app.services.roles import EVERYTHING, Scope
 from app.services.sla_service import sweep_open_grievances
 from app.services.webhook_service import (
@@ -81,7 +82,7 @@ def get_admin_queue(
         limit=limit,
         offset=offset,
     )
-    return add_field_workers(repo, _attach_aliases(repo, rows))
+    return for_office(repo, _attach_aliases(repo, rows), officer.scope)
 
 
 @router.get("/admin/performance")
@@ -106,6 +107,7 @@ def get_admin_analytics(
 def get_full_ticket_dossier(
     grievance_id: str,
     officer: AuthenticatedUser = Depends(require_officer),
+    cfg: Settings = Depends(get_settings),
     repo: DatabaseRepository = Depends(get_repo),
 ) -> dict:
     """Return every related record for a grievance: policy rule, department, precedents, cluster, logs."""
@@ -113,7 +115,7 @@ def get_full_ticket_dossier(
 
     vault = repo.get_citizen_vault(str(g["vault_id"])) if g.get("vault_id") else None
     g["anonymized_alias"] = vault.get("anonymized_alias") if vault else "ANON"
-    add_field_workers(repo, [g])
+    for_office(repo, [g], officer.scope)
 
     cat = repo.get_category(g["category_id"])
     dept = repo.get_department(g["department_id"])
@@ -167,6 +169,9 @@ def get_full_ticket_dossier(
         "category": cat,
         "department": dept,
         "vault_summary": vault_summary,
+        "contact": contact_of(repo, g, vault),
+        "map_link": map_link(g),
+        "work_order_email": cfg.work_order_email_to.strip(),
         "historical_precedents": precedents,
         "duplicate_cluster": duplicate_cluster,
         "work_orders": repo.list_work_orders(grievance_id=grievance_id),

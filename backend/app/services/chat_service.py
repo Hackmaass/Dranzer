@@ -33,10 +33,9 @@ from app.routers.grievances import (
 )
 from app.schemas import ChatRequest, DisputeRequest, GrievanceSubmitRequest, IntakeDraftRequest, IntakeDraftResponse
 from app.security import AuthenticatedUser, scrub_pii, to_auth_uuid
-from app.services import chat_question, chat_words, chat_writer, geo_service, sarvam_service
+from app.services import ai_log, chat_question, chat_words, chat_writer, geo_service, sarvam_service
 from app.services.ai_client import first_answer, start
 from app.services.audit_service import record_audit_event
-from app.services.case_lifecycle import FIXED_STATUSES
 from app.services.chat_rules import (
     about,
     corrects_place_or_time,
@@ -76,6 +75,7 @@ from app.services.routing_service import (
     suggest_route,
 )
 from app.services.sorting_service import Danger, Reading, check_danger, read_words, which_office
+from app.services.stages import FIXED_STATUSES, due_of, is_late, stage_of
 from app.services.tts_service import SpeechUnavailable, TTSService
 
 logger = logging.getLogger(__name__)
@@ -136,9 +136,6 @@ _AFTER_ITS_QUESTION = {
     "unknown": "Does not answer it: does not know, does not want to say, or tells us to look ourselves",
     "adds": "Tells about another problem instead",
 }
-_STAGES = {
-    "Closed": "closed", "Resolved": "fixed", "Auto-Resolved": "fixed", "Disputed": "reopened", "In Progress": "working",
-}
 
 
 def _now() -> str:
@@ -162,11 +159,12 @@ def _blank_draft() -> dict[str, Any]:
         "spot": False,  # The taluka came from the phone's position.
         "elsewhere": False, "refused": False,
         "photo": "", "seen": "",
+        "heard_by": [],  # The model that wrote down each spoken message.
         "danger": [], "danger_id": None, "found_by": None, "private": False, "agreed": False,
         "clear": False, "joke": False, "hide_name": False,
         "asked": [], "repeated": [], "unknown": [], "felt": False,
         "chosen": False,  # The AI has had its turn to choose a question.
-        "question": "", "picks": [], "answer": "",
+        "question": "", "question_by": "", "picks": [], "answer": "",
         "asks": {},  # Not a complaint: a question with its official answer, which the person may have saved.
     }
 
@@ -283,6 +281,7 @@ class _Turn:
         self.owner = to_auth_uuid(user.user_id)
         self.categories = repo.get_categories()
         self.mine: dict[str, Any] | None = None
+        self.heard_by = ""  # The model that wrote down this message, if it was spoken.
         self.parts: list[str] = []  # The sentences of the reply.
         self.reply: dict[str, Any] = {}  # Buttons, help numbers and cards of the reply.
         if state["draft"]:
@@ -357,6 +356,8 @@ class _Turn:
             if text:
                 self._write_mine(text, voice=True)
                 self._said(text)
+                if self.heard_by and self.draft:
+                    self.draft["heard_by"].append(self.heard_by)
         else:
             text = self._clean(body.text)
             self._write_mine(text)
@@ -377,18 +378,22 @@ class _Turn:
     def _listen(self) -> str | None:
         """The recording as text. None: nothing was heard, and the reply already says so."""
         clip = decode_audio_payload(self.body.audio_base64, self.body.audio_mime_type)
-        text = None
+        found = None
         if clip:
 
-            def sarvam() -> str | None:
+            def sarvam() -> tuple[str, str] | None:
                 heard = sarvam_service.transcribe(self.cfg, *clip, self.language, seconds=self.body.audio_seconds)
-                return heard.text if heard else None
+                return (heard.text, sarvam_service.LISTENER) if heard else None
 
-            listeners = [sarvam, lambda: GeminiService(self.cfg).listen(*clip, self.language)]
-            text = first_answer(listeners, patience=_LISTEN_PATIENCE, seconds=_LISTEN_SECONDS)
-        if text is None:
+            def gemini() -> tuple[str, str] | None:
+                heard = GeminiService(self.cfg).listen(*clip, self.language)
+                return None if heard is None else (heard, self.cfg.gemini_model)
+
+            found = first_answer([sarvam, gemini], patience=_LISTEN_PATIENCE, seconds=_LISTEN_SECONDS)
+        if found is None:
             self.say("cannot_hear")
             return None
+        text, self.heard_by = found
         text = self._clean(text)
         if self.language == "mr":
             text = text.replace("।", ".")  # The listener ends sentences the Hindi way.
@@ -591,7 +596,7 @@ class _Turn:
         problem = self._is_clear(text, reading)
         if problem and meant_something_else(text):
             meant = what_was_meant(text)
-            draft.update(words=[meant], what=_cut(meant, 90), more=[], question="", picks=[], answer="")
+            draft.update(words=[meant], what=_cut(meant, 90), more=[], question="", question_by="", picks=[], answer="")
             self._learn(meant)
             return self._go_on(meant, kind="summary_again")
         learned = self._learn(text)
@@ -665,7 +670,7 @@ class _Turn:
                 about_known_time = draft["since"] and chat_writer.about_time(question.text)
                 if question.text and not about_known_time:
                     step, ask = "since" if chat_writer.about_time(question.text) else "detail", question.text
-                    draft.update(question=question.text, picks=list(question.picks))
+                    draft.update(question=question.text, question_by=question.by, picks=list(question.picks))
         if step == "file":
             return self._file()
         if not self.parts and step != "confirm":
@@ -1148,14 +1153,12 @@ class _Turn:
         return service_name(self.repo.get_category(case["category_id"]) or {"subcategory": ""}, self.language)
 
     def _card(self, case: dict[str, Any]) -> dict[str, Any]:
-        due = case["due_at"] if isinstance(case["due_at"], datetime) else datetime.fromisoformat(case["due_at"])
-        stage = _STAGES.get(case["status"], "received")
         return {
             "grievance_id": case["grievance_id"],
-            "stage": stage,
+            "stage": stage_of(case),
             "service": self._service(case),
-            "due": chat_words.day(due, self.language),
-            "late": stage not in ("fixed", "closed") and due < datetime.now(timezone.utc),
+            "due": chat_words.day(due_of(case), self.language),
+            "late": is_late(case),
             "answered": self._was_a_question(case),
         }
 
@@ -1344,6 +1347,17 @@ class _Turn:
             self._show_help(words=False)
         self._close_draft()
 
+    def _ai_steps(self) -> list[dict[str, Any]]:
+        """What the AI did in this conversation, for the log of the case."""
+        draft = self.draft
+        voices = [*draft["heard_by"], *([self.heard_by] if self.heard_by else [])]
+        steps = [ai_log.heard(voices)] if voices else []
+        if draft["seen"]:
+            steps.append(ai_log.photo_described(self.cfg.gemini_model, agreed=True))
+        if draft["question_by"]:
+            steps.append(ai_log.question_chosen(draft["question"], draft["question_by"]))
+        return steps
+
     def _save_answer(self, key: tuple[str, str]) -> dict[str, Any]:
         """The question and the answer that the person has just heard, as a case that is already answered."""
         draft, asks = self.draft, self.draft["asks"]
@@ -1360,7 +1374,7 @@ class _Turn:
         )
         return create_grievance(
             request, self.user, self.cfg, self.repo,
-            submission_key=key, embedding=[], explain_later=lambda _work: None, answered=asks["answer"],
+            submission_key=key, embedding=[], explain_later=lambda _work: None, answered=asks["answer"], ai_steps=self._ai_steps(),
         )
 
     def _create(self, key: tuple[str, str]) -> dict[str, Any]:
@@ -1391,8 +1405,9 @@ class _Turn:
         danger = Danger(tuple(draft["danger"]), draft["danger_id"], draft["found_by"]) if draft["danger"] else None
         return create_grievance(
             request, self.user, self.cfg, self.repo,
-            submission_key=key, place_known=bool(place or on_map), known_danger=danger,
+            submission_key=key, place_known=bool(place or on_map), since=draft["since"], known_danger=danger,
             asked=[{"question": draft["question"], "answer": draft["answer"]}] if draft["answer"] else [],
             embedding=numbers if len(english.strip()) >= 5 else None,
             explain_later=_after_the_reply,
+            ai_steps=self._ai_steps(),
         )

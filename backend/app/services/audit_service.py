@@ -39,6 +39,24 @@ def compute_entry_hash(
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
+def record_audit_events(repo: DatabaseRepository, grievance_id: str, entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Append hash-chained lines about one case, all together. For the fields see ``record_audit_event``."""
+    # Read-last-hash and append must be one step, or two writers fork the chain. A transaction keeps this lock
+    # until it is saved.
+    # ponytail: process lock is enough for the enforced single worker; use a PostgreSQL advisory lock with more.
+    with repo.write_lock:
+        prev_hash = repo.get_latest_audit_hash()
+        rows = []
+        for entry in entries:
+            row = {"model_name": None, "confidence_score": None, **entry, "metadata": entry.get("metadata") or {}}
+            row.update(grievance_id=grievance_id, prev_hash=prev_hash)
+            row["entry_hash"] = prev_hash = compute_entry_hash(
+                **{key: row[key] for key in row if key not in ("model_name", "confidence_score")}
+            )
+            rows.append(row)
+        return repo.append_audit_log(rows)
+
+
 def record_audit_event(
     repo: DatabaseRepository,
     *,
@@ -53,37 +71,12 @@ def record_audit_event(
     metadata: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Append a hash-chained audit event under AI_SYSTEM, HUMAN_OFFICER, or CITIZEN."""
-    # Read-last-hash and append must be one step, or two writers fork the chain. A transaction keeps this lock
-    # until it is saved.
-    # ponytail: process lock is enough for the enforced single worker; use a PostgreSQL advisory lock with more.
-    with repo.write_lock:
-        prev_hash = repo.get_latest_audit_hash()
-        meta = metadata or {}
-        entry_hash = compute_entry_hash(
-            prev_hash=prev_hash,
-            grievance_id=grievance_id,
-            actor=actor,
-            agent_or_user_name=agent_or_user_name,
-            action=action,
-            policy_rule_applied=policy_rule_applied,
-            decision_summary=decision_summary,
-            metadata=meta,
-        )
-        return repo.append_audit_log(
-            {
-                "grievance_id": grievance_id,
-                "actor": actor,
-                "agent_or_user_name": agent_or_user_name,
-                "model_name": model_name,
-                "confidence_score": confidence_score,
-                "action": action,
-                "policy_rule_applied": policy_rule_applied,
-                "decision_summary": decision_summary,
-                "metadata": meta,
-                "prev_hash": prev_hash,
-                "entry_hash": entry_hash,
-            }
-        )
+    entry = {
+        "actor": actor, "agent_or_user_name": agent_or_user_name, "model_name": model_name,
+        "confidence_score": confidence_score, "action": action, "policy_rule_applied": policy_rule_applied,
+        "decision_summary": decision_summary, "metadata": metadata,
+    }
+    return record_audit_events(repo, grievance_id, [entry])[0]
 
 
 def verify_audit_chain(entries_asc: Iterable[dict[str, Any]]) -> bool:

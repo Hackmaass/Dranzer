@@ -7,6 +7,7 @@ from typing import Any
 
 from app.agents.state import GrievanceAgentState
 from app.config import Settings
+from app.services import ai_log
 from app.services.geo_service import resolve_location_with_privacy
 from app.services.observability import TraceSession
 from app.services.priority_service import explain_priority
@@ -220,6 +221,9 @@ def make_policy_gate_node(settings: Settings, tracer: TraceSession):
                     "location_precision": out["location_precision"],
                     "policy_rule": policy_rule(out["policy_gate_reason"]),
                     "rules_version": RULES_VERSION,
+                    "says": ai_log.decided(
+                        policy_rule(out["policy_gate_reason"]), state["department_row"], out["priority"]
+                    ),
                 }
             )
             return out

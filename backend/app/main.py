@@ -17,6 +17,7 @@ from app.config import Settings, get_settings
 from app.db import DatabaseRepository, get_repo
 from app.routers.admin import router as admin_router
 from app.routers.chat import router as chat_router
+from app.routers.contact import router as contact_router
 from app.routers.field import router as field_router
 from app.routers.grievances import router as grievances_router
 from app.routers.media import router as media_router
@@ -195,6 +196,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     app.include_router(chat_router)
     app.include_router(grievances_router)
     app.include_router(field_router)
+    app.include_router(contact_router)
     app.include_router(officers_router)
     app.include_router(admin_router)
     app.include_router(webhooks_router)

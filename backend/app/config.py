@@ -122,6 +122,11 @@ class Settings(BaseSettings):
     twilio_api_key_secret: str = ""
     twilio_verify_service_sid: str = ""
 
+    # Links in messages, and the address for work orders by email (the officer can change it on the case page).
+    citizen_app_url: str = "https://nivaran-nanded.vercel.app"
+    dashboard_url: str = "https://nivaran-command-centre.vercel.app"
+    work_order_email_to: str = ""
+
     # Department work-orders. Empty keeps them simulated; both values are needed to send for real.
     work_order_webhook_url: str = ""
     work_order_webhook_secret: str = ""

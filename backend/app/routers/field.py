@@ -16,8 +16,9 @@ from app.services.access import officer_case, require_may
 from app.services.audit_service import record_audit_event
 from app.services.case_lifecycle import after_officer_change
 from app.services.event_bus import get_event_bus
-from app.services.field_work import FINISHED, NOBODY, add_field_workers, for_worker, state_of
+from app.services.field_work import FINISHED, NOBODY, for_worker, state_of
 from app.services.holds import waits_for_supervisor
+from app.services.office_view import for_office
 from app.services.roles import FIELD_WORKER
 
 router = APIRouter(prefix="/api", tags=["field"])
@@ -48,7 +49,7 @@ def give_work(
     ):
         raise HTTPException(status_code=422, detail="Choose a field worker of this department.")
     if not worker and not case.get("assigned_officer_id"):
-        return case  # Nobody has it, so there is nothing to take back.
+        return for_office(repo, [case], officer.scope)[0]  # Nobody has it, so there is nothing to take back.
 
     order = scrub_pii(body.instruction.strip())
     changes: dict[str, Any] = dict(NOBODY)
@@ -80,7 +81,7 @@ def give_work(
         )
     told = f"given to {worker['full_name']}" if worker else "taken back from the field"
     get_event_bus().publish_grievance_event("grievance_updated", updated, f"{grievance_id} was {told}.")
-    return add_field_workers(repo, [updated])[0]
+    return for_office(repo, [updated], officer.scope)[0]
 
 
 @router.get("/field/cases", response_model=list[FieldCase])

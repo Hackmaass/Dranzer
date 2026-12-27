@@ -7,8 +7,9 @@ from typing import Any
 from app.agents.nodes.policy_gate import RULES_VERSION, policy_rule
 from app.agents.state import GrievanceAgentState
 from app.db import DatabaseRepository
+from app.services import ai_log
 from app.services.observability import TraceSession
-from app.services.sla_service import evaluate_sla_risk
+from app.services.sla_service import SLA_MODEL, evaluate_sla_risk
 
 
 def make_sla_watchdog_node(repo: DatabaseRepository, tracer: TraceSession):
@@ -43,6 +44,8 @@ def make_sla_watchdog_node(repo: DatabaseRepository, tracer: TraceSession):
                 "sla_alert_status": sla.sla_alert_status,
                 "sla_rationale": sla.rationale,
             }
+            step = ai_log.deadline(out, model=SLA_MODEL)
+            out["ai_steps"] = [*(state.get("ai_steps") or []), step]
             explained = state.get("priority_explained") or {}
             span_out.update(
                 {
@@ -56,6 +59,7 @@ def make_sla_watchdog_node(repo: DatabaseRepository, tracer: TraceSession):
                     "due_at": sla.due_at.isoformat(),
                     "sla_risk_score": sla.sla_risk_score,
                     "sla_alert_status": sla.sla_alert_status,
+                    "says": step["decision_summary"],
                 }
             )
             return out

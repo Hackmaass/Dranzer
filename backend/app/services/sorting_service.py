@@ -41,6 +41,7 @@ class Danger:
     kinds: tuple[str, ...] = ()  # self_harm, harm, electric, medical, now, rules
     category_id: str | None = None  # The protected official type. None when only quick help may be needed.
     found_by: str | None = None
+    sure: float | None = None  # That there is a danger, or that there is none. Empty when only the rules looked.
 
     def __bool__(self) -> bool:
         return bool(self.kinds)
@@ -66,12 +67,13 @@ def check_danger(settings: Settings, text: str, categories: list[dict[str, Any]]
     kinds = tuple(_KIND.get(name, name) for name in found) + (("now",) if urgent else ())
     if rules:
         extra = ("self_harm",) if "self_harm" in rules.signals and "self_harm" not in kinds else ()
-        return Danger((*extra, *kinds) or ("rules",), rules.category_id, "rules")
+        return Danger((*extra, *kinds) or ("rules",), rules.category_id, "rules", 1.0)
+    highest = max(sarvam_service.yes(answers, name) for name in questions)
     if not kinds:
-        return Danger()
+        return Danger(sure=1 - highest if answers else None)
     strongest = max(found, key=lambda name: sarvam_service.yes(answers, name), default=None)
     category_id = protected_category_id(_PROTECTED_AS[strongest], categories) if strongest else None
-    return Danger(kinds, category_id, "sarvam-prism")
+    return Danger(kinds, category_id, "sarvam-prism", highest)
 
 
 def _sort(settings: Settings, text: str, categories: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -137,7 +139,7 @@ def read_words(settings: Settings, text: str, categories: list[dict[str, Any]]) 
     protected = bool(picked and (picked["sensitive"] or picked["identity_hiding"]))
     if protected and sure >= _SURE_OF_DANGER and danger.found_by != "rules":
         # The sorter knows better which kind of danger it is, for example a child instead of a threat.
-        danger = Danger(danger.kinds or ("harm",), picked["category_id"], "sarvam-prism")
+        danger = Danger(danger.kinds or ("harm",), picked["category_id"], "sarvam-prism", sure)
     joke = sarvam_service.yes(answers, "joke") >= _JOKE and not danger and sure < 0.9
     asks = sarvam_service.yes(answers, "asks") >= _ASKS and not danger
     if picked is None:

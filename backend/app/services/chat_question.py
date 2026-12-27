@@ -7,7 +7,7 @@ its question breaks a rule, the chat goes on with the stored questions.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import re
 import time
 import unicodedata
@@ -68,6 +68,7 @@ _ASKS_REACH = _rule(
 class Question:
     text: str
     picks: tuple[str, ...] = ()  # Short answers, for people who would rather tap.
+    by: str = ""  # The model that chose it.
 
 
 NOTHING = Question("")  # The person told everything that matters.
@@ -169,15 +170,18 @@ def choose(settings: Settings, language: str, words: list[str], since: str, befo
 
     began = time.monotonic()
     calls = [
-        *([lambda: GeminiService(settings).write(prompt)] if settings.has_gemini else []),
-        *([lambda: sarvam_service.write(settings, prompt, seconds=_SECONDS)] if settings.has_sarvam else []),
+        *([(settings.gemini_model, lambda: GeminiService(settings).write(prompt))] if settings.has_gemini else []),
+        *([(sarvam_service.WRITER, lambda: sarvam_service.write(settings, prompt, seconds=_SECONDS))] if settings.has_sarvam else []),
     ]
-    favourite, *others = [*ask_all(calls), None][: len(calls)] or [None]
-    for job, until in ((favourite, _PATIENCE if others else _SECONDS), *((job, _SECONDS) for job in others), (favourite, _SECONDS)):
+    jobs = [(name, job) for (name, _), job in zip(calls, ask_all([call for _, call in calls]))]
+    first, others = jobs[:1], jobs[1:]
+    for (name, job), until in (
+        *((one, _PATIENCE if others else _SECONDS) for one in first), *((one, _SECONDS) for one in (*others, *first))
+    ):
         try:
-            found = checked(job.result(timeout=max(0.0, began + until - time.monotonic()))) if job else None
+            found = checked(job.result(timeout=max(0.0, began + until - time.monotonic())))
         except Exception:
             continue  # Not ready yet, or away.
         if found:
-            return found
+            return found if found is NOTHING else replace(found, by=name)
     return None

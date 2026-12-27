@@ -27,6 +27,7 @@ _LANGUAGES = {"mr": "mr-IN", "hi": "hi-IN", "en": "en-IN"}
 # Without a voice, Sarvam uses a Hindi-English advertising voice for every language.
 # https://docs.sarvam.ai/api/api-guides-tutorials/text-to-speech/voices
 VOICE_MODEL = "bulbul:v4-flash"
+LISTENER, WRITER = "saaras:v4", "sarvam-105b"
 VOICES = {"mr": "ishita_mr_conversational", "hi": "aparna_hi_customer", "en": "aparna_en_companion"}
 _EXTENSIONS = {
     "audio/mp4": "m4a",
@@ -142,7 +143,7 @@ def write(settings: Settings, prompt: str, *, seconds: float, longest: int = 300
         provider="sarvam-writer",
         seconds=seconds,
         json={
-            "model": "sarvam-105b",
+            "model": WRITER,
             "messages": [{"role": "user", "content": prompt}],
             "temperature": 0.4,
             "max_tokens": longest,
@@ -168,7 +169,7 @@ def transcribe(
         settings,
         "speech-to-text",
         data={
-            "model": "saaras:v4",
+            "model": LISTENER,
             "mode": "transcribe",
             "language_code": _LANGUAGES.get(language, "unknown"),
             "keyterms": json.dumps(list(TALUKA_CENTROIDS)[:50]),

@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 from typing import Any
 
 from app.db import DatabaseRepository
 from app.services import chat_words
 from app.services.holds import is_private
 from app.services.local_names import service_name, taluka_name
+from app.services.stages import due_of, is_late
 
 FINISHED = frozenset({"Resolved", "Auto-Resolved", "Closed"})
 NOBODY = {"assigned_officer_id": None, "field_work": {}}  # The case leaves the field worker.
@@ -37,15 +37,14 @@ def add_field_workers(repo: DatabaseRepository, cases: list[dict[str, Any]]) -> 
 def for_worker(repo: DatabaseRepository, case: dict[str, Any], language: str) -> dict[str, Any]:
     """Only what the work needs. Of a private case: the type, the place and the officer's order, nothing else."""
     work, private = case.get("field_work") or {}, is_private(case)
-    due = case["due_at"] if isinstance(case["due_at"], datetime) else datetime.fromisoformat(case["due_at"])
     return {
         "grievance_id": case["grievance_id"],
         "state": state_of(case),
         "service": service_name(repo.get_category(case["category_id"]) or {"subcategory": case["category_id"]}, language),
         "place": case["broad_location_locality"],
         "taluka": taluka_name(case["broad_location_taluka"], language),
-        "due": chat_words.day(due, language),
-        "late": due < datetime.now(timezone.utc),
+        "due": chat_words.day(due_of(case), language),
+        "late": is_late(case),
         "urgent": case["priority"] in {"HIGH", "CRITICAL"},
         "private": private,
         "words": "" if private else case["raw_complaint_text"],

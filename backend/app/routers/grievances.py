@@ -43,9 +43,10 @@ from app.security import (
     twilio_signature,
     to_auth_uuid,
 )
+from app.services import ai_log
 from app.services.ai_client import start, time_budget
 from app.services.access import officer_case, require_may, require_mover
-from app.services.audit_service import record_audit_event
+from app.services.audit_service import record_audit_event, record_audit_events
 from app.services.embedding_service import EmbeddingService
 from app.services.event_bus import get_event_bus
 from app.services.gemini_service import GeminiService
@@ -57,7 +58,7 @@ from app.services.case_lifecycle import (
     confirm_fixed,
     reopen_for_citizen,
 )
-from app.services.field_work import NOBODY, add_field_workers
+from app.services.field_work import NOBODY
 from app.services.follow_up import NOT_HEARD, follow_up_question, heard_nothing
 from app.services.holds import INTEGRITY_HOLD, released_reason, waits_for_supervisor
 from app.services.geo_service import (
@@ -68,6 +69,7 @@ from app.services.geo_service import (
 )
 from app.services.idempotency import IdempotencyStore
 from app.services.media_service import ALLOWED_IMAGE_TYPES, decode_audio_payload
+from app.services.office_view import for_office
 from app.services.priority_service import explain_priority
 from app.services.routing_service import (
     NO_MATCH,
@@ -387,15 +389,18 @@ def _file_grievance(
     submission_key: tuple[str, str] | None = None,
     *,
     place_known: bool = True,
+    since: str = "",
     known_danger: Danger | None = None,
     asked: list[dict[str, str]] | None = None,
     embedding: list[float] | None = None,
     explain_later: Callable[[Callable[[], None]], object] | None = None,
     answered: str | None = None,
+    ai_steps: list[dict[str, Any]] | None = None,
 ) -> dict:
     """Confirm citizen draft, isolate PII in citizen_vault, and run LangGraph pipeline.
 
     ``place_known=False``: the person was asked and could not name the place, so an officer has to find out.
+    ``since``: since when, in the person's own words.
     ``known_danger``: found earlier in the conversation. It counts even if the check finds nothing this time.
     ``asked``: the question the AI chose, with the answer. "Only one" means nothing to an officer without it.
     ``embedding``: the search numbers of exactly this English text, prepared earlier. Empty: they did not come in time,
@@ -403,6 +408,7 @@ def _file_grievance(
     ``explain_later``: takes the work that the citizen need not wait for: the officer's text and missing search numbers.
     ``answered``: a question, with the answer that the chat built from the official list and the citizen wants to keep.
     It counts only if the danger check finds nothing here either.
+    ``ai_steps``: what the AI did in the conversation, as lines for the log (see ``ai_log``).
     """
     if not body.confirmed_by_citizen:
         raise HTTPException(
@@ -546,6 +552,23 @@ def _file_grievance(
             f"/api/grievances/{grievance_id}/media/before" if claimed_attachment else None
         )
         embedder = EmbeddingService(cfg)
+        photo_seen = signed_image_assessment(
+            body.draft_token,
+            body.ai_image_assessment,
+            user_id=user.user_id,
+            attachment_id=body.attachment_id,
+            secret=cfg.jwt_secret,
+        )
+        steps = list(ai_steps or [])
+        if photo_seen and cfg.has_gemini and not any(step["action"] == "PHOTO_DESCRIBED" for step in steps):
+            steps.append(ai_log.photo_described(cfg.gemini_model, agreed=False))
+        moved = cat["category_id"] != body.category_id  # The danger check knew better than the sorter.
+        steps += [
+            ai_log.danger_checked(danger, has_model=cfg.has_sarvam),
+            ai_log.type_suggested(
+                cat, model=(danger.found_by or ai_log.RULES) if moved else sorted_by, sure=route.confidence, joke=joke
+            ),
+        ]
 
         final_state = run_grievance_pipeline(
             repo=repo,
@@ -571,13 +594,7 @@ def _file_grievance(
                 "geo_lat": body.geo_lat,
                 "geo_lng": body.geo_lng,
                 "image_url": grievance_media_url,
-                "ai_image_assessment": signed_image_assessment(
-                    body.draft_token,
-                    body.ai_image_assessment,
-                    user_id=user.user_id,
-                    attachment_id=body.attachment_id,
-                    secret=cfg.jwt_secret,
-                ),
+                "ai_image_assessment": photo_seen,
                 "audio_base64": body.audio_base64,
                 "audio_mime_type": body.audio_mime_type,
                 "sentiment": body.sentiment,
@@ -587,8 +604,10 @@ def _file_grievance(
                 "sorted_by": sorted_by,
                 "embedding": embedding,
                 "explain_later": explain_later is not None,
+                "ai_steps": steps,
                 "case_notes": {
                     "sorted_by": sorted_by,
+                    **({"since": since} if since else {}),
                     **({"danger": list(danger.kinds)} if danger else {}),
                     **({} if place_known else {"missing": ["place"]}),
                     **({"asked": asked} if asked else {}),
@@ -740,7 +759,7 @@ def assign_grievance(
             updated,
             f"{grievance_id} assigned to {dept['department_name']} ({body.assigned_officer}).",
         )
-    return add_field_workers(repo, [updated])[0]
+    return for_office(repo, [updated], officer.scope)[0]
 
 
 @router.patch("/{grievance_id}/category", response_model=OfficerCaseOut)
@@ -759,7 +778,7 @@ def correct_grievance_category(
     if existing["status"] == "Closed":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This case is already closed.")
     if cat["category_id"] == existing["category_id"]:
-        return existing
+        return for_office(repo, [existing], officer.scope)[0]
 
     if not repo.get_department(cat["responsible_department_id"]):
         raise HTTPException(
@@ -836,7 +855,7 @@ def correct_grievance_category(
         get_event_bus().publish_grievance_event(
             "grievance_updated", updated, f"{grievance_id} moved to {cat['subcategory']}."
         )
-    return updated
+    return for_office(repo, [updated], officer.scope)[0]
 
 
 # What each new status asks of the officer's role. Every other one is sorting.
@@ -869,6 +888,8 @@ def after_photo(
                 complaint_summary=case["ai_summary"],
             ),
         }
+        if cfg.has_gemini:
+            record_audit_events(repo, grievance_id, [ai_log.photos_compared(cfg.gemini_model)])
     except Exception:
         repo.release_media_attachment_claim(claimed["attachment_id"])
         raise
@@ -921,7 +942,7 @@ def update_grievance_status(
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=CHANGED)
         after_officer_change(repo, cfg, updated, who=officer.signature, note=note)
     get_event_bus().publish_grievance_event("grievance_updated", updated, f"{grievance_id} status updated to {body.status}.")
-    return add_field_workers(repo, [updated])[0]
+    return for_office(repo, [updated], officer.scope)[0]
 
 
 @router.post("/{grievance_id}/dispute", response_model=GrievanceOut)

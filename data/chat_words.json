@@ -366,6 +366,11 @@
       "hi": ["{service}: काम नहीं हुआ, इसलिए शिकायत फिर से खोली गई है। अधिकारी इसे दोबारा देख रहे हैं।"],
       "en": ["{service}: it was not fixed, so the complaint is open again. An officer is looking at it once more."]
     },
+    "whatsapp": {
+      "mr": ["नमस्कार! जिल्हा तक्रार केंद्राकडून ही माहिती.\nतुमची तक्रार: {id}\nसध्या: {state}\nविभाग: {department}\n{news}\nनिवारण ॲप: {link}"],
+      "hi": ["नमस्ते! ज़िला शिकायत केंद्र की ओर से यह जानकारी।\nआपकी शिकायत: {id}\nअभी: {state}\nविभाग: {department}\n{news}\nनिवारण ऐप: {link}"],
+      "en": ["Hello! This is an update from the district complaint centre.\nYour complaint: {id}\nNow: {state}\nDepartment: {department}\n{news}\nNivaran app: {link}"]
+    },
     "fixed_thanks": {
       "mr": ["छान झालं! मी ही तक्रार बंद केली. परत त्रास झाला तर सांगा."],
       "hi": ["बहुत अच्छा! मैंने यह शिकायत बंद कर दी। फिर परेशानी हो तो बताइए।"],
@@ -433,6 +438,13 @@
   "help": {
     "112": {"mr": "पोलीस, रुग्णवाहिका, अग्निशमन", "hi": "पुलिस, एम्बुलेंस, दमकल", "en": "Police, ambulance, fire service"},
     "14416": {"mr": "टेलि-मानस: मनाला आधार, मोफत, दिवसरात्र", "hi": "टेली-मानस: मन की बात, मुफ़्त, दिन-रात", "en": "Tele-MANAS: someone to talk to, free, day and night"}
+  },
+  "stages": {
+    "received": {"mr": "मिळाली", "hi": "मिल गई", "en": "Received"},
+    "working": {"mr": "काम सुरू आहे", "hi": "काम चल रहा है", "en": "Being fixed"},
+    "fixed": {"mr": "काम झालं, कृपया तपासा", "hi": "काम हुआ, कृपया जाँचें", "en": "Fixed, please check"},
+    "closed": {"mr": "बंद", "hi": "बंद", "en": "Closed"},
+    "reopened": {"mr": "पुन्हा उघडली", "hi": "फिर से खुली", "en": "Reopened"}
   },
   "months": {
     "mr": ["जानेवारी", "फेब्रुवारी", "मार्च", "एप्रिल", "मे", "जून", "जुलै", "ऑगस्ट", "सप्टेंबर", "ऑक्टोबर", "नोव्हेंबर", "डिसेंबर"],

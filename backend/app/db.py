@@ -1032,6 +1032,15 @@ class DatabaseRepository:
                 return False
         return matched
 
+    def has_citizen_account(self, auth_user_id: str) -> bool:
+        """Only a phone number that was checked with a code by SMS has an account here."""
+        if self._pool is not None:
+            with self._connection() as conn:
+                return conn.execute(
+                    "SELECT 1 FROM citizen_accounts WHERE auth_user_id = %s::uuid", (auth_user_id,)
+                ).fetchone() is not None
+        return any(str(a["auth_user_id"]) == auth_user_id for a in self._citizen_accounts.values())
+
     def get_or_create_citizen_account(
         self,
         *,
@@ -1833,32 +1842,33 @@ class DatabaseRepository:
                 return row["entry_hash"] if row else "GENESIS"
         return self._audit_logs[-1]["entry_hash"] if self._audit_logs else "GENESIS"
 
-    def append_audit_log(self, entry: dict[str, Any]) -> dict[str, Any]:
+    def append_audit_log(self, entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Lines of the log in this order, with one question to the database."""
         if self._pool is not None:
+            columns = (
+                "grievance_id", "actor", "agent_or_user_name", "model_name", "confidence_score", "action",
+                "policy_rule_applied", "decision_summary", "metadata", "prev_hash", "entry_hash",
+            )
+            one = f"({', '.join(['%s'] * len(columns))})"
+            values = [
+                Jsonb(entry.get("metadata") or {}) if name == "metadata" else entry[name]
+                for entry in entries
+                for name in columns
+            ]
             with self._connection() as conn:
-                return conn.execute(
-                    """
-                    INSERT INTO audit_logs (
-                        grievance_id, actor, agent_or_user_name, model_name, confidence_score,
-                        action, policy_rule_applied, decision_summary, metadata, prev_hash, entry_hash
-                    ) VALUES (
-                        %(grievance_id)s, %(actor)s, %(agent_or_user_name)s, %(model_name)s,
-                        %(confidence_score)s, %(action)s, %(policy_rule_applied)s,
-                        %(decision_summary)s, %(metadata_json)s, %(prev_hash)s, %(entry_hash)s
-                    )
-                    RETURNING *
-                    """,
-                    {**entry, "metadata_json": Jsonb(entry.get("metadata", {}))},
-                ).fetchone()
+                rows = conn.execute(
+                    f"INSERT INTO audit_logs ({', '.join(columns)}) VALUES {', '.join([one] * len(entries))} RETURNING *",
+                    values,
+                ).fetchall()
+            return sorted(rows, key=lambda row: row["id"])
 
         with self._lock:
-            row = {
-                "id": len(self._audit_logs) + 1,
-                **entry,
-                "created_at": datetime.now(timezone.utc),
-            }
-            self._audit_logs.append(row)
-            return row
+            rows = [
+                {"id": len(self._audit_logs) + n, **entry, "created_at": datetime.now(timezone.utc)}
+                for n, entry in enumerate(entries, start=1)
+            ]
+            self._audit_logs.extend(rows)
+            return rows
 
     def audit_chain(self) -> Iterator[dict[str, Any]]:
         """Every entry, oldest first, in parts so that a long chain does not fill the memory."""

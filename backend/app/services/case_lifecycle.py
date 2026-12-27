@@ -11,10 +11,8 @@ from app.services.audit_service import record_audit_event
 from app.services.event_bus import get_event_bus
 from app.services.field_work import NOBODY
 from app.services.notification_service import dispatch_citizen_notification
+from app.services.stages import FIXED_STATUSES as FIXED_STATUSES
 from app.services.webhook_service import COMPLETED, active_work_orders, dispatch_department_work_order
-
-FIXED_STATUSES = frozenset({"Resolved", "Auto-Resolved"})
-
 
 class LifecycleError(ValueError):
     """The change would break a rule. The message is safe to show to the person."""

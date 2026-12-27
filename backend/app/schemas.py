@@ -394,6 +394,16 @@ class OfficerCaseOut(GrievanceOut):
 
     case_notes: dict[str, Any] = Field(default_factory=dict)
     field: dict[str, Any] | None = None  # The field worker who has it, and how far the work is.
+    linked_reports: int = 0  # Other reports that are probably about the same problem.
+
+
+class GmailRequest(Incoming):
+    kind: Literal["work_order", "reminder", "question"]
+    to: str | None = Field(default=None, max_length=300)
+
+
+class OpenLink(BaseModel):
+    url: str
 
 
 class AssignUpdateRequest(Incoming):

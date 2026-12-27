@@ -37,6 +37,7 @@ class GrievanceAgentState(TypedDict, total=False):
     urgent: bool  # The danger check says somebody may need help right now.
     sorted_by: str
     case_notes: dict[str, Any]
+    ai_steps: list[dict[str, Any]]  # What each agent did, in order (see ``ai_log``). Saved with the case.
     explain_later: bool  # The citizen waits for the answer; the officer's text follows a moment later.
     official_answer: str | None
 
