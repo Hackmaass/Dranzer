@@ -16,7 +16,16 @@ FROM_GITHUB = [
     "TWILIO_API_KEY_SID",
     "TWILIO_API_KEY_SECRET",
     "TWILIO_VERIFY_SERVICE_SID",
+    "LANGFUSE_PUBLIC_KEY",
+    "LANGFUSE_SECRET_KEY",
+    "LANGFUSE_BASE_URL",
 ]
+# Langfuse keys are told apart by how they begin.
+MADE_UP = {
+    "LANGFUSE_PUBLIC_KEY": "pk-lf-a-new-made-up-value",
+    "LANGFUSE_SECRET_KEY": "sk-lf-a-new-made-up-value",
+    "LANGFUSE_BASE_URL": "https://made-up.langfuse.invalid",
+}
 OLD_ENV = """APP_ENV=production
 JWT_SECRET=made-up-made-up-made-up-made-up-1
 CITIZEN_IDENTITY_PEPPER=made-up-made-up-made-up-made-up-2
@@ -90,7 +99,7 @@ def server(tmp_path: Path) -> Server:
 
 
 def test_github_secrets_replace_the_servers_values(server: Server) -> None:
-    new = {name: f"a-new-made-up-value-{number}" for number, name in enumerate(FROM_GITHUB)}
+    new = {name: f"a-new-made-up-value-{number}" for number, name in enumerate(FROM_GITHUB)} | MADE_UP
     run = server.deploy(**new)
     assert run.returncode == 0, run.stdout + run.stderr
     now = dotenv_values(server.app / ".env", interpolate=False)
@@ -120,6 +129,23 @@ def test_special_characters_in_the_passcode_arrive_unchanged(server: Server) -> 
     passcode = 'Nanded $made #up "2026"'
     assert server.deploy(DEMO_OFFICER_PASSCODE=f" {passcode}\n").returncode == 0
     assert server.env_text == f"{OLD_ENV}DEMO_OFFICER_PASSCODE='{passcode}'\n"
+
+
+@pytest.mark.parametrize(
+    "name, wrong",
+    [
+        ("LANGFUSE_PUBLIC_KEY", "cmmadeupprojectid0000000"),
+        ("LANGFUSE_PUBLIC_KEY", "sk-lf-made-up"),
+        ("LANGFUSE_SECRET_KEY", "pk-lf-made-up"),
+    ],
+)
+def test_a_project_id_instead_of_a_langfuse_key_is_not_copied(server: Server, name: str, wrong: str) -> None:
+    """Traces are not worth stopping a deploy for, but the wrong value must be easy to notice."""
+    run = server.deploy(**{**MADE_UP, name: wrong})
+    assert run.returncode == 0, run.stdout + run.stderr
+    now = dotenv_values(server.app / ".env", interpolate=False)
+    assert name not in now and all(now[other] == value for other, value in MADE_UP.items() if other != name)
+    assert f"::warning::{name}" in run.stdout and "API Keys" in run.stdout and wrong not in run.stdout + run.stderr
 
 
 @pytest.mark.parametrize("sign", ["'", "\\", "\n"])

@@ -8,9 +8,7 @@ from __future__ import annotations
 import re
 import unicodedata
 
-from app.services.district import DISTRICT
-
-_DEV = "\u0900-\u097f"
+from app.services.district import DEVANAGARI as _DEV, DISTRICT
 
 
 def _simple(text: str) -> str:
@@ -140,11 +138,64 @@ def about(text: str) -> str | None:
 
 
 _MEANT = _folded(r"म्हणायच|म्हणाल|म्हणत होत|कहना था|कहना चाहत|मतलब था|i meant|i mean |not that")
+_MEANT_WORDS = _plain(
+    rf"(?:मला )?(?:असं |असे )?म्हणाय[{_DEV}]*(?: होत[{_DEV}]*| आहे)?(?: मला)?(?: की(?![{_DEV}]))?"
+    rf"|(?:मुझे |मेरा )?(?:यह |ये )?(?:कहना|मतलब) (?:था|है)(?: कि(?![{_DEV}]))?|\bi mean(?:t)?\b(?: to say)?(?: that\b)?"
+)
+_TO_ME = _plain(rf"^(?:मुझे|मला|मेरा)(?![{_DEV}])\s*")
+_ONLY_DENIES = _folded(
+    r"^(?:नाही|नहीं|नको|ना|no|not|nahi)$|^\S+(?: \S+){0,2} (?:नाही|नहीं|नव्हे|नको|nahi)$|^(?:no |not )\S+(?: \S+){0,3}$"
+)
 
 
 def meant_something_else(text: str) -> bool:
     """The person takes the first problem back: "no, I meant the street lights"."""
     return bool(_MEANT.search(fold(text)))
+
+
+def what_was_meant(text: str) -> str:
+    """"Not the water, I meant the street lights are off" is only about the lights."""
+    if not meant_something_else(text):
+        return text
+    text = unicodedata.normalize("NFC", text)
+    parts = [part for part in re.split(r"[,.;।]", text) if part.strip()]
+    kept = [part for part in parts if len(parts) == 1 or _MEANT.search(fold(part)) or not _ONLY_DENIES.match(fold(part))]
+    meant = ", ".join(filter(None, (_TO_ME.sub("", " ".join(_MEANT_WORDS.sub(" ", part).split())) for part in kept)))
+    return meant if len(meant) >= 5 else text
+
+
+_FACT = (
+    r"(?:ठिकाण|जाग|पत्ता|गाव|तालुक|खूण|वेळ|दिवस|तारीख|जगह|पता|गाँव|गांव|समय|पहचान|place|area|village|taluka|address|time|date|location|landmark|spot)"
+)
+_WRONG = r"(?:चुक|गलत|बदल|वेगळ|दुसर|अलग|wrong|chang|differ|not (?:right|correct)|incorrect)"
+_FACT_IS_WRONG = _folded(rf"{_FACT}\S*(?: \S+){{0,3}} {_WRONG}|{_WRONG}\S*(?: the| this)? {_FACT}")
+
+
+def corrects_place_or_time(text: str) -> bool:
+    """"The place is wrong, it is near the post office" says nothing new about the problem."""
+    return bool(_FACT_IS_WRONG.search(fold(text)))
+
+
+_FILLERS = _phrases(
+    "अरे|अहो|अगं|अरं|वो|वह|ते|तो|ती|हे|ये|यह|क्या|काय|है|आहे|ना|न|हां|हाँ|हा|हो|जी|म्हणजे|मतलब|बघा|बघ|देखो|देखिए|सुनो|सुनिए|ऐका|तर|मग|और|आणि|अच्छा|बरं|बर|अं|हं|उम|मी|मैं|मला|मुझे"
+    "|um|uh|hmm|well|so|you|know|like|i|mean|see|look|listen|okay|ok|the|a|and|that|this|it|is|are|na|arre|are|woh|wo|kya|hai|te|kay|mhanje|matlab"
+)
+
+
+def says_nothing(text: str) -> bool:
+    """"अरे वो क्या है ना": the person is still looking for the words."""
+    words = fold(text).split()
+    return bool(words) and all(word in _FILLERS for word in words)
+
+
+_LINKS = _plain(
+    rf"^\s*(?:(?:हो|होय|हाँ|हां|जी|yes|yeah|ok|okay|ho|haan)\s*[,.]?\s+)?(?:(?:आणि|अन्|शिवाय|और|साथ में|and|also|plus)\s+)?(?:(?:also)\s+)?"
+)
+
+
+def without_link(text: str) -> str:
+    """"And the street lights are out as well": how the sentence begins does not belong on the card."""
+    return _LINKS.sub("", unicodedata.normalize("NFC", text), count=1) or text
 
 
 def wants_no_name(text: str) -> bool:
@@ -228,8 +279,10 @@ _ENGLISH_MOMENT = (
     r"|july|august|september|october|november|december)"
 )
 _TIMES = (
-    _plain(rf"(?:(?:गेल्या|मागील|मागच्या|पिछले|गेले) )?{_NUMBER}[ -]?{_UNIT}[{_DEV}]*(?: (?:झाले|झालं|झाली|झालेत|पासून|से ज़्यादा|से|हो गए|हो गया|पहले|आधीपासून|आधी))*"),
+    _plain(rf"(?:(?:गेल्या|मागील|मागच्या|पिछले|गेले) )?{_NUMBER}[ -]?{_UNIT}[{_DEV}]*(?: (?:झाला|झाले|झालं|झाली|झालेत|पासून|से ज़्यादा|से|हो गए|हो गया|पहले|आधीपासून|आधी))*"),
     _plain(rf"(?:{_MOMENT}[{_DEV}]* )?{_MOMENT}[{_DEV}]*(?:पासून| पासून| से(?![{_DEV}]))"),
+    _plain(rf"(?<![{_DEV}]){_UNIT}[{_DEV}]*(?:पासून| (?:झाला|झाले|झालं|झाली|पासून|से|हो गया|हो गए|हो गई)(?![{_DEV}]))"),  # महिना झाला
+    _plain(r"^\s*(?:about |almost |over )?an? (?:day|week|month|year)\b(?: (?:ago|now))?"),
     _plain(rf"\b(?:for|since) (?:about |almost |over |more than |the )*(?:last |past )?(?:an? )?(?:{_LATIN_NUMBER} )?{_LATIN_UNIT}\b"),
     _plain(rf"\b(?:last |past )?{_LATIN_NUMBER}[ -]{_LATIN_UNIT}\b(?: (?:ago|now|pasun|zale|jhale|se|ho gaye))*"),
     _plain(rf"\b(?:since|from) (?:the )?(?:last )?{_ENGLISH_MOMENT}\b|\b(?:aaj|kaal|kal|parva|sakal|ratri)[a-z]* ?(?:pasun|se)\b"),
@@ -256,14 +309,16 @@ _PLACES = (
     _plain(r"(?:वॉर्ड|वार्ड|प्रभाग|सेक्टर|ward|sector)\s*(?:क्र\.?|नंबर|नं\.?|no\.?|number)?\s*[-#]?\s*[0-9०-९]+"),
     _plain(rf"[{_DEV}]{{2,}}(?:गाव|गांव|वाडी|पूर|खुर्द|बुद्रुक)(?:ात|ला|मध्ये|च्या)?(?![{_DEV}])"),
 )
+_ITS = re.compile(rf"({_NEAR})(?:चा|ची|चे|चं|च्या)$")  # "शाळेजवळचे दिवे" are lights at the place "शाळेजवळ".
 _NOT_PART_OF_IT = _phrases(
     "मध्ये|में|आणि|और|व|पाणी|पानी|नाही|नहीं|आहे|है|झाले|झालं|पासून|से|दिवस|दिन|मोठा|मोठे|इथे|यहाँ|तिथे|मी|आम्ही|मैं|हम|the|water|light"
 )
 # "our lane" and "my house" name no place.
 _NO_NAME = _folded(
     r"^(?:(?:आमच्या|आमचे|आमचा|माझ्या|आपल्या|हमारे|हमारी|मेरे|मेरी|अपने|our|my|the|a|इथे|इथल्या|त्या|या|उस|इस|this|that|येथे|यहाँ|here|in|at|मुख्य|main|near|outside|behind|opposite|beside"
+    r"|सगळ्या|सगळी|सगळे|सगळं|सगळीकडे|साऱ्या|सारी|पूर्ण|संपूर्ण|अख्ख्या|अख्खी|फक्त|एका|एकाच|एक|काही|दोन|पूरी|पूरे|पूरा|सारे|सिर्फ़|सिर्फ|केवल|कुछ|ही|च|whole|entire|all|only|just|one|some|every"
     r"|in front of|next to|close to|amchya|aamchya|majhya|mazya|hamare|humare|mere|apne) )*"
-    rf"(?:(?:गल्ली|गली|मोहल्ल|गाव|गाँव|गांव|घर|कॉलनी|भाग|इलाक|रस्त्या|रस्ता|सड़क|इथे|इथ|यहीं|यहाँ|तिथे|वहाँ)[{_DEV}]{{0,5}}"
+    rf"(?:(?:गल्ली|गली|मोहल्ल|गाव|गाँव|गांव|घर|कॉलनी|कॉलोनी|वस्ती|बस्ती|नगर|भाग|इलाक|रस्त्या|रस्ता|सड़क|इथे|इथ|यहीं|यहाँ|तिथे|वहाँ)[{_DEV}]{{0,5}}"
     r"|(?:lane|street|area|house|home|village|colony|place|road|here|there|gav|gavat|galli|gallit|mohalle|ghar|gharajaval))?"
     rf"(?: {_NEAR}| (?:के|की) (?:पास|सामने|पीछे)| (?:में|मध्ये|me|mein|madhe))?$"
 )
@@ -276,18 +331,36 @@ def is_named_place(value: str) -> bool:
 _OURS = _phrases("आमच्या|आमचे|आमचा|आमची|आपल्या|माझ्या|हमारे|हमारी|मेरे|मेरी|अपने|our|my|amchya|aamchya|hamare|humare|mere|apne")
 
 
+# "कुत्ते बच्चों के पीछे भागते हैं": nobody finds a place behind children.
+_PEOPLE = _folded(
+    r"(?:^| )(?:बच्च|लोग|लड़क|औरत|महिला|आदमी|गाड़|मुल|पोर|लेकर|माणस|लोका|बायक|गाड्य)\S*?(?: (?:के|की))?"
+    r" ?(?:पास|सामने|पीछे|बगल|नजदीक|जवळ|समोर|मागे|शेजारी|बाजूला|पाशी)$"
+    r"|^(?:near|behind|beside|outside|next to|close to)(?: the| our| my)? (?:children|kids|people|women|men|cars|bikes)$"
+)
+
+
+# "मंदिराजवळ नाही, शाळेजवळ आहे" names the school. "मंदिराजवळ पाणी नाही" names the temple.
+_NOT_THERE = _plain(rf"^\s*(?:नाही|नहीं|नव्हे)(?![{_DEV}])(?=\s*(?:[,.;।!]|$|तर|आहे|है|बल्कि))")
+_NOT_AT = _plain(r"\bnot (?:at |in |right )?$")
+
+
 def _names_nothing(word: str) -> bool:
     """In "आमच्या गावात शाळेजवळ" only the school helps to find the place."""
     word = fold(word)
     return word in _NOT_PART_OF_IT or word in _OURS or bool(_NO_NAME.match(word))
 
 
+def _sounds(place: str) -> str:
+    """The same for two spellings of one place: "tahsil office" and "Tehsil office". """
+    return re.sub(r"[aeiouऀ-ः़-ॎॕ-ॗ]", "", fold(place))
+
+
 def without_taluka(place: str, taluka: str) -> str:
-    """The taluka is shown on its own, so "Taroda, Nanded" is only "Taroda"."""
+    """The taluka is shown on its own, so "Taroda, Nanded" is only "Taroda". The same place is named once."""
     kept = []
     for part in (part.strip(" .।!") for part in place.split(",")):
         only_taluka = taluka_in(part) == taluka and re.fullmatch(r"\S+(?: (?:ता\S*|तह\S*|tal\S*|teh\S*))?", part, re.IGNORECASE)
-        if part and not only_taluka and part not in kept:
+        if part and not only_taluka and _sounds(part) not in map(_sounds, kept):
             kept.append(part)
     return ", ".join(kept)
 
@@ -302,12 +375,14 @@ def place_in(text: str) -> str | None:
             while len(words) > 1 and (_names_nothing(words[0]) or taluka_in(words[0])):
                 start += len(words.pop(0)) + 1
             name = " ".join(words)
+            if _PEOPLE.search(fold(name)) or _NOT_THERE.match(text[match.end():]) or _NOT_AT.search(text[:start]):
+                continue
             if is_named_place(name) and not (len(words) == 1 and taluka_in(name)):
                 spans.append((start, match.end()))
     parts, last = [], -1
     for start, end in sorted(spans):
         if start >= last:
-            parts.append(text[start:end].strip(" .,।"))
+            parts.append(_ITS.sub(r"\1", text[start:end].strip(" .,।")))
             last = end
     return ", ".join(parts)[:120] or None
 

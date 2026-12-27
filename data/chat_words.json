@@ -76,6 +76,11 @@
       "hi": ["ठीक है, जगह देखती हूँ।"],
       "en": ["All right, let me look up the place."]
     },
+    "moment": {
+      "mr": ["एक मिनिट हं, बघते."],
+      "hi": ["एक मिनट, देखती हूँ।"],
+      "en": ["One moment, please."]
+    },
     "outside": {
       "mr": ["तुम्ही आत्ता {district} सोडून बाहेर आहात असं दिसतंय. ही अडचण कोणत्या गावात आहे?"],
       "hi": ["लगता है आप अभी {district} के बाहर हैं। यह दिक्कत किस गाँव में है?"],
@@ -241,6 +246,11 @@
       "hi": ["ठीक-ठीक क्या करना है यह पता चले, इसलिए पूछ रही हूँ।"],
       "en": ["I ask so that the right people know what to do."]
     },
+    "why_ask_detail": {
+      "mr": ["कोणाला पाठवायचं ते अधिकाऱ्यांना कळावं म्हणून विचारते."],
+      "hi": ["अधिकारी समझ सकें कि किसे भेजना है, इसलिए पूछ रही हूँ।"],
+      "en": ["I ask so that the officer knows whom to send."]
+    },
     "why_ask_since": {
       "mr": ["त्रास किती दिवसांपासून आहे ते अधिकाऱ्यांना कळावं म्हणून विचारते."],
       "hi": ["परेशानी कब से है यह अधिकारी को पता चले, इसलिए पूछ रही हूँ।"],
@@ -265,6 +275,46 @@
       "mr": ["{service}: हे काम {department} बघतो. कामाची मुदत {days} दिवस आहे. ही माहिती जिल्ह्याच्या यादीतली आहे."],
       "hi": ["{service}: यह काम {department} देखता है। काम की समय सीमा {days} दिन है। यह जानकारी ज़िले की सूची से है।"],
       "en": ["{service}: this is handled by the {department}. The time limit is {days} days. This comes from the district's own list."]
+    },
+    "directory_office": {
+      "mr": ["हे काम {department} बघतो. काम कोणतं आहे त्यानुसार {days} दिवसांची मुदत असते. ही माहिती जिल्ह्याच्या यादीतली आहे."],
+      "hi": ["यह काम {department} देखता है। काम के हिसाब से {days} दिन की समय सीमा होती है। यह जानकारी ज़िले की सूची से है।"],
+      "en": ["This is handled by the {department}. The time limit is {days} days, depending on the work. This comes from the district's own list."]
+    },
+    "save_question": {
+      "mr": ["हा प्रश्न आणि उत्तर जपून ठेवू का? उत्तर चुकलं असेल तर अधिकारी बघतील.", "म्हणजे हा प्रश्न उत्तरासह जपून ठेवू का?"],
+      "hi": ["यह सवाल और जवाब सँभालकर रख दूँ? जवाब ग़लत हो तो अधिकारी देखेंगे।", "यानी यह सवाल जवाब के साथ रख दूँ?"],
+      "en": ["Shall I save this question with its answer? If the answer is wrong, an officer will look at it.", "So, shall I save this question with its answer?"]
+    },
+    "question_saved": {
+      "mr": ["जपून ठेवलं."],
+      "hi": ["सँभालकर रख दिया।"],
+      "en": ["Saved."]
+    },
+    "ask_helped": {
+      "mr": ["या उत्तराचा उपयोग झाला का?", "उत्तर बरोबर होतं का?"],
+      "hi": ["क्या इस जवाब से मदद मिली?", "क्या जवाब सही था?"],
+      "en": ["Did this answer help you?", "Was the answer right?"]
+    },
+    "answer_helped": {
+      "mr": ["छान! हा प्रश्न मी बंद केला. अजून काही असेल तर विचारा."],
+      "hi": ["बहुत अच्छा! यह सवाल मैंने बंद कर दिया। और कुछ हो तो पूछिए।"],
+      "en": ["Good! I have closed this question. Ask me if there is anything else."]
+    },
+    "answer_was_wrong": {
+      "mr": ["ठीक आहे. आता एक अधिकारी तुमचा प्रश्न बघतील. पुढे काय होतंय ते मी इथेच सांगेन."],
+      "hi": ["ठीक है। अब एक अधिकारी आपका सवाल देखेंगे। आगे क्या होता है, मैं यहीं बताऊँगी।"],
+      "en": ["All right. An officer will look at your question now. I will tell you here what happens next."]
+    },
+    "a_question": {
+      "mr": ["तुमचा प्रश्न"],
+      "hi": ["आपका सवाल"],
+      "en": ["Your question"]
+    },
+    "status_answered": {
+      "mr": ["या प्रश्नाचं उत्तर दिलंय आणि तो बंद आहे."],
+      "hi": ["इस सवाल का जवाब दे दिया गया है और यह बंद है।"],
+      "en": ["This question was answered and is closed."]
     },
     "status_none": {
       "mr": ["मला तुमची एकही तक्रार दिसत नाही. नवीन तक्रार करायची आहे का?"],
@@ -370,6 +420,9 @@
     "tell": {"mr": "हो, कळवा", "hi": "हाँ, बता दीजिए", "en": "Yes, tell them"},
     "do_not_tell": {"mr": "नको", "hi": "नहीं", "en": "No"},
     "resume": {"mr": "तक्रार पुढे चालू ठेवा", "hi": "शिकायत जारी रखिए", "en": "Go on with the complaint"},
+    "save_it": {"mr": "हो, ठेवा", "hi": "हाँ, रख दीजिए", "en": "Yes, save it"},
+    "helped": {"mr": "हो, उपयोग झाला", "hi": "हाँ, मदद मिली", "en": "Yes, it helped"},
+    "not_helped": {"mr": "नाही, अधिकाऱ्यांना विचारा", "hi": "नहीं, अधिकारी से पूछिए", "en": "No, ask an officer"},
     "new": {"mr": "नवीन तक्रार", "hi": "नई शिकायत", "en": "New complaint"},
     "status": {"mr": "माझ्या तक्रारीचं काय झालं?", "hi": "मेरी शिकायत का क्या हुआ?", "en": "What happened to my complaint?"},
     "fixed": {"mr": "हो, झालं", "hi": "हाँ, हो गया", "en": "Yes, it is fixed"},

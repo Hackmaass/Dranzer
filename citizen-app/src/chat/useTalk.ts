@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { citizenApi, type ChatMessage, type ChatTurn } from "../api/client";
 import { useCitizenAuth } from "../context/CitizenAuthContext";
-import type { AppLanguage } from "../i18n/translations";
+import { TRANSLATIONS, type AppLanguage } from "../i18n/translations";
 import { MicrophoneDenied, startRecording, untilSilence, type Recording } from "./recorder";
 import type { Chat, Saying } from "./useChat";
-import { playSound, speakOnDevice, stopSound, unlockSound, type Played } from "./voice";
+import { playSound, speakOnDevice, stopSound, unlockSound, type Played, type Sound } from "./voice";
 
 export type TalkState = "off" | "speaking" | "listening" | "thinking";
 export type TalkProblem = "micDenied" | "micFailed" | "noVoice" | null;
 
 const SILENT_ROUNDS = 3;
+/** After this silence an old person asks "Hello?". Then we say "One moment, please". */
+const LONG_WAIT_MS = 2_500;
 
 const lastWords = (messages: ChatMessage[] | null | undefined) => {
   const last = messages?.findLast((message) => message.from === "helper");
@@ -64,12 +66,14 @@ export function useReader(language: AppLanguage) {
 
 /** "Talk with me": the helper speaks, listens until the person stops, answers, and so on until one tap ends it. */
 export function useTalk(chat: Chat, language: AppLanguage) {
+  const { baseUrl, getActiveToken } = useCitizenAuth();
   const [state, setState] = useState<TalkState>("off");
   const [problem, setProblem] = useState<TalkProblem>(null);
   const round = useRef(0); // Grows when the conversation by voice ends, so an old loop knows it is over.
   const running = useRef(false);
   const tapped = useRef<Saying | null>(null);
   const recording = useRef<Recording | null>(null);
+  const oneMoment = useRef<Sound | null>(null); // Fetched at the start: later it is needed because the internet is slow.
   const latest = useRef(chat);
   latest.current = chat;
 
@@ -94,6 +98,13 @@ export function useTalk(chat: Chat, language: AppLanguage) {
     const mine = round.current;
     const on = () => round.current === mine;
     running.current = true;
+    const token = getActiveToken();
+    oneMoment.current = null;
+    if (token)
+      void citizenApi
+        .speak(baseUrl, token, { text: TRANSLATIONS[language].oneMoment, language })
+        .then((sound) => on() && (oneMoment.current = sound))
+        .catch(() => {});
 
     const speak = async (turn: ChatTurn | null, text: string) => {
       setState("speaking");
@@ -102,6 +113,17 @@ export function useTalk(chat: Chat, language: AppLanguage) {
         ? await playSound({ base64: sound.audio_base64, mimeType: sound.mime_type })
         : await speakText(text, on);
       if (on() && played === "silent") setProblem("noVoice");
+    };
+    const ask = async (saying: Saying) => {
+      setState("thinking");
+      let bridge: Promise<unknown> | undefined;
+      const late = setTimeout(() => {
+        if (on() && oneMoment.current) bridge = playSound(oneMoment.current);
+      }, LONG_WAIT_MS);
+      const turn = await latest.current.say(saying, true);
+      clearTimeout(late);
+      await bridge; // Let it finish: half a sentence sounds broken.
+      return turn;
     };
 
     await speak(null, lastWords(latest.current.messages));
@@ -128,8 +150,7 @@ export function useTalk(chat: Chat, language: AppLanguage) {
         }
       }
       if (!on()) return;
-      setState("thinking");
-      const turn = await latest.current.say(saying, true);
+      const turn = await ask(saying);
       if (!on()) return;
       // Noise is not a word. Three rounds without one and the microphone goes off.
       silent = turn && !turn.messages.some((message) => message.from === "me") ? silent + 1 : 0;

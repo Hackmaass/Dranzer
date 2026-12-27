@@ -347,7 +347,7 @@ function Bubble({
             {item.stage === "closed" || item.stage === "fixed" ? null : (
               <Row label={t.targetDate} value={item.due} />
             )}
-            <StageTag stage={item.stage} label={stageText(item.stage, t).label} />
+            <StageTag stage={item.stage} label={stageText(item.stage, t, item.answered).label} />
           </View>
         ) : null}
         <View style={styles.under}>

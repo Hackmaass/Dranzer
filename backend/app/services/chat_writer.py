@@ -6,15 +6,13 @@ Whatever fails a check here is replaced by a stored sentence, so a model can nev
 
 from __future__ import annotations
 
-from concurrent.futures import FIRST_COMPLETED, Future, wait
 from dataclasses import dataclass, field
 import re
-import time
 
 from app.config import Settings
 from app.services import sarvam_service
-from app.services.ai_client import start
-from app.services.district import DISTRICT
+from app.services.ai_client import first_answer
+from app.services.district import DEVANAGARI as _DEV, DISTRICT
 from app.services.gemini_service import GeminiService
 
 # When the first model has not answered by then, the second one starts too.
@@ -63,15 +61,20 @@ _OFFICE = re.compile(
 )
 # It cannot know who is writing.
 _ADDRESS = re.compile(
-    r"(?<![\u0900-\u097f])(?:आजी|आजोबा|आज्जी|ताई|दादा|दीदी|भाऊ|भाई|भैया|काका|काकू|मावशी|बा|बाबा|बेटा|बेटी|साहेब|साहब|अम्मा|माँ|चाचा|दादी|म्हातार\S*|लय)(?![\u0900-\u097f])"
+    rf"(?<![{_DEV}])(?:आजी|आजोबा|आज्जी|ताई|दादा|दीदी|भाऊ|भाई|भैया|काका|काकू|मावशी|बा|बाबा|बेटा|बेटी|साहेब|साहब|अम्मा|माँ|चाचा|दादी|म्हातार\S*|लय)(?![{_DEV}])"
     r"|\b(?:sir|madam|ma'am|grandma|grandpa|dear|uncle|aunty|brother|sister|elderly)\b",
     re.IGNORECASE,
 )
 _PRIVATE_QUESTION = re.compile(
     r"नाव|नाम|फोन|फ़ोन|नंबर|मोबाईल|मोबाइल|आधार|पत्ता|वय |उम्र|जात|\b(?:name|phone|number|address|age|caste|aadhaar)\b", re.IGNORECASE
 )
-_NOT_MARATHI = re.compile(r"(?<![\u0900-\u097f])(?:है|हैं|नहीं|क्या|और|में|आपका|आपकी|रहा|रही|हूँ|यह|वह)(?![\u0900-\u097f])")
-_NOT_HINDI = re.compile(r"(?<![\u0900-\u097f])(?:आहे|आहेत|आहात|नाही|काय|आणि|मध्ये|तुम्ही|तुमची|तुमचा|झाले|झालं|कुठे)(?![\u0900-\u097f])")
+_REFUSAL = re.compile(
+    r"(?:आमचं|आमचे|माझं) काम नाही|मदत करू शकत नाही|तक्रार (?:होत|घेत|करता येत) नाही|हमारा काम नहीं|मदद नहीं कर सक|शिकायत नहीं (?:हो|ले)"
+    r"|\b(?:can(?:'t|not| not) (?:help|register|take)|not our (?:job|work)|not a (?:real )?complaint)\b",
+    re.IGNORECASE,
+)
+_NOT_MARATHI = re.compile(rf"(?<![{_DEV}])(?:है|हैं|नहीं|क्या|और|में|आपका|आपकी|रहा|रही|हूँ|यह|वह)(?![{_DEV}])")
+_NOT_HINDI = re.compile(rf"(?<![{_DEV}])(?:आहे|आहेत|आहात|नाही|काय|आणि|मध्ये|तुम्ही|तुमची|तुमचा|झाले|झालं|कुठे)(?![{_DEV}])")
 _ABOUT = {
     "what": re.compile(r"."),
     "here": re.compile(r"जिथे .*(?:आहात|आहेस)|जहाँ .*हैं|जहां .*हैं|where you (?:are|stand)\w*|place you are", re.IGNORECASE),
@@ -98,20 +101,29 @@ def office_words(text: str) -> bool:
     return bool(_OFFICE.search(text))
 
 
+def asks_for_private(question: str) -> bool:
+    return bool(_PRIVATE_QUESTION.search(question))
+
+
+def about_time(question: str) -> bool:
+    return bool(_ABOUT["since"].search(question))
+
+
 def _numbers(text: str) -> set[str]:
     return set(re.findall(r"\d+", text.translate(_DIGITS)))
 
 
-def _allowed(text: str, moment: Moment, *, longest: int = 160) -> bool:
-    heard = " ".join([moment.message, *moment.known.values(), *(line for _, line in moment.history)])
+def allowed(text: str, language: str, heard: str, *, longest: int = 160) -> bool:
+    """May the helper say this? ``heard`` is everything said so far: other numbers would be made up."""
     return bool(
         text
         and len(text) <= longest
-        and right_script(text, moment.language)
+        and right_script(text, language)
         and not promises(text)
         and not office_words(text)
         and not _ALREADY_FILED.search(text)
         and not _ADDRESS.search(text)
+        and not _REFUSAL.search(text)
         and _numbers(text) <= _numbers(heard)
         and "[" not in text
     )
@@ -120,15 +132,16 @@ def _allowed(text: str, moment: Moment, *, longest: int = 160) -> bool:
 def _checked(written: Written, moment: Moment) -> Written:
     say, ask = written.say, written.ask
     before = " ".join(line for who, line in moment.history if who == "You")
-    if not _allowed(say, moment) or say.count("?") > 1 or say in before:
+    heard = " ".join([moment.message, *moment.known.values(), *(line for _, line in moment.history)])
+    if not allowed(say, moment.language, heard) or say.count("?") > 1 or say in before:
         say = ""
     if (
         moment.step not in _ABOUT
-        or not _allowed(ask, moment)
+        or not allowed(ask, moment.language, heard)
         or ask.count("?") != 1
         or not ask.endswith("?")
         or not _ABOUT[moment.step].search(ask)
-        or _PRIVATE_QUESTION.search(ask)
+        or asks_for_private(ask)
         or ask in before
     ):
         ask = ""
@@ -197,23 +210,14 @@ def _read(text: str) -> Written:
 
 def _first_text(settings: Settings, prompt: str) -> str | None:
     """The first model answers. When it is slow or away, the other one is asked as well."""
-    end = time.monotonic() + settings.chat_writer_seconds
     models = [
         ("sarvam", settings.has_sarvam, lambda: sarvam_service.write(settings, prompt, seconds=settings.chat_writer_seconds)),
-        ("gemini", settings.has_gemini, lambda: GeminiService(settings).write(prompt)),
+        ("gemini", settings.has_gemini, lambda: GeminiService(settings).write(prompt) or None),
     ]
     models.sort(key=lambda model: model[0] != settings.chat_writer.strip().lower())
-    waiting: set[Future[str | None]] = set()
-    calls = [call for _, ready, call in models if ready]
-    while waiting or calls:
-        if calls:
-            waiting.add(start(calls.pop(0)))
-        left = end - time.monotonic()
-        done, waiting = wait(waiting, timeout=max(0.0, min(left, _PATIENCE) if calls else left), return_when=FIRST_COMPLETED)
-        text = next((job.result() for job in done if job.exception() is None and job.result()), None)
-        if text or time.monotonic() >= end:
-            return text
-    return None
+    return first_answer(
+        [call for _, ready, call in models if ready], patience=_PATIENCE, seconds=settings.chat_writer_seconds
+    )
 
 
 def write(settings: Settings, moment: Moment) -> Written:

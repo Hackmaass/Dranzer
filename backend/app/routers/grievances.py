@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import hashlib
 from datetime import datetime, timedelta, timezone
 import hmac
@@ -12,6 +13,7 @@ import uuid
 from fastapi import APIRouter, Depends, Form, Header, HTTPException, Query, Request, Response, status
 
 from app.agents.graph import run_grievance_pipeline
+from app.agents.nodes.action_explain import write_explanation
 from app.config import Settings, get_settings
 from app.db import DatabaseRepository, get_repo
 from app.schemas import (
@@ -383,11 +385,21 @@ def _file_grievance(
     *,
     place_known: bool = True,
     known_danger: Danger | None = None,
+    asked: list[dict[str, str]] | None = None,
+    embedding: list[float] | None = None,
+    explain_later: Callable[[Callable[[], None]], object] | None = None,
+    answered: str | None = None,
 ) -> dict:
     """Confirm citizen draft, isolate PII in citizen_vault, and run LangGraph pipeline.
 
     ``place_known=False``: the person was asked and could not name the place, so an officer has to find out.
     ``known_danger``: found earlier in the conversation. It counts even if the check finds nothing this time.
+    ``asked``: the question the AI chose, with the answer. "Only one" means nothing to an officer without it.
+    ``embedding``: the search numbers of exactly this English text, prepared earlier. Empty: they did not come in time,
+    so go on without them.
+    ``explain_later``: takes the work that the citizen need not wait for: the officer's text and missing search numbers.
+    ``answered``: a question, with the answer that the chat built from the official list and the citizen wants to keep.
+    It counts only if the danger check finds nothing here either.
     """
     if not body.confirmed_by_citizen:
         raise HTTPException(
@@ -438,7 +450,7 @@ def _file_grievance(
                     complaint_text=words, categories=categories, taluka=body.broad_location_taluka, locality=locality
                 )
             )
-            if cfg.has_gemini
+            if cfg.has_gemini and not answered
             else None
         )
         reading = read_words(cfg, words, categories)
@@ -471,6 +483,8 @@ def _file_grievance(
         danger_category_id=danger.category_id,
     )
     cat = repo.get_category(route.category_id) or cat
+    if danger or route.hold_reason or cat["sensitive"] or not cat["auto_resolution_allowed"]:
+        answered = None  # A person looks at it.
     if cat["sensitive"] or cat["identity_hiding"] or route.hold_reason:
         locality = clean_place(locality, private=True) or f"{taluka} Town"
     if not repo.get_department(cat["responsible_department_id"]):
@@ -568,15 +582,18 @@ def _file_grievance(
                 "safety_hold_reason": route.hold_reason,
                 "urgent": "now" in danger.kinds,
                 "sorted_by": sorted_by,
+                "embedding": embedding,
+                "explain_later": explain_later is not None,
                 "case_notes": {
                     "sorted_by": sorted_by,
                     **({"danger": list(danger.kinds)} if danger else {}),
                     **({} if place_known else {"missing": ["place"]}),
+                    **({"asked": asked} if asked else {}),
                     # Only a hint for the officer. The AI never rejects or closes a complaint.
                     **({"suggestion": "NOT_A_COMPLAINT"} if joke and not (danger or route.hold_reason) else {}),
                 },
                 # Worked out again here from the final words; the app cannot supply an answer.
-                "official_answer": official_answer(
+                "official_answer": answered or official_answer(
                     raw_text=body.raw_complaint_text,
                     english_text=f"{body.english_complaint_text}\n{english_text}",
                     category=cat,
@@ -593,6 +610,8 @@ def _file_grievance(
         raise
 
     persisted = final_state["persisted_grievance"]
+    if explain_later:
+        explain_later(lambda: write_explanation(repo, cfg, final_state))
     get_event_bus().publish_grievance_event(
         "grievance_created",
         persisted,

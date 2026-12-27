@@ -1,14 +1,16 @@
 """The citizen chat: one message in, one short reply out.
 
-The server keeps the facts, decides the next question and files the complaint. Models help in three places: the danger
-check reads every message, Prism says what the person means, and the writer words the reply. Without any model the
-word rules in ``chat_rules`` and the stored sentences in ``data/chat_words.json`` do the same work.
+The server keeps the facts, counts the questions and files the complaint. Models help in four places: the danger check
+reads every message, Prism says what the person means, the writer words the reply, and ``chat_question`` chooses the one
+question that helps most with this problem. Without any model the word rules in ``chat_rules`` and the stored sentences
+in ``data/chat_words.json`` do the same work.
 """
 
 from __future__ import annotations
 
 import base64
 from collections import OrderedDict
+from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from datetime import datetime, timedelta, timezone
 import hashlib
@@ -17,7 +19,7 @@ import re
 import threading
 from typing import Any
 import uuid
-from weakref import WeakValueDictionary
+from weakref import WeakSet, WeakValueDictionary
 
 from fastapi import HTTPException, status
 
@@ -31,12 +33,13 @@ from app.routers.grievances import (
 )
 from app.schemas import ChatRequest, DisputeRequest, GrievanceSubmitRequest, IntakeDraftRequest, IntakeDraftResponse
 from app.security import AuthenticatedUser, scrub_pii, to_auth_uuid
-from app.services import chat_words, chat_writer, geo_service, sarvam_service
-from app.services.ai_client import start
+from app.services import chat_question, chat_words, chat_writer, geo_service, sarvam_service
+from app.services.ai_client import first_answer, start
 from app.services.audit_service import record_audit_event
 from app.services.case_lifecycle import FIXED_STATUSES
 from app.services.chat_rules import (
     about,
+    corrects_place_or_time,
     fold,
     guess_intent,
     is_named_place,
@@ -44,18 +47,22 @@ from app.services.chat_rules import (
     place_in,
     said,
     says_but,
+    says_nothing,
     starts_with_yes,
     taluka_in,
     time_in,
     wants_no_name,
+    what_was_meant,
     whole_message,
+    without_link,
     without_taluka,
 )
 from app.services.chat_writer import Moment, Written
 from app.services.district import DISTRICT
+from app.services.embedding_service import EmbeddingService
 from app.services.follow_up import heard_nothing
 from app.services.gemini_service import GeminiService
-from app.services.information_service import asks_for_office
+from app.services.information_service import asks_for_office, may_be_saved
 from app.services.local_names import department_name, service_name, taluka_name
 from app.services.media_service import decode_audio_payload
 from app.services.routing_service import (
@@ -66,22 +73,25 @@ from app.services.routing_service import (
     protected_category_id,
     suggest_route,
 )
-from app.services.sorting_service import Danger, Reading, check_danger, read_words
+from app.services.sorting_service import Danger, Reading, check_danger, read_words, which_office
 from app.services.tts_service import SpeechUnavailable, TTSService
 
 logger = logging.getLogger(__name__)
 
 # The questions about a complaint. A person hears at most three of them. The taluka is not counted: without it
 # nobody can be sent.
-_QUESTIONS = ("what", "here", "place", "landmark", "since")
+_QUESTIONS = ("what", "detail", "here", "place", "landmark", "since")
 _MOST_QUESTIONS = 3
-_IDLE = ("hello", "", "joke", "stopped")
+_DETAILS = ("detail", "here", "place", "landmark", "taluka", "since")  # The answer is not a new problem.
+_IDLE = ("hello", "", "joke", "stopped", "save")
 _KEEP_MESSAGES = 200
 _KEEP_ANSWERS = 20
 _DRAFT_HOURS = 12  # After that a new message is not taken as the answer to yesterday's question.
 _INTENT_SECONDS = 1.5
+_LISTEN_PATIENCE, _LISTEN_SECONDS = 2.5, 15.0  # Then Gemini listens as well. Most recordings take under a second.
 _SURE_OF_TOPIC = 0.7
-_PREPARED_WITHIN = 6.0  # Seconds. After that a complaint is filed without waiting for the translation.
+# Seconds after the yes. Then a complaint is filed without waiting for the translation or the search numbers.
+_PREPARED_WITHIN, _NUMBERS_WITHIN = 4.0, 1.5
 
 # What Sarvam Prism may answer to "What does the person mean?". Only the meanings that fit the open question are
 # offered. Measured on 88 made-up answers in three languages: 78 right on the first try.
@@ -111,10 +121,18 @@ _EXPECTED = {
     "landmark": _WHERE,
     "taluka": _WHERE,
     "since": _WHERE,
+    "detail": _WHERE,
     "confirm": _CONFIRM,
     "change": _CONFIRM,
     "offer": _CONFIRM,
     "fixed": ("fixed", "not_fixed", "problem", "status", "question", "greeting"),
+}
+# After a question that the AI chose. Measured on 16 made-up answers: 13 right, and 8 with the words above.
+_AFTER_ITS_QUESTION = {
+    **_MEANINGS,
+    "answer": "Answers this question",
+    "unknown": "Does not answer it: does not know, does not want to say, or tells us to look ourselves",
+    "adds": "Tells about another problem instead",
 }
 _STAGES = {
     "Closed": "closed", "Resolved": "fixed", "Auto-Resolved": "fixed", "Disputed": "reopened", "In Progress": "working",
@@ -132,6 +150,23 @@ def _message(message_id: str, sender: str, text: str, **more: Any) -> dict[str, 
 def _cut(text: str, longest: int) -> str:
     text = " ".join(text.split())
     return text if len(text) <= longest else text[:longest].rsplit(" ", 1)[0].rstrip(" ,.") + "…"
+
+
+def _blank_draft() -> dict[str, Any]:
+    return {
+        "id": uuid.uuid4().hex, "start": "",
+        "words": [], "what": "", "more": [],  # Everything that was said; the problem in short; more problems.
+        "place": "", "area": "", "taluka": "", "since": "", "lat": None, "lng": None,
+        "spot": False,  # The taluka came from the phone's position.
+        "elsewhere": False, "refused": False,
+        "photo": "", "seen": "",
+        "danger": [], "danger_id": None, "found_by": None, "private": False, "agreed": False,
+        "clear": False, "joke": False, "hide_name": False,
+        "asked": [], "repeated": [], "unknown": [], "felt": False,
+        "chosen": False,  # The AI has had its turn to choose a question.
+        "question": "", "picks": [], "answer": "",
+        "asks": {},  # Not a complaint: a question with its official answer, which the person may have saved.
+    }
 
 
 def _new_state(user: AuthenticatedUser, language: str) -> dict[str, Any]:
@@ -166,17 +201,32 @@ def _lock_of(owner: str) -> _Lock:
 
 
 # ------------------------------------------------------------------ work done while the person reads the summary
-_preparing = ThreadPoolExecutor(max_workers=4, thread_name_prefix="chat-draft")
-_ready: OrderedDict[str, Future[IntakeDraftResponse]] = OrderedDict()
+_preparing = ThreadPoolExecutor(max_workers=24, thread_name_prefix="chat-draft")
+# The translated and sorted complaint, and the numbers that find similar cases.
+_ready: OrderedDict[str, tuple[Future[IntakeDraftResponse], Future[list[float] | None]]] = OrderedDict()
 _ready_guard = threading.Lock()
+_later: WeakSet[Future[None]] = WeakSet()
+
+
+def _after_the_reply(work: Callable[[], None]) -> None:
+    _later.add(_preparing.submit(work))
 
 
 def finish_background_work() -> None:
     """For tests: nothing may still run when the stand-ins are taken away."""
     with _ready_guard:
-        jobs = list(_ready.values())
+        jobs = [job for pair in _ready.values() for job in pair]
         _ready.clear()
-    wait(jobs, timeout=30)
+    wait([*jobs, *_later], timeout=30)
+
+
+def _search_numbers(draft: Future[IntakeDraftResponse], cfg: Settings, categories: list[dict[str, Any]]) -> list[float] | None:
+    """Only for a case that may be compared with others."""
+    ready = draft.result()
+    category = next((c for c in categories if c["category_id"] == ready.suggested_category_id), None)
+    if not cfg.has_gemini or not category or category["sensitive"] or category["identity_hiding"]:
+        return None
+    return EmbeddingService(cfg).embed_complaint(english_text=ready.english_complaint_text, task_type="RETRIEVAL_QUERY")
 
 
 # ------------------------------------------------------------------ what the router calls
@@ -233,6 +283,8 @@ class _Turn:
         self.mine: dict[str, Any] | None = None
         self.parts: list[str] = []  # The sentences of the reply.
         self.reply: dict[str, Any] = {}  # Buttons, help numbers and cards of the reply.
+        if state["draft"]:
+            state["draft"] = {**_blank_draft(), **state["draft"]}  # It may come from an older version of this file.
         last = state["messages"][-1]
         self.app_was_asked = last.get("needs") == "location"
         too_old = datetime.now(timezone.utc) - datetime.fromisoformat(last["at"]) > timedelta(hours=_DRAFT_HOURS)
@@ -259,6 +311,12 @@ class _Turn:
         return draft if draft and draft["words"] and self.step not in _IDLE and self.step != "fixed" else None
 
     @property
+    def complaint(self) -> dict[str, Any] | None:
+        """The same, without a question that only waits to be saved."""
+        draft = self.open_draft
+        return draft if draft and not draft["asks"] else None
+
+    @property
     def nameless(self) -> bool:
         return self.user.is_anonymous or self.user.auth_type == "anonymous"
 
@@ -281,17 +339,8 @@ class _Turn:
         self.mine = _message(self.body.message_id, "me", text, **more)
 
     def _start_draft(self) -> dict[str, Any]:
-        self.state["draft"] = {
-            "id": uuid.uuid4().hex,
-            "start": self.body.message_id,  # The writer never sees anything older than this.
-            "words": [], "what": "", "place": "", "area": "", "taluka": "", "since": "", "lat": None, "lng": None,
-            "spot": False,  # The taluka came from the phone's position.
-            "elsewhere": False, "refused": False,
-            "photo": "", "seen": "",
-            "danger": [], "danger_id": None, "found_by": None, "private": False, "agreed": False,
-            "clear": False, "joke": False, "hide_name": self.state["hide_name"],
-            "asked": [], "repeated": [], "unknown": [], "felt": False,
-        }
+        # The writer never sees anything older than the message that started it.
+        self.state["draft"] = {**_blank_draft(), "start": self.body.message_id, "hide_name": self.state["hide_name"]}
         return self.state["draft"]
 
     # -------------------------------------------------------------- the turn
@@ -311,7 +360,7 @@ class _Turn:
             self._write_mine(text)
             self._said(text)
         text = " ".join(self.parts)
-        spoken = re.sub(r"\b(?:112|14416)\b", lambda m: " ".join(m.group()), self.reply.pop("say", "") or text)
+        spoken = chat_words.aloud(self.reply.pop("say", "") or text)
         helper = _message(
             f"{body.message_id}-a", "helper", text, say=spoken if spoken != text else None, **self.reply
         )
@@ -326,10 +375,15 @@ class _Turn:
     def _listen(self) -> str | None:
         """The recording as text. None: nothing was heard, and the reply already says so."""
         clip = decode_audio_payload(self.body.audio_base64, self.body.audio_mime_type)
-        heard = (
-            sarvam_service.transcribe(self.cfg, *clip, self.language, seconds=self.body.audio_seconds) if clip else None
-        )
-        text = heard.text if heard else GeminiService(self.cfg).listen(*clip, self.language) if clip else None
+        text = None
+        if clip:
+
+            def sarvam() -> str | None:
+                heard = sarvam_service.transcribe(self.cfg, *clip, self.language, seconds=self.body.audio_seconds)
+                return heard.text if heard else None
+
+            listeners = [sarvam, lambda: GeminiService(self.cfg).listen(*clip, self.language)]
+            text = first_answer(listeners, patience=_LISTEN_PATIENCE, seconds=_LISTEN_SECONDS)
         if text is None:
             self.say("cannot_hear")
             return None
@@ -349,20 +403,20 @@ class _Turn:
         return text
 
     # -------------------------------------------------------------- words
-    def _said(self, text: str) -> None:
-        meaning = whole_message(text)
-        if meaning:
-            return self._act(meaning, text, Reading())
-        if len(fold(text)) < 3:
+    def _said(self, text: str, meaning: str = "") -> None:
+        """``meaning`` is given when the person tapped one of the answers that we offered."""
+        whole = "" if meaning else whole_message(text)
+        if whole:
+            return self._act(whole, text, Reading())
+        if len(fold(text)) < 3 or self.step in (*_IDLE, "what") and says_nothing(text):
             return self._ask_again()
-        guessing = start(lambda: self._understand(text))
-        places_and_times = self.step in ("here", "place", "landmark", "taluka", "since")
+        guessing = None if meaning else start(lambda: self._understand(text))
         reading = (
             Reading(check_danger(self.cfg, text, self.categories))
-            if places_and_times
+            if self.step in _DETAILS
             else read_words(self.cfg, text, self.categories)
         )
-        meaning = guessing.result()
+        meaning = meaning or guessing.result()
         if self._is_news(reading.danger, meaning):
             return self._danger(text, reading.danger, meaning)
         if wants_no_name(text) and meaning != "question":
@@ -375,7 +429,7 @@ class _Turn:
         serious = meaning == "status" or about(text) or asks_for_office(text)
         if reading.joke and not serious and not self.open_draft and not (self.draft and self.draft["joke"]):
             draft = self._start_draft()
-            draft.update(words=[text], joke=True, asked=["what"])
+            draft.update(words=[text], joke=True)
             self.step = "joke"
             return self.say("joke")
         self._act(meaning, text, reading)
@@ -384,6 +438,7 @@ class _Turn:
         """What the person means, as one of the meanings that fit the open question."""
         step = self.step
         options = _EXPECTED.get(step, _WHEN_IDLE)
+        meanings = _AFTER_ITS_QUESTION if step == "detail" else _MEANINGS
         answers = sarvam_service.decide(
             self.cfg,
             f"The assistant asked: {self.state['question']}\nThe person answered: {text}",
@@ -391,7 +446,7 @@ class _Turn:
                 "intent": {
                     "type": "choice",
                     "instructions": "What does the person mean with the answer?",
-                    "criteria": {name: _MEANINGS[name] for name in options},
+                    "criteria": {name: meanings[name] for name in options},
                 }
             },
             seconds=_INTENT_SECONDS,
@@ -403,6 +458,8 @@ class _Turn:
             return "question"
         if step == "fixed" and rule in ("fixed", "not_fixed") and picked != rule and sure < 0.8:
             return rule
+        if step == "detail" and picked == "stop" and sure < 0.8:
+            return "unknown"  # "So many questions" does not take the complaint back.
         if step == "fixed" and picked == "not_fixed" and sure < 0.8:
             return "maybe"  # Opening a case again is not done on a guess.
         return picked if picked in options and sure >= 0.4 else rule
@@ -422,11 +479,13 @@ class _Turn:
         if meaning in ("change", "yes") and step in ("confirm", "offer") and self._short_yes(text):
             meaning = "yes"
         elif meaning == "yes" and step in ("confirm", "offer") and not self._clear_yes(text):
-            if not says_but(text):
+            if not says_but(text) and not (step == "confirm" and self._new_facts(text)):
                 return self._ask("confirm", kind="sure") if step == "confirm" else self._ask_again()
             meaning = "change"
         if meaning == "yes" and step == "confirm" and self._new_facts(text):
             meaning = "change"
+        if meaning == "yes" and step == "save" and not self._clear_yes(text):
+            return self._offer_to_save() if not says_but(text) else self._no()
         if meaning in ("fixed", "not_fixed") or step == "fixed" and meaning in ("yes", "no"):
             return self._is_it_fixed(meaning in ("fixed", "yes"), text)
         if meaning == "greeting" and not self.open_draft:
@@ -434,7 +493,7 @@ class _Turn:
         if meaning == "thanks" and not self.open_draft:
             return self.say("thanks")
         simple = {
-            "yes": lambda: self._yes(text),
+            "yes": lambda: self._yes(text, reading),
             "no": self._no,
             "unknown": self._unknown,
             "stop": self._stop,
@@ -468,23 +527,40 @@ class _Turn:
         """The person told us something about the problem."""
         step, draft = self.step, self.draft
         goes_on = draft and (step not in _IDLE and step != "fixed" or step == "joke" and not self._is_clear(text, reading))
+        if goes_on and draft["asks"] and not taluka_in(text):
+            goes_on, step, self.step = False, "", ""  # A new problem, and not the taluka of the question.
         if not goes_on:
             draft = self._start_draft()
         clear = self._is_clear(text, reading)
         learned = self._learn(text, meaning)
-        if step in ("here", "place", "landmark", "taluka", "since") and goes_on:
+        if step == "detail" and goes_on and meaning == "answer":
+            draft["words"].append(text)
+            parts = [part.strip(" .।") for part in text.split(",")]
+            draft["answer"] = _cut(", ".join(part for part in parts if part and part != time_in(part)), 60)
+        elif step in _DETAILS and goes_on:
             extra = len(text.split()) - len(learned.split())
-            if meaning in ("problem", "adds") or step == "since" and extra >= 4:
-                draft["words"].append(text)
+            if meaning in ("problem", "adds") or extra >= 4 and (step == "since" or clear):
+                self._add_problem(text, on_card=clear and extra >= 2)
             if meaning == "adds" and not learned and step in draft["asked"] and step not in draft["repeated"]:
                 draft["asked"].remove(step)  # They told us more, but the question is still open.
                 draft["repeated"].append(step)
             elif step == "here":
                 draft["elsewhere"] = not place_in(text)
         else:
+            if clear and not draft["clear"]:
+                draft["what"] = _cut(text, 90) if draft["words"] else ""  # "Something is broken" was not the problem yet.
             draft["words"].append(text)
             draft["clear"] = draft["clear"] or clear
         self._go_on(text)
+
+    def _add_problem(self, text: str, *, on_card: bool) -> None:
+        """One more thing. The first problem stays; the officer reads every word, and the card shows both."""
+        draft = self.draft
+        if text not in draft["words"]:
+            draft["words"].append(text)
+        more = _cut(without_link(text), 90)
+        if on_card and not said(more, self._what()):
+            draft["more"].append(more)
 
     def _learn(self, text: str, meaning: str = "") -> str:
         """Take taluka, place and time out of the person's own sentence. Returns the words that were used."""
@@ -506,16 +582,20 @@ class _Turn:
     def _change(self, text: str, reading: Reading) -> None:
         """Before the yes, the person corrects something."""
         draft = self.draft
+        problem = self._is_clear(text, reading)
+        if problem and meant_something_else(text):
+            meant = what_was_meant(text)
+            draft.update(words=[meant], what=_cut(meant, 90), more=[], question="", picks=[], answer="")
+            self._learn(meant)
+            return self._go_on(meant, kind="summary_again")
         learned = self._learn(text)
         extra = len(text.split()) - len(learned.split())
-        problem = self._is_clear(text, reading)
-        if learned and not meant_something_else(text):
-            tells_more = extra >= 5 and problem and reading.category_id is not None
+        if learned:
+            tells_more = extra >= 5 and problem and reading.category_id is not None and not corrects_place_or_time(text)
         else:
             tells_more = problem or (self.step == "change" and len(text.split()) >= 3)
         if tells_more:
-            draft["words"] = [text] if problem and meant_something_else(text) else [*draft["words"], text]
-            draft["what"] = _cut(text, 90)
+            self._add_problem(text, on_card=True)
         if not (learned or tells_more):
             return self._ask("change")
         self._go_on(text, kind="summary_again")
@@ -525,6 +605,8 @@ class _Turn:
         draft = self.draft
         asked = draft["asked"]
         may_ask = len(asked) < _MOST_QUESTIONS
+        if draft["asks"]:
+            return "save" if not draft["agreed"] else "taluka" if not draft["taluka"] else "file"
         if "self_harm" in draft["danger"]:
             return "offer" if not draft["agreed"] else "taluka" if not draft["taluka"] else "file"
         if not draft["words"]:
@@ -544,22 +626,51 @@ class _Turn:
             return "since"
         return "confirm"
 
+    def _room_for_a_question(self) -> bool:
+        """May the AI ask something of its own? The questions about the place always keep their room."""
+        draft = self.draft
+        asked = {*draft["asked"]}
+        if draft["chosen"] or draft["danger"] or draft["private"] or not draft["clear"]:
+            return False
+        if alleges_corruption(" ".join(draft["words"])):
+            return False  # An officer asks about a bribe, with care.
+        for_the_place = int(self._next() in ("place", "landmark"))
+        if not draft["taluka"] and not asked & {"here", "place"}:
+            for_the_place = 2
+        return len(asked) + for_the_place < _MOST_QUESTIONS
+
     def _go_on(self, text: str = "", *, kind: str = "") -> None:
-        """The next question or the summary. ``text`` is what the person just wrote, when the writer may see it."""
+        """The next question or the summary. ``text`` is what the person just wrote, when a model may see it."""
         draft = self.draft
         step, ask = self._next(), ""
-        if text and not draft["danger"] and not gives_ai_orders(text):
+        if step == "save":
+            return self._offer_to_save()
+        if text and not draft["danger"] and not draft["asks"] and not gives_ai_orders(text):
+            choosing = self._choose_question() if not kind and self._room_for_a_question() else None
             written = self._ask_writer(text, step)
             self._copy_facts(written, text)
             step, ask = (step, written.ask) if self._next() == step else (self._next(), "")
             if written.say and not draft["felt"]:
                 self.parts.append(written.say)
                 draft["felt"] = True  # Sympathy in every reply sounds like a machine.
+            question = choosing.result() if choosing else None
+            if question:
+                draft["chosen"] = True
+                about_known_time = draft["since"] and chat_writer.about_time(question.text)
+                if question.text and not about_known_time:
+                    step, ask = "since" if chat_writer.about_time(question.text) else "detail", question.text
+                    draft.update(question=question.text, picks=list(question.picks))
         if step == "file":
             return self._file()
         if not self.parts and step != "confirm":
             self.say("got_it")
         self._ask(step, ask, kind=kind)
+
+    def _choose_question(self) -> Future[chat_question.Question | None]:
+        draft = self.draft
+        words, since = list(draft["words"]), draft["since"]
+        before = " ".join(m["text"] for m in self.state["messages"] if m["from"] == "helper")
+        return start(lambda: chat_question.choose(self.cfg, self.language, words, since, before))
 
     def _ask_writer(self, text: str, step: str) -> Written:
         draft = self.draft
@@ -579,7 +690,14 @@ class _Turn:
     def _copy_facts(self, written: Written, text: str) -> None:
         """Facts that the writer found. They count only when the person really said these words."""
         draft = self.draft
-        if written.what and len(written.what) <= 90 and said(written.what, *draft["words"]):
+        # Later answers add to the problem. They never take its place: "one lamp" says nothing without "is off".
+        first = not draft["what"] and self.step not in _DETAILS
+        if (
+            written.what
+            and len(written.what) <= 90
+            and said(written.what, *draft["words"])
+            and (first or said(self._what(), written.what))
+        ):
             draft["what"] = written.what
         place = written.place
         only_taluka = taluka_in(place) and len(place.split()) <= 2
@@ -590,7 +708,13 @@ class _Turn:
 
     def _what(self) -> str:
         draft = self.draft
-        return draft["what"] or _cut(draft["words"][0], 90) if draft["words"] else ""
+        if not draft["words"]:
+            return ""
+        what = draft["what"] or _cut(draft["words"][0], 90)
+        for more in (draft["answer"], *draft["more"]):
+            if more and not said(more, what):
+                what = f"{what}, {more}"
+        return what
 
     def _place(self) -> str:
         both = ", ".join(part for part in (self.draft["place"], self.draft["area"]) if part)
@@ -607,10 +731,13 @@ class _Turn:
             buttons = [self._button("here"), self._button("elsewhere")]
         elif step in ("place", "landmark"):
             buttons = [self._button("unknown")]
+        elif step == "detail":
+            words = words or draft["question"]
+            buttons = [*({"id": f"pick:{pick}", "label": pick} for pick in draft["picks"]), self._button("unknown")]
         elif step == "since":
             buttons = [self._button(name) for name in ("today", "days", "weeks", "months", "unknown")]
         elif step == "taluka":
-            kind = kind or ("ask_taluka_you" if "self_harm" in draft["danger"] else "")
+            kind = kind or ("ask_taluka_you" if "self_harm" in draft["danger"] or draft["asks"] else "")
             buttons = [] if draft["refused"] else [self._button("where_i_am", "here")]
             buttons += [
                 {"id": f"taluka:{t.name}", "label": taluka_name(t.name, self.language)} for t in DISTRICT.talukas
@@ -670,11 +797,11 @@ class _Turn:
             self._ask("what")
 
     # -------------------------------------------------------------- short answers and buttons
-    def _yes(self, text: str = "") -> None:
+    def _yes(self, text: str = "", reading: Reading | None = None) -> None:
         step, draft = self.step, self.draft
         if step == "confirm":
             self._file()
-        elif step == "offer":
+        elif step in ("offer", "save") and draft:
             draft["agreed"] = True
             self._go_on()
         elif step == "change":
@@ -682,12 +809,14 @@ class _Turn:
         elif step == "photo":
             self._accept_photo()
         elif step == "here":
-            if len(text.split()) >= 4:
-                draft["words"].append(text)  # "Yes, and the street lights are out as well."
+            if len(text.split()) >= 4:  # "Yes, and the street lights are out as well."
+                self._add_problem(text, on_card=self._is_clear(text, reading or Reading()))
             self.say("looking")
             self.reply["needs"] = "location"
         elif step == "stopped" and draft:
             self._go_on()
+        elif step == "detail":
+            self._unknown()  # "Yes" does not choose between two things.
         elif step in ("hello", "joke"):
             self.say("tell_me")
         elif step == "":
@@ -697,7 +826,10 @@ class _Turn:
 
     def _no(self) -> None:
         step, draft = self.step, self.draft
-        if step == "confirm":
+        if draft and draft["asks"]:
+            self._close_draft()
+            self.say("nothing_new")
+        elif step == "confirm":
             self._stop() if draft["private"] else self._ask("change")
         elif step == "offer":
             self.say("no_officer")
@@ -710,7 +842,7 @@ class _Turn:
         elif step == "here":
             draft["elsewhere"] = True
             self._go_on()
-        elif step in ("what", "place", "landmark", "since", "taluka"):
+        elif step in ("what", "detail", "place", "landmark", "since", "taluka"):
             self._unknown()
         else:
             self._close_draft()
@@ -718,6 +850,8 @@ class _Turn:
 
     def _unknown(self) -> None:
         step, draft = self.step, self.draft
+        if draft and draft["asks"]:
+            return self._no()
         if not self.open_draft or step in ("taluka", "confirm", "change", "offer"):
             return self._ask_again()
         draft["unknown"].append(step)
@@ -726,7 +860,7 @@ class _Turn:
         self._go_on()
 
     def _stop(self) -> None:
-        if not self.open_draft:
+        if not self.complaint:
             self._close_draft()
             return self.say("nothing_new")
         if self.draft["danger"]:
@@ -754,6 +888,11 @@ class _Turn:
 
     def _tapped(self, button: str) -> None:
         name, _, target = button.partition(":")
+        if name == "pick" and (answer := self._clean(target)):
+            self._write_mine(answer)
+            if self.open_draft and self.step == "detail":
+                return self._said(answer, "answer")
+            return self._ask_again()
         names = {"taluka": "", "yes": self._yes_label(), "no": self._no_label()}
         try:
             label = taluka_name(target, self.language) if name == "taluka" else names.get(name) or chat_words.label(name, self.language)
@@ -764,8 +903,8 @@ class _Turn:
         draft = self.open_draft
         if name == "status":
             return self._status(target)
-        if name in ("fixed", "not_fixed"):
-            return self._is_it_fixed(name == "fixed", "", target)
+        if name in ("fixed", "not_fixed", "helped", "not_helped"):
+            return self._is_it_fixed(name in ("fixed", "helped"), "", target)
         if name == "yes":
             return self._yes()
         if name == "no":
@@ -804,6 +943,8 @@ class _Turn:
             name = "tell"
         elif self.step == "confirm":
             name = "register"
+        elif self.step == "save":
+            name = "save_it"
         return chat_words.label(name, self.language)
 
     def _no_label(self) -> str:
@@ -827,7 +968,7 @@ class _Turn:
                 return self._ask("taluka")
             return self._ask("place", kind="outside")
         draft.update(taluka=taluka, spot=True, elsewhere=False, lat=None, lng=None, area="")
-        if not self._hidden():
+        if not self._hidden() and not draft["asks"]:
             draft.update(lat=round(body.lat, 6), lng=round(body.lng, 6))
             if self.cfg.has_google_maps:
                 draft["area"] = geo_service.area_name(self.cfg, body.lat, body.lng, self.language) or ""
@@ -837,7 +978,7 @@ class _Turn:
     def _sent_photo(self, text: str) -> None:
         attachment = resolve_owned_attachment(self.repo, self.body.attachment_id, self.user)
         self._write_mine(text, photo=True)
-        draft = self.open_draft
+        draft = self.complaint
         if draft:
             draft["photo"] = str(attachment["attachment_id"])
             if text:
@@ -870,7 +1011,7 @@ class _Turn:
             return self._danger(seen, danger, "problem")
         draft["words"].append(seen)
         draft.update(what=seen, clear=True)
-        self._go_on()
+        self._go_on(seen)
 
     # -------------------------------------------------------------- danger
     def _is_news(self, danger: Danger, meaning: str) -> bool:
@@ -888,8 +1029,10 @@ class _Turn:
             self.say("help_electric")
             self.reply["help"] = [chat_words.help_line("112", self.language)]
             return self._is_it_fixed(False, text)
-        draft = self.open_draft or self._start_draft()
-        if text not in draft["words"]:
+        draft = self.complaint or self._start_draft()
+        if draft["words"]:
+            self._add_problem(text, on_card=True)
+        else:
             draft["words"].append(text)
         draft["danger"] = sorted({*draft["danger"], *danger.kinds})
         draft["danger_id"] = danger.category_id or draft["danger_id"]
@@ -923,32 +1066,76 @@ class _Turn:
     # -------------------------------------------------------------- questions of the person
     def _question(self, text: str, reading: Reading) -> None:
         kind = about(text)
-        if kind == "why_ask" and self.step in ("what", "since", "confirm", "offer"):
+        if kind == "why_ask" and self.step in ("what", "detail", "since", "confirm", "offer"):
             kind = f"why_ask_{'confirm' if self.step == 'offer' else self.step}"
         if kind:
             self.say(kind)
         else:
-            if reading.category_id is None:
-                reading = read_words(self.cfg, text, self.categories)
-            category = self.repo.get_category(reading.category_id) if reading.category_id else None
-            known = category and reading.confidence >= _SURE_OF_TOPIC
-            if known and category["category_id"] != fallback_category_id(self.categories):
-                self.say(
-                    "directory",
-                    service=service_name(category, self.language),
-                    department=department_name(self.repo.get_department(category["responsible_department_id"]), self.language),
-                    days=category["sla_days"],
-                )
-            else:
-                self.say("dont_know")
+            self._answer_from_the_list(text, reading)
         if self.open_draft or self.step == "fixed":
             self._ask_again()
+
+    def _answer_from_the_list(self, text: str, reading: Reading) -> None:
+        """Which office, and how long may it take? Both only from the official list."""
+        offices = {d["department_id"]: d for d in self.repo.get_departments()}
+        looking = start(lambda: which_office(self.cfg, text, list(offices.values())))
+        if reading.category_id is None:
+            reading = read_words(self.cfg, text, self.categories)
+        office, sure = looking.result()
+        kinds = {c["category_id"]: c for c in self.categories}
+        kind = kinds.get(reading.category_id) if reading.confidence >= _SURE_OF_TOPIC else None
+        if reading.category_id is None and office is None:  # No model could answer. The word rules know the clear ones.
+            by_words = suggest_route(text, self.categories)
+            kind = kinds.get(by_words.category_id) if by_words.clear else None
+        if kind and kind["category_id"] == fallback_category_id(self.categories):
+            kind = None
+        if sure < _SURE_OF_TOPIC:
+            office = kind["responsible_department_id"] if kind else None
+        elif kind and office and kind["responsible_department_id"] != office:
+            kind = None
+        if office not in offices:
+            return self.say("dont_know")
+        department = department_name(offices[office], self.language)
+        works = [kind] if kind else [c for c in self.categories if c["responsible_department_id"] == office]
+        days = sorted({int(c["sla_days"]) for c in works})
+        if kind:
+            self.say("directory", service=service_name(kind, self.language), department=department, days=days[0])
+        elif days:
+            to = {"mr": "ते", "hi": "से", "en": "to"}[self.language]
+            span = f"{days[0]} {to} {days[-1]}" if len(days) > 1 else days[0]
+            self.say("directory_office", department=department, days=span)
+        else:
+            return self.say("dont_know")
+        waiting = self.draft and not self.draft["asks"] and self.step != "joke"
+        ordinary = next((c for c in works if may_be_saved(text, c, self.categories)), None)
+        if ordinary and not waiting and not self.open_draft and self.step != "fixed":
+            answer = self.parts[-1]
+            draft = self._start_draft()
+            mine = max(self._own_cases().values(), key=lambda c: str(c["created_at"]), default=None)
+            draft.update(
+                words=[text],
+                taluka=taluka_in(text) or (mine["broad_location_taluka"] if mine else ""),
+                asks={"answer": answer, "category_id": ordinary["category_id"], "office": offices[office]["department_name"]},
+            )
+            self._offer_to_save()
+
+    def _offer_to_save(self) -> None:
+        self.step = "save"
+        self.say("save_question")
+        self.state["question"] = self.parts[-1]
+        self.reply["buttons"] = [self._button("save_it", "yes"), self._button("no")]
 
     # -------------------------------------------------------------- cases that exist already
     def _own_cases(self) -> dict[str, dict[str, Any]]:
         return {c["grievance_id"]: c for c in self.repo.list_grievances_by_auth_user(self.owner)}
 
+    @staticmethod
+    def _was_a_question(case: dict[str, Any]) -> bool:
+        return bool(case["ai_auto_closed"])
+
     def _service(self, case: dict[str, Any]) -> str:
+        if self._was_a_question(case):
+            return self._pick("a_question")
         if case["sensitive"]:
             return self._pick("private_case")  # Other people in the home may see the phone.
         return service_name(self.repo.get_category(case["category_id"]) or {"subcategory": ""}, self.language)
@@ -962,6 +1149,7 @@ class _Turn:
             "service": self._service(case),
             "due": chat_words.day(due, self.language),
             "late": stage not in ("fixed", "closed") and due < datetime.now(timezone.utc),
+            "answered": self._was_a_question(case),
         }
 
     def _status(self, target: str = "") -> None:
@@ -987,6 +1175,8 @@ class _Turn:
     def _show_case(self, case: dict[str, Any], *, ask_only: bool = False) -> None:
         card = self._card(case)
         gid, stage = card["grievance_id"], card["stage"]
+        if card["answered"]:
+            return self._show_answer(case, card, ask_only=ask_only)
         if ask_only:
             self.say("ask_fixed")
         else:
@@ -999,6 +1189,19 @@ class _Turn:
                 self.state.update(step="fixed", about=gid, question=self.parts[-1])
         elif self.open_draft:
             self.reply["buttons"] = [self._button("resume")]
+
+    def _show_answer(self, case: dict[str, Any], card: dict[str, Any], *, ask_only: bool = False) -> None:
+        """A question that was answered from the official list. Only the person says whether that helped."""
+        gid = card["grievance_id"]
+        self.reply["case"] = card
+        if card["stage"] != "fixed":
+            return self.say("status_answered")
+        if not ask_only:
+            self.parts.append(str(case["resolution_text"]))
+        self.say("ask_helped")
+        self.reply["buttons"] = [self._button("helped", f"helped:{gid}"), self._button("not_helped", f"not_helped:{gid}")]
+        if not self.open_draft:
+            self.state.update(step="fixed", about=gid, question=self.parts[-1])
 
     def _is_it_fixed(self, fixed: bool, text: str, target: str = "") -> None:
         case = self._own_cases().get(target or self.state["about"])
@@ -1016,7 +1219,10 @@ class _Turn:
                 logger.info("The chat could not change a case (%s)", exc.status_code)
                 self.say("changed_meanwhile")
             else:
-                self.say("fixed_thanks" if fixed else "reopened")
+                if card["answered"]:
+                    self.say("answer_helped" if fixed else "answer_was_wrong")
+                else:
+                    self.say("fixed_thanks" if fixed else "reopened")
                 card = self._card(case)
         elif case["status"] == "Closed":
             self.say("status_closed", service=card["service"])
@@ -1073,23 +1279,30 @@ class _Turn:
         with _ready_guard:
             name = self._job_name(request)
             if name not in _ready:
-                _ready[name] = _preparing.submit(create_intake_draft, request, self.user, self.cfg, self.repo)
+                job = _preparing.submit(create_intake_draft, request, self.user, self.cfg, self.repo)
+                _ready[name] = job, _preparing.submit(_search_numbers, job, self.cfg, self.categories)
             while len(_ready) > 200:
                 _ready.popitem(last=False)
 
-    def _prepared(self) -> IntakeDraftResponse:
+    def _prepared(self) -> tuple[IntakeDraftResponse, list[float] | None]:
+        """The translated complaint and its search numbers. An empty list: they are late, go on without them."""
         request = self._intake_request()
         with _ready_guard:
-            job = _ready.pop(self._job_name(request), None)
+            job, numbers = _ready.pop(self._job_name(request), (None, None))
         if job:
             try:
-                return job.result(timeout=_PREPARED_WITHIN)
+                draft = job.result(timeout=_PREPARED_WITHIN)
             except Exception as exc:
                 logger.warning("Preparing the complaint failed (%s)", type(exc).__name__)
+            else:
+                try:
+                    return draft, numbers.result(timeout=_NUMBERS_WITHIN)
+                except Exception:
+                    return draft, []
             # The person has said yes and waits. The words go to the officer as they are, still sorted by Prism.
             quick = self.cfg.model_copy(update={"gemini_api_key": ""})
-            return create_intake_draft(request, self.user, quick, self.repo)
-        return create_intake_draft(request, self.user, self.cfg, self.repo)
+            return create_intake_draft(request, self.user, quick, self.repo), []
+        return create_intake_draft(request, self.user, self.cfg, self.repo), None
 
     def _file(self) -> None:
         draft = self.draft
@@ -1111,7 +1324,10 @@ class _Turn:
         if case["sensitive"]:
             self.say("filed_private")
         elif case["status"] == "Auto-Resolved":
-            self.parts.append(str(case["resolution_text"]))
+            self._close_draft()
+            if draft["asks"]:
+                self.say("question_saved")
+            return self._show_answer(case, self._card(case), ask_only=bool(draft["asks"]))
         else:
             self.say("filed_sent" if case["status"] == "In Progress" else "filed_review", days=case["sla_days"])
             if case.get("duplicate_group_id"):
@@ -1121,8 +1337,30 @@ class _Turn:
             self._show_help(words=False)
         self._close_draft()
 
+    def _save_answer(self, key: tuple[str, str]) -> dict[str, Any]:
+        """The question and the answer that the person has just heard, as a case that is already answered."""
+        draft, asks = self.draft, self.draft["asks"]
+        request = GrievanceSubmitRequest(
+            raw_complaint_text=draft["words"][0],
+            english_complaint_text=f"Only a question: which office does this, and how long may it take? Answered: {asks['office']}.",
+            original_language=self.language,
+            category_id=asks["category_id"],
+            broad_location_taluka=draft["taluka"],
+            broad_location_locality=geo_service.NO_PLACE_NEEDED,
+            sentiment="Neutral",
+            anonymous=self._hidden(),
+            confirmed_by_citizen=True,
+        )
+        return create_grievance(
+            request, self.user, self.cfg, self.repo,
+            submission_key=key, embedding=[], explain_later=lambda _work: None, answered=asks["answer"],
+        )
+
     def _create(self, key: tuple[str, str]) -> dict[str, Any]:
-        draft, prepared = self.draft, self._prepared()
+        draft = self.draft
+        if draft["asks"]:
+            return self._save_answer(key)
+        prepared, numbers = self._prepared()
         place = self._place()
         on_map = draft["lat"] is not None
         english = prepared.english_complaint_text
@@ -1147,4 +1385,7 @@ class _Turn:
         return create_grievance(
             request, self.user, self.cfg, self.repo,
             submission_key=key, place_known=bool(place or on_map), known_danger=danger,
+            asked=[{"question": draft["question"], "answer": draft["answer"]}] if draft["answer"] else [],
+            embedding=numbers if len(english.strip()) >= 5 else None,
+            explain_later=_after_the_reply,
         )

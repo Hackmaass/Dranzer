@@ -41,6 +41,7 @@ from app.security import (
     officer_department,
     verify_officer_passcode,
 )
+from app.services import observability
 from app.services.ai_client import provider_health
 from app.services.idempotency import IdempotencyStore
 from app.services.otp_service import CitizenOtpProvider, get_otp_provider
@@ -59,6 +60,7 @@ async def lifespan(app: FastAPI):
     cfg.validate_security_config()
     repo_provider = app.dependency_overrides.get(get_repo, get_repo)
     repo = repo_provider()
+    observability.warm_up(cfg)
     stop_event = asyncio.Event()
     sweeper_task: asyncio.Task[None] | None = None
 

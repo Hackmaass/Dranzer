@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 import json
+import re
 from typing import Any
 
 from app.services.district import DISTRICT_FILE
@@ -17,9 +18,19 @@ def book() -> dict[str, Any]:
     return json.loads(DISTRICT_FILE.with_name("chat_words.json").read_text(encoding="utf-8"))
 
 
+def fill(sentence: str, **slots: Any) -> str:
+    """The sentence with its details. English says "1 day", not "1 days"."""
+    return re.sub(r"\b1 days\b", "1 day", sentence.format(**slots))
+
+
+def aloud(text: str) -> str:
+    """As it is spoken: a help number digit by digit, "1 1 2" and not "one hundred and twelve"."""
+    return re.sub(rf"\b(?:{'|'.join(book()['help'])})\b", lambda number: " ".join(number.group()), text)
+
+
 def pick(kind: str, language: str, recent: list[str], **slots: Any) -> str:
     """A version of this sentence that the person has not just heard."""
-    versions = [version.format(**slots) for version in book()["sentences"][kind][language]]
+    versions = [fill(version, **slots) for version in book()["sentences"][kind][language]]
 
     def last_heard(version: str) -> int:
         return max((n for n, text in enumerate(recent) if version in text), default=-1)

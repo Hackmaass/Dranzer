@@ -2,15 +2,16 @@
  * The whole journey in a real browser at phone size, 360 x 800, in Marathi, Hindi and English.
  *
  * It starts its own server with made-up data in memory, files complaints by text, photo and voice, loses the internet on
- * the way, follows each complaint, closes it, and takes pictures. It never talks to the live system.
+ * the way, follows each complaint, closes it, and takes pictures. It also asks a simple question and keeps the answer.
+ * It never talks to the live system.
  *
- *   node tests/journey.mjs --shots <folder>          text only, with the word rules, free
+ *   node tests/journey.mjs --shots <folder>          text and question, with the word rules, free
  *   node tests/journey.mjs --shots <folder> --real   with the AI keys from .env: text, photo, voice, and a whole
  *                                                    conversation by voice. About Rs 1 for each language.
  *   --web <folder>    use a browser build made earlier with EXPO_PUBLIC_API_URL=http://127.0.0.1:18555
  *   --photo <file>    a photo of a public problem, for the way "photo"
  *   --only mr,hi      these languages
- *   --ways text,talk  these ways
+ *   --ways text,talk  these ways: text, question, photo, voice, talk
  *
  * Needs Google Chrome and `npm install --no-save playwright-core` (or PLAYWRIGHT_CORE=<folder of the package>).
  */
@@ -37,6 +38,8 @@ const WORDS = {
     problem: "आमच्या गावात शाळेजवळचे रस्त्यावरचे दिवे बंद आहेत", place: "तरोडा गाव, नांदेड", since: "चार दिवस झाले",
     status: "माझ्या तक्रारीचं काय झालं?", speak: "बोलून सांगा", talk: "माझ्याशी बोला", stopTalk: "बोलणं थांबवा", photo: "फोटो",
     elsewhere: "नाही, दुसरीकडे आहे", yes: "हो, बरोबर आहे, नोंदवा", taluka: "नांदेड तालुका",
+    question: "रस्त्यावरचे खड्डे कोणता विभाग बघतो?", answer: "सार्वजनिक बांधकाम विभाग",
+    realQuestion: "पाण्याची तक्रार कोणता विभाग बघतो?", realAnswer: "पाणीपुरवठा विभाग", moment: "एक मिनिट हं, बघते.",
   },
   hi: {
     language: "हिन्दी", name: "आपका नाम (चाहें तो)", phone: "मोबाइल नंबर", go: "आगे बढ़ें", type: "यहाँ लिखें", send: "भेजें",
@@ -44,6 +47,8 @@ const WORDS = {
     problem: "स्कूल के पास सड़क की लाइट बंद है", place: "तरोडा गाँव, नांदेड", since: "चार दिन से",
     status: "मेरी शिकायत का क्या हुआ?", speak: "बोलकर बताइए", talk: "मुझसे बात करें", stopTalk: "बातचीत बंद करें", photo: "फ़ोटो",
     elsewhere: "नहीं, कहीं और है", yes: "हाँ, ठीक है, दर्ज कर दीजिए", taluka: "नांदेड तालुका",
+    question: "सड़क के गड्ढे कौन सा विभाग देखता है?", answer: "लोक निर्माण विभाग",
+    realQuestion: "पानी की शिकायत कौन सा विभाग देखता है?", realAnswer: "जल आपूर्ति विभाग", moment: "एक मिनट, देखती हूँ।",
   },
   en: {
     language: "English", name: "Your name (if you like)", phone: "Mobile number", go: "Continue", type: "Type here", send: "Send",
@@ -51,6 +56,8 @@ const WORDS = {
     problem: "The street lights near the school are off", place: "Taroda village, Nanded", since: "for four days",
     status: "What happened to my complaint?", speak: "Speak", talk: "Talk with me", stopTalk: "Stop talking", photo: "Photo",
     elsewhere: "No, it is somewhere else", yes: "Yes, that is right, register it", taluka: "Nanded taluka",
+    question: "Which department repairs potholes?", answer: "Public Works Department",
+    realQuestion: "Which department looks after water complaints?", realAnswer: "Water Supply Department", moment: "One moment, please.",
   },
 };
 
@@ -62,7 +69,7 @@ const REAL = process.argv.includes("--real");
 const SHOTS = path.resolve(option("--shots") ?? path.join(os.tmpdir(), "nivaran-journey"));
 const LANGUAGES = option("--only")?.split(",") ?? Object.keys(WORDS);
 const PHOTO = option("--photo");
-const WAYS = option("--ways")?.split(",") ?? (REAL ? ["text", ...(PHOTO ? ["photo"] : []), "voice", "talk"] : ["text"]);
+const WAYS = option("--ways")?.split(",") ?? (REAL ? ["text", "question", ...(PHOTO ? ["photo"] : []), "voice", "talk"] : ["text", "question"]);
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 function check(truth, message) {
@@ -159,6 +166,7 @@ function reply(person) {
   const ids = person.ids();
   if (!last) return words.problem;
   if (last.draft) return words.yes;
+  if (ids.includes("pick")) return last.buttons[0].label; // The AI chose this question itself.
   if (ids.includes("here") && ids.includes("elsewhere")) return words.elsewhere;
   if (ids.includes("days")) return words.since;
   if (ids.some((id) => id === "taluka")) return words.taluka;
@@ -183,6 +191,12 @@ async function spoken(text, language, token) {
 
 /** Replaces the microphone: each time the app starts to listen, it hears the next thing this person says. */
 const MICROPHONE = `
+  window.played = [];
+  const play = HTMLMediaElement.prototype.play;
+  HTMLMediaElement.prototype.play = function () {
+    window.played.push(this.src);
+    return play.call(this);
+  };
   navigator.mediaDevices.getUserMedia = async () => {
     const context = new AudioContext();
     const out = context.createMediaStreamDestination();
@@ -202,6 +216,7 @@ const MICROPHONE = `
 async function start(page, language, way) {
   const words = WORDS[language];
   const person = new Person(page, words);
+  person.language = language;
   person.shot = (name) => page.screenshot({ path: path.join(SHOTS, `${language}-${way}-${name}.png`) });
   person.fits = async (where) => {
     const wide = await page.evaluate(() => document.documentElement.scrollWidth);
@@ -247,6 +262,7 @@ async function tell(person, way) {
   for (let i = 0; i < 8 && !person.last.draft; i++) {
     if (i === 0) await person.shot("3-question");
     if (way === "voice") await speakOnce(person);
+    else if (person.ids().includes("pick")) await person.tap("pick");
     else if (person.ids().includes("elsewhere")) await person.tap("elsewhere");
     else if (person.ids().includes("taluka")) await person.tap("taluka");
     else await person.write(reply(person));
@@ -259,6 +275,16 @@ async function tell(person, way) {
 /** One tap on "Talk with me", then only the voice until the complaint is registered and the microphone is off again. */
 async function talk(person) {
   const { page, words } = person;
+  // The first answer takes long. The helper bridges it with a short sentence.
+  const moment = await spoken(words.moment, person.language, await person.token());
+  let slow = true;
+  await page.route(`${API}/api/chat`, async (route) => {
+    if (slow && route.request().method() === "POST") {
+      slow = false;
+      await wait(3_500);
+    }
+    await route.continue();
+  });
   await page.getByRole("button", { name: words.talk, exact: true }).click();
   const deadline = Date.now() + 240_000;
   let pictures = 0;
@@ -270,8 +296,33 @@ async function talk(person) {
     }
   }
   check(person.last?.case, `Not filed by voice: ${JSON.stringify(person.last)}`);
+  const played = await page.evaluate(() => window.played);
+  check(played.filter((sound) => sound.endsWith(moment)).length > 0, "A long wait was silent");
   await page.getByRole("button", { name: words.stopTalk, exact: true }).click();
   await page.getByRole("button", { name: words.talk, exact: true }).waitFor();
+}
+
+/** A question from the official list: answered at once, kept after the yes, and closed by the person. */
+async function question(person) {
+  const { page, words } = person;
+  await person.write(REAL ? words.realQuestion : words.question); // The word rules do not guess about "water".
+  check(person.last.text.includes(REAL ? words.realAnswer : words.answer), `Not answered: ${JSON.stringify(person.last)}`);
+  const token = await person.token();
+  check((await call("/api/grievances/my", { token })).length === 0, "Saved without a yes");
+  await person.shot("3-answer");
+  await person.tap("yes");
+  if (person.ids().includes("taluka")) await person.tap("taluka");
+  const [kept] = await call("/api/grievances/my", { token });
+  check(kept?.status === "Auto-Resolved", `Not kept: ${JSON.stringify(kept)}`);
+  await page.waitForTimeout(300);
+  await person.fits("The answer");
+  await person.shot("4-kept");
+  await person.tap("helped");
+  const [closed] = await call("/api/grievances/my", { token });
+  check(closed.status === "Closed", `Status is ${closed.status}`);
+  await page.waitForTimeout(300);
+  await person.shot("5-closed");
+  return `${kept.grievance_id} (${kept.category_id})`;
 }
 
 async function register(person) {
@@ -328,6 +379,7 @@ async function journey(page, language, way) {
   );
   await page.addInitScript(MICROPHONE);
   person = await start(page, language, way);
+  if (way === "question") return question(person);
   if (way === "talk") await talk(person);
   else {
     await tell(person, way);
@@ -362,7 +414,7 @@ try {
       const began = Date.now();
       const result = await journey(page, language, way);
       check(!faults.length, faults.join("\n"));
-      console.log(`${language} by ${way}: filed, followed and closed ${result} in ${Math.round((Date.now() - began) / 1000)} s`);
+      console.log(`${language} by ${way}: ${way === "question" ? "answered, kept" : "filed, followed"} and closed ${result} in ${Math.round((Date.now() - began) / 1000)} s`);
     } catch (error) {
       failed += 1;
       await page.screenshot({ path: path.join(SHOTS, `${language}-${way}-FAILED.png`) });

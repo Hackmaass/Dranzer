@@ -9,8 +9,8 @@ import re
 from fastapi import HTTPException
 import pytest
 
-from app.services import chat_service, geo_service
-from app.services.chat_rules import place_in, without_taluka
+from app.services import chat_service, geo_service, voice_store
+from app.services.chat_rules import place_in, what_was_meant, without_taluka
 from tests.fake_ai import brain, prism, reading, use_fake_gemini, use_fake_sarvam, wrote
 from tests.test_media_security import _make_jpeg
 
@@ -524,12 +524,15 @@ def test_when_nobody_can_listen_the_person_is_asked_to_type(talk, settings, monk
     assert "लिहून" in talk.send(**clip())["text"]
 
 
-def test_the_answer_can_be_spoken(talk, settings, monkeypatch):
-    mp3 = base64.b64encode(b"ID3" + b"\x00" * 200).decode()
-    calls = know_water(monkeypatch, settings, speak={"audios": [mp3]})
+def test_the_answer_can_be_spoken(talk, settings, monkeypatch, tmp_path):
+    calls = know_water(monkeypatch, settings, speak=lambda body: b"\xff\xf3" + body["text"].encode())
+    monkeypatch.setattr(voice_store, "FOLDER", tmp_path)  # Without the stored sentences.
+    voice_store.forget()
     talk.say(NO_WATER, speak=True)
-    assert talk.turn["speech"]["audio_base64"] == mp3 and talk.turn["speech"]["mime_type"] == "audio/mpeg"
-    assert [body["json"]["text"] for path, body in calls if path == "text-to-speech"] == [talk.helper["text"]]
+    sound = base64.b64decode(talk.turn["speech"]["audio_base64"])
+    assert talk.turn["speech"]["mime_type"] == "audio/mpeg"
+    assert sound.replace(b"\xff\xf3", b"").decode().replace(" ", "") == talk.helper["text"].replace(" ", "")
+    assert len([1 for path, _ in calls if path == "text-to-speech/stream"]) == len(voice_store.pieces(talk.helper["text"], "mr"))
     talk.say("मारुती मंदिराजवळ")
     assert talk.turn["speech"] is None, "silent unless the person asked for the voice"
 
@@ -657,6 +660,105 @@ def test_a_corrected_problem_replaces_the_first_one(talk):
     assert not talk.cases()[0]["raw_complaint_text"].startswith(EVERYTHING)
 
 
+# ------------------------------------------------------------------ the card says what the person meant
+def test_a_corrected_place_does_not_become_the_problem(talk, settings, monkeypatch):
+    talk.say("देगलूरला बाजारात पाईप फुटलाय, दोन दिवस झाले पाणी वाया जातंय")
+    use_fake_sarvam(monkeypatch, settings, decide=prism("C003", 0.9, intent="change", clear=0.9))
+    card = talk.say("हो पण ठिकाण चुकलंय, बाजार नाही, पोस्ट ऑफिसजवळ आहे")["draft"]
+    assert "पाईप फुटलाय" in card["what"] and "चुकलंय" not in card["what"] and "पोस्ट ऑफिस" in card["place"]
+
+
+@pytest.mark.parametrize(
+    "text, place",
+    [
+        ("मंदिराजवळ नाही, शाळेजवळ आहे", "शाळेजवळ"),
+        ("मंदिर के पास नहीं, स्कूल के सामने", "स्कूल के सामने"),
+        ("It is not near the temple, it is behind the school", "behind the school"),
+        ("मंदिराजवळ पाणी नाही", "मंदिराजवळ"),
+        ("शाळेजवळ नळाला पाणी नाही", "शाळेजवळ"),
+    ],
+)
+def test_a_place_that_is_denied_is_not_taken(text, place):
+    assert place_in(text) == place
+
+
+@pytest.mark.parametrize(
+    "text, meant",
+    [
+        ("पाणी नाही, रस्त्यावरचे दिवे बंद आहेत म्हणायचं होतं मला", "रस्त्यावरचे दिवे बंद आहेत"),
+        ("मला म्हणायचं होतं की पाणी येत नाही", "पाणी येत नाही"),
+        ("पानी नहीं, मुझे सड़क की लाइट बंद है कहना था", "सड़क की लाइट बंद है"),
+        ("No, I meant the street lights are off", "the street lights are off"),
+        ("पाणी चार दिवस नाही", "पाणी चार दिवस नाही"),
+    ],
+)
+def test_only_what_the_person_meant_is_kept(text, meant):
+    assert what_was_meant(text) == meant
+
+
+@pytest.mark.parametrize("language, words", [("hi", "अरे वो क्या है ना"), ("mr", "अहो ते काय आहे ना"), ("en", "um, well, you know")])
+def test_words_that_say_nothing_are_no_joke(client, citizen_headers, settings, monkeypatch, language, words):
+    use_fake_sarvam(monkeypatch, settings, decide=prism("none", 0.4, joke=0.95, intent="problem"))
+    talk = Talk(client, citizen_headers, language)
+    reply = talk.say(words)
+    assert reply["text"].count("?") == 1 and not buttons(reply)
+
+
+def test_one_more_problem_beside_the_first_one_is_on_the_card(talk):
+    talk.say("आमच्याकडे पाणी नाही तीन दिवसांपासून")
+    talk.say("हो, आणि इथे रस्त्यावर दिवे पण नाहीत")
+    talk.tap("here", **NANDED)
+    card = talk.say("गणपती मंदिराजवळ")["draft"]
+    assert "पाणी" in card["what"] and "दिवे" in card["what"] and "हो," not in card["what"]
+
+
+def test_a_problem_added_at_the_end_is_on_the_card_too(talk):
+    talk.say(EVERYTHING)
+    talk.tap("change")
+    card = talk.say("आणि रस्त्यावरचे दिवे पण बंद आहेत")["draft"]
+    assert "पाणी" in card["what"] and "दिवे" in card["what"]
+
+
+def test_what_was_denied_is_not_part_of_the_complaint(talk):
+    talk.say(EVERYTHING)
+    card = talk.say("पाणी नाही, रस्त्यावरचे दिवे बंद आहेत म्हणायचं होतं मला")["draft"]
+    assert "दिवे बंद" in card["what"] and "पाणी" not in card["what"]
+    talk.tap("yes")
+    assert talk.cases()[0]["category_id"] == "C009"
+
+
+def test_the_first_clear_sentence_is_the_problem(talk):
+    talk.say("काहीतरी बिघडलंय बघा")
+    talk.say("नळाला पाणी येत नाही")
+    talk.tap("here", **NANDED)
+    assert talk.say("मारुती मंदिराजवळ")["draft"]["what"] == "नळाला पाणी येत नाही"
+
+
+@pytest.mark.parametrize("words, since", [("महिना झाला", "महिना झाला"), ("दहा दिवसांपासून", "दहा दिवसांपासून"), ("आठवडा झाला की", "आठवडा झाला")])
+def test_a_time_told_at_the_summary_is_added(talk, settings, monkeypatch, words, since):
+    talk.say("हदगावला बस स्टँडजवळ नळाला पाणी येत नाही")
+    talk.tap("unknown")
+    use_fake_sarvam(monkeypatch, settings, decide=prism(intent="yes", sure=0.95))  # The model takes it for a yes.
+    card = talk.say(words)["draft"]
+    assert card and card["since"] == since and talk.cases() == []
+
+
+def test_a_danger_told_later_is_on_the_card(talk):
+    talk.say("सडकेवरची लाईट बंद आहे")
+    talk.say("इथे एक विजेची तार खाली लोंबकळतेय")
+    talk.tap("here", **NANDED)
+    card = talk.say("शाळेजवळ")["draft"]
+    assert "तार" in card["what"] and "लाईट" in card["what"]
+
+
+def test_after_a_joke_an_unclear_message_is_asked_about(talk, settings, monkeypatch):
+    use_fake_sarvam(monkeypatch, settings, decide=prism("none", 0.4, joke=0.95, intent="problem"))
+    talk.say("माझी म्हैस इंग्लिश बोलायला लागली")
+    use_fake_sarvam(monkeypatch, settings, decide=prism("none", 0.4, intent="problem"))
+    reply = talk.say("हां म्हणजे ते बघा ना")
+    assert "here" not in buttons(reply) and reply["text"].count("?") == 1
+
+
 # ------------------------------------------------------------------ later, and when something fails
 def test_yesterdays_question_is_not_answered_by_a_new_complaint(talk, repo):
     from app.security import decode_access_token, to_auth_uuid
@@ -775,9 +877,17 @@ def test_every_stored_sentence_exists_in_three_languages_and_keeps_the_rules():
 @pytest.mark.parametrize(
     "said, place",
     [
-        ("आमच्या गावात शाळेजवळचे रस्त्यावरचे दिवे बंद आहेत", "शाळेजवळचे"),
+        ("आमच्या गावात शाळेजवळचे रस्त्यावरचे दिवे बंद आहेत", "शाळेजवळ"),
+        ("मारुती मंदिरासमोरचा खांब पडलाय", "मारुती मंदिरासमोर"),
         ("हमारे गाँव में शिव मंदिर के पास पानी नहीं आता", "शिव मंदिर के पास"),
         ("माझ्या घराजवळ कचरा आहे", None),
+        ("कुत्ते बच्चों के पीछे भागते हैं", None),
+        ("कुत्रे मुलांच्या मागे लागतात", None),
+        ("मुलींच्या शाळेजवळ पाणी साचलंय", "मुलींच्या शाळेजवळ"),
+        ("पूरी बस्ती में पानी गंदा है", None),
+        ("सगळ्या कॉलनीत लाईट नाही", None),
+        ("the whole lane has no water", None),
+        ("गांधी बस्ती में पानी गंदा है", "गांधी बस्ती"),
         ("near Shivaji school", "near Shivaji school"),
         ("The street lights near the school are off", "near the school"),
         ("garbage near the old bus stand was not collected", "near the old bus stand"),
@@ -787,6 +897,21 @@ def test_our_village_is_not_part_of_the_name_of_a_place(said, place):
     assert place_in(said) == place
 
 
+@pytest.mark.parametrize("end", ["।", "॥", ".", " ।"])
+def test_a_sentence_sign_is_no_part_of_a_word(end):
+    """Spoken Hindi arrives as "हाँ।" and "तरोड़ा गाँव, नांदेड़।"."""
+    from app.services import chat_rules, chat_writer
+
+    for said, meaning in (("हाँ", "yes"), ("नहीं", "no"), ("पता नहीं", "unknown"), ("रहने दो", "stop"), ("नमस्ते", "greeting")):
+        assert chat_rules.whole_message(said + end) == meaning
+    assert chat_rules.starts_with_yes("जी" + end) and chat_rules.says_nothing("हाँ वो" + end)
+    for place, taluka in (("तरोड़ा गाँव, नांदेड़", "Nanded"), ("मैं लोहा में रहता हूँ, लोहा", "Loha"), ("देगलूर", "Degloor")):
+        assert chat_rules.taluka_in(place + end) == taluka
+    assert chat_rules.time_in("यह परेशानी एक महीना" + end) == "एक महीना"
+    assert place_in("यह जगह है शिव मंदिर के पास" + end) == "शिव मंदिर के पास"
+    assert not chat_writer.right_script("पाणी नाही, खूप त्रास है" + end, "mr"), "a Hindi word in a Marathi reply"
+
+
 @pytest.mark.parametrize(
     "place, taluka, shown",
     [
@@ -794,6 +919,10 @@ def test_our_village_is_not_part_of_the_name_of_a_place(said, place):
         ("Taroda, Nanded", "Nanded", "Taroda"),
         ("नांदेड स्टेशन", "Nanded", "नांदेड स्टेशन"),
         ("शाळेजवळ, शाळेजवळ", "Loha", "शाळेजवळ"),
+        ("tahsil office, Tahsil office", "Biloli", "tahsil office"),
+        ("tahsil office, Tehsil office", "Biloli", "tahsil office"),
+        ("वॉर्ड ३, वॉर्ड ४", "Loha", "वॉर्ड ३, वॉर्ड ४"),
+        ("लक्ष्मी नगर, लक्ष्मण नगर", "Loha", "लक्ष्मी नगर, लक्ष्मण नगर"),
         ("Loha road, लोहा तालुका", "Loha", "Loha road"),
         ("तरोडा गाव, नांदेड।, शाळेजवळ", "Nanded", "तरोडा गाव, शाळेजवळ"),
     ],

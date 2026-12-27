@@ -6,15 +6,53 @@ field stays private until someone decides that it is safe.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from contextlib import contextmanager
+from functools import lru_cache
 import threading
-from typing import Any, Iterator
+from typing import Any
 import uuid
 
 from langfuse import Langfuse
+from langfuse.span_filter import is_langfuse_span
 
 from app.config import Settings
 from app.security import scrub_dict_for_trace
+from app.services.ai_client import start
+
+_LINK_SECONDS = 1.5  # The first link needs one question to Langfuse. Nobody waits longer for it.
+
+
+@lru_cache(maxsize=1)
+def _connection(public_key: str, secret_key: str, address: str) -> Langfuse:
+    """One for all cases: it remembers the project, which every link needs. Only our own steps are sent."""
+    return Langfuse(
+        public_key=public_key, secret_key=secret_key, base_url=address, timeout=5, should_export_span=is_langfuse_span
+    )
+
+
+def connect(settings: Settings) -> Langfuse | None:
+    if not settings.has_langfuse:
+        return None
+    return _connection(settings.langfuse_public_key.strip(), settings.langfuse_secret_key.strip(), settings.langfuse_address)
+
+
+def forget_connection() -> None:
+    _connection.cache_clear()
+
+
+def _link(client: Langfuse, trace_id: str) -> str | None:
+    try:
+        return start(lambda: client.get_trace_url(trace_id=trace_id)).result(timeout=_LINK_SECONDS)
+    except Exception:
+        return None  # The steps are still recorded. Only the link is missing.
+
+
+def warm_up(settings: Settings) -> None:
+    """At the start of the server, so that the first case gets its link at once."""
+    client = connect(settings)
+    if client is not None:
+        start(lambda: client.get_trace_url(trace_id="0" * 32))
 
 
 def _safe_flush(client: Langfuse) -> None:
@@ -51,15 +89,7 @@ class TraceSession:
         self.grievance_id = grievance_id
         self.trace_id: str = f"local-{uuid.uuid4().hex[:16]}"
         self.trace_url: str | None = None
-        self._client: Langfuse | None = (
-            Langfuse(
-                public_key=settings.langfuse_public_key,
-                secret_key=settings.langfuse_secret_key,
-                host=settings.langfuse_host,
-            )
-            if settings.has_langfuse
-            else None
-        )
+        self._client = connect(settings)
         self._root_cm: Any = None
         self._root_span: Any = None
 
@@ -78,7 +108,7 @@ class TraceSession:
                 tid = self._client.get_current_trace_id()
                 if tid:
                     self.trace_id = tid
-                    self.trace_url = None if self.private else self._client.get_trace_url(trace_id=tid)
+                    self.trace_url = None if self.private else _link(self._client, tid)
             except Exception:
                 self._root_cm = None
                 self._root_span = None

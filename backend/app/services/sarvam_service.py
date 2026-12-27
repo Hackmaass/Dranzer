@@ -7,8 +7,6 @@ Limits per minute, for the whole account: https://docs.sarvam.ai/api/getting-sta
 
 from __future__ import annotations
 
-import base64
-import binascii
 from dataclasses import dataclass
 from functools import lru_cache
 import json
@@ -20,7 +18,7 @@ import httpx
 
 from app.config import Settings
 from app.security import scrub_pii
-from app.services.ai_client import guarded
+from app.services.ai_client import ask_twice_if_slow, guarded
 from app.services.geo_service import TALUKA_CENTROIDS
 
 logger = logging.getLogger(__name__)
@@ -28,7 +26,8 @@ logger = logging.getLogger(__name__)
 _LANGUAGES = {"mr": "mr-IN", "hi": "hi-IN", "en": "en-IN"}
 # Without a voice, Sarvam uses a Hindi-English advertising voice for every language.
 # https://docs.sarvam.ai/api/api-guides-tutorials/text-to-speech/voices
-_VOICES = {"mr": "ishita_mr_conversational", "hi": "aparna_hi_customer", "en": "aparna_en_companion"}
+VOICE_MODEL = "bulbul:v4-flash"
+VOICES = {"mr": "ishita_mr_conversational", "hi": "aparna_hi_customer", "en": "aparna_en_companion"}
 _EXTENSIONS = {
     "audio/mp4": "m4a",
     "audio/webm": "webm",
@@ -40,6 +39,9 @@ _EXTENSIONS = {
 }
 MAX_CLIP_SECONDS = 30  # Limit of the direct API. Longer recordings go to Gemini.
 MAX_SPOKEN_CHARACTERS = 2500
+# Seconds until a request that hangs is asked a second time. Most decisions take 0.1 to 0.5, most sentences 0.4 to 1.
+PATIENCE = 0.9
+_VOICE_PATIENCE, _VOICE_SECONDS = 1.6, 5.0
 # Our request, or a full minute (429): their service works, so do not pause the provider.
 _NOT_THEIR_FAULT = {400, 404, 413, 415, 422, 429}
 
@@ -56,9 +58,9 @@ def _client() -> httpx.Client:
     return httpx.Client(limits=httpx.Limits(max_connections=40, max_keepalive_connections=20, keepalive_expiry=120))
 
 
-def _post(
+def _send(
     settings: Settings, path: str, *, provider: str = "sarvam", seconds: float | None = None, **body: Any
-) -> dict[str, Any] | None:
+) -> httpx.Response | None:
     def call() -> httpx.Response:
         response = _client().post(
             f"https://api.sarvam.ai/{path}",
@@ -72,11 +74,20 @@ def _post(
 
     try:
         response = guarded(provider, call)
-        payload = response.json() if response.is_success else None
-        if payload is None:
-            logger.warning("Sarvam %s answered %s", path, response.status_code)
     except Exception as exc:  # The message could hold request details, so only the type is logged.
         logger.warning("Sarvam %s failed (%s)", path, type(exc).__name__)
+        return None
+    if not response.is_success:
+        logger.warning("Sarvam %s answered %s", path, response.status_code)
+        return None
+    return response
+
+
+def _post(settings: Settings, path: str, **request: Any) -> dict[str, Any] | None:
+    response = _send(settings, path, **request)
+    try:
+        payload = response.json() if response else None
+    except ValueError:
         return None
     return payload if isinstance(payload, dict) else None
 
@@ -87,15 +98,19 @@ def decide(
     """Ask Sarvam Prism questions about a text. It only picks from the answers we allow; it writes nothing."""
     if not settings.has_sarvam or not text.strip():
         return None
-    payload = _post(
-        settings,
-        "v2/systemone",
-        provider=provider,
-        seconds=seconds,
-        json={"model": "sarvam-prism", "state": text, "questions": questions},
-    )
-    answers = (payload or {}).get("answers")
-    return answers if isinstance(answers, dict) else None
+
+    def ask() -> dict[str, Any] | None:
+        payload = _post(
+            settings,
+            "v2/systemone",
+            provider=provider,
+            seconds=seconds,
+            json={"model": "sarvam-prism", "state": text, "questions": questions},
+        )
+        answers = (payload or {}).get("answers")
+        return answers if isinstance(answers, dict) else None
+
+    return ask_twice_if_slow(ask, patience=PATIENCE, seconds=seconds)
 
 
 def _sure(value: Any) -> float:
@@ -167,27 +182,32 @@ def transcribe(
     return Heard(text, spoken if spoken in _LANGUAGES else None)
 
 
-def speak(settings: Settings, text: str, language: str) -> bytes | None:
-    """Return MP3 audio, or None so that the phone's own voice reads the text."""
+def speak(
+    settings: Settings, text: str, language: str, *, patience: float = _VOICE_PATIENCE, seconds: float = _VOICE_SECONDS
+) -> bytes | None:
+    """Return MP3 audio, or None so that the phone's own voice reads the text. After ``patience`` it asks a second time."""
     if not settings.has_sarvam or language not in _LANGUAGES or not 0 < len(text) <= MAX_SPOKEN_CHARACTERS:
         return None
-    payload = _post(
-        settings,
-        "text-to-speech",
-        json={
-            "model": "bulbul:v4-flash",
-            "text": text,
-            "language_code": _LANGUAGES[language],
-            "speaker": _VOICES[language],
-            "output_audio_codec": "mp3",
-        },
-    )
-    clips = (payload or {}).get("audios")
-    if not isinstance(clips, list) or not clips:
-        return None
-    try:
-        audio = base64.b64decode(clips[0], validate=True)
-    except (binascii.Error, TypeError, ValueError):
-        return None
-    is_mp3 = audio[:3] == b"ID3" or (len(audio) > 1 and audio[0] == 0xFF and audio[1] & 0xE0 == 0xE0)
-    return audio if is_mp3 else None
+
+    def ask() -> bytes | None:
+        # This address is quicker than the plain one, and the smaller sound also plays on a weak connection.
+        response = _send(
+            settings,
+            "text-to-speech/stream",
+            provider="sarvam-voice",
+            seconds=seconds,
+            json={
+                "model": VOICE_MODEL,
+                "text": text,
+                "language_code": _LANGUAGES[language],
+                "speaker": VOICES[language],
+                "output_audio_codec": "mp3",
+                "output_audio_bitrate": "64k",
+                "enable_preprocessing": True,  # Reads numbers and dates as words.
+            },
+        )
+        audio = response.content if response else b""
+        is_mp3 = audio[:3] == b"ID3" or (len(audio) > 1 and audio[0] == 0xFF and audio[1] & 0xE0 == 0xE0)
+        return audio if is_mp3 else None
+
+    return ask_twice_if_slow(ask, patience=patience, seconds=seconds)

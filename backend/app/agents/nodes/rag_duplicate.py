@@ -42,12 +42,15 @@ def make_rag_duplicate_node(
             embedding = None
             hist_matches: list[dict[str, Any]] = []
             if not private:
-                embedding = embedder.embed_complaint(
-                    english_text=state["english_complaint_text"],
-                    audio_base64=state.get("audio_base64"),
-                    audio_mime_type=state.get("audio_mime_type"),
-                    task_type="RETRIEVAL_QUERY",
-                )
+                embedding = state.get("embedding")
+                if embedding is None:
+                    embedding = embedder.embed_complaint(
+                        english_text=state["english_complaint_text"],
+                        audio_base64=state.get("audio_base64"),
+                        audio_mime_type=state.get("audio_mime_type"),
+                        task_type="RETRIEVAL_QUERY",
+                    )
+                embedding = embedding or None  # Without them the search goes by words and place.
                 hist_matches = repo.match_historical_grievances(
                     embedding,
                     query_text=state["english_complaint_text"],

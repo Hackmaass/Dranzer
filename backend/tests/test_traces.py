@@ -4,9 +4,13 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 import json
+import time
 
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 import pytest
 
+from app.config import Settings
 from app.services import observability
 from tests.test_known_gaps import submit
 
@@ -15,10 +19,11 @@ class FakeLangfuse:
     """Records exactly what would leave the server."""
 
     sent: list[dict] = []
+    made: list[dict] = []
     public = False
 
-    def __init__(self, **_):
-        pass
+    def __init__(self, **settings):
+        FakeLangfuse.made.append(settings)
 
     @contextmanager
     def start_as_current_observation(self, **kwargs):
@@ -47,9 +52,11 @@ class FakeLangfuse:
 @pytest.fixture()
 def traces(settings, monkeypatch):
     settings.langfuse_public_key = settings.langfuse_secret_key = "fake"
-    FakeLangfuse.sent, FakeLangfuse.public = [], False
+    FakeLangfuse.sent, FakeLangfuse.made, FakeLangfuse.public = [], [], False
     monkeypatch.setattr(observability, "Langfuse", FakeLangfuse)
-    return FakeLangfuse
+    observability.forget_connection()
+    yield FakeLangfuse
+    observability.forget_connection()
 
 
 def step(traces, name):
@@ -110,3 +117,57 @@ def test_a_failed_step_is_visible_without_its_message(settings, traces):
     span = step(traces, "3 Policy")
     assert span["level"] == "ERROR" and span["status_message"] == "ValueError"
     assert "Asha" not in json.dumps(traces.sent, default=str)
+
+
+def test_the_connection_is_made_once(client, citizen_headers, traces):
+    for _ in range(2):
+        assert submit(client, citizen_headers, "Irregular water supply", "C004").json()["langfuse_trace_url"]
+    assert len(traces.made) == 1
+
+
+def test_a_slow_langfuse_holds_nobody_up(client, citizen_headers, traces, monkeypatch):
+    monkeypatch.setattr(observability, "_LINK_SECONDS", 0.2)
+    monkeypatch.setattr(traces, "get_trace_url", lambda self, trace_id: time.sleep(3))
+    began = time.monotonic()
+    case = submit(client, citizen_headers, "Irregular water supply", "C004").json()
+    assert time.monotonic() - began < 2 and case["langfuse_trace_url"] is None
+    assert len(traces.sent) == 6, "the steps are still recorded"
+
+
+@pytest.mark.parametrize("name", ["LANGFUSE_BASE_URL", "LANGFUSE_HOST"])
+def test_the_address_is_built_in_and_can_be_changed_under_both_names(monkeypatch, name):
+    for known in ("LANGFUSE_BASE_URL", "LANGFUSE_HOST"):
+        monkeypatch.delenv(known, raising=False)
+    assert Settings(_env_file=None).langfuse_address == "https://cloud.langfuse.com"
+    monkeypatch.setenv(name, "https://us.cloud.langfuse.com/")
+    assert Settings(_env_file=None).langfuse_address == "https://us.cloud.langfuse.com"
+
+
+def test_the_real_library_sends_a_public_trace_without_personal_data(client, citizen_headers, settings, monkeypatch):
+    """The real Langfuse library, with a stand-in only for the network."""
+    out, other = InMemorySpanExporter(), TracerProvider()
+    real = observability.Langfuse
+
+    def local(**options):
+        made = real(**options, span_exporter=out, tracer_provider=other)
+        made._project_id = "made-up-project"
+        return made
+
+    settings.langfuse_public_key, settings.langfuse_secret_key = "pk-lf-made-up", "sk-lf-made-up"
+    settings.langfuse_base_url = "https://langfuse.invalid"
+    monkeypatch.setattr(observability, "Langfuse", local)
+    observability.forget_connection()
+    case = submit(
+        client, citizen_headers, "Pothole near Ramesh Kulkarni house, call 9876543210", "C001",
+        broad_location_locality="Secret Lane 7", citizen_name="Asha Patil",
+    ).json()
+    with other.get_tracer("some.other.library").start_as_current_span("chat", attributes={"gen_ai.prompt": "Ramesh"}):
+        pass  # A library that writes down whole prompts. Nothing of it may reach a public trace.
+    other.force_flush()
+    observability.forget_connection()
+    spans = out.get_finished_spans()
+    everything = " ".join(span.to_json() for span in spans).lower()
+    assert len(spans) == 6 and all(span.attributes["langfuse.trace.public"] is True for span in spans[-1:])
+    assert case["langfuse_trace_url"] == f"https://langfuse.invalid/project/made-up-project/traces/{spans[0].context.trace_id:032x}"
+    for word in ("ramesh", "kulkarni", "9876543210", "pothole near", "secret lane", "asha", "anon-", "sk-lf", "+91"):
+        assert word not in everything, word

@@ -107,6 +107,8 @@ class Settings(BaseSettings):
     # Langfuse Observability
     langfuse_public_key: str = ""
     langfuse_secret_key: str = ""
+    # The address is only needed for another region. Langfuse calls it LANGFUSE_BASE_URL, older versions LANGFUSE_HOST.
+    langfuse_base_url: str = ""
     langfuse_host: str = "https://cloud.langfuse.com"
 
     # Citizen Notifications
@@ -174,6 +176,10 @@ class Settings(BaseSettings):
     @property
     def has_modal(self) -> bool:
         return bool(self.modal_ml_endpoint.strip())
+
+    @property
+    def langfuse_address(self) -> str:
+        return (self.langfuse_base_url.strip() or self.langfuse_host.strip()).rstrip("/")
 
     @property
     def has_langfuse(self) -> bool:

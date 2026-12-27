@@ -3,6 +3,9 @@
 Every fact comes from the Category Master and the department directory, never from a model. The rules
 are strict on purpose. Anything that sounds like a problem, or is not clearly a question, returns
 None and goes to a department like any other complaint.
+
+In the chat a person asks, hears the answer, and may then have both saved. That needs their clear yes, so ``may_be_saved``
+allows "I" and "my"; words for something broken are still refused.
 """
 
 from __future__ import annotations
@@ -21,12 +24,17 @@ _QUESTION = re.compile(
     r"|कौन ?सा विभाग|कौन ?सा दफ्तर|कितने दिन (?:लगत|में)",
     re.IGNORECASE,
 )
+_BROKEN_LATIN = (
+    r"not|no|never|cannot|\w+n['’]t|(?:do|does|did|is|was|are|ca|wo)nt|near|outside|since|still|stay|today|yesterday|ago"
+    r"|broken|leak\w*|damaged|dirty|dark|blocked|overflow\w*|stuck|pending|delay\w*|wait\w*|ignor\w*|refus\w*|problem|urgent"
+)
+_BROKEN_DEV = (
+    r"नाही|बंद|तुट|फुट|गळत|खराब|त्रास|समस्या|पासून|जवळ|समोर|झाल|आहेत|नहीं|टूट|फूट|रिसाव|परेशान|पास |सामने|हो गय|हैं"
+)
+_BROKEN = re.compile(rf"\b(?:{_BROKEN_LATIN})\b|{_BROKEN_DEV}", re.IGNORECASE)
 _PROBLEM = re.compile(
-    r"\b(?:not|no|never|cannot|\w+n['’]t|(?:do|does|did|is|was|are|ca|wo)nt|my|our|we|us|me|i|near|outside|since|still|stay|today|yesterday|ago"
-    r"|broken|leak\w*|damaged|dirty|dark|blocked|overflow\w*|stuck|pending|delay\w*|wait\w*|ignor\w*|refus\w*"
-    r"|problem|complain\w*|urgent|help)\b"
-    r"|माझ|मला|आमच|आम्ह|नाही|बंद|तुट|फुट|गळत|खराब|त्रास|समस्या|तक्रार|पासून|जवळ|समोर|झाल|आहेत"
-    r"|मेर|मुझ|हमार|हमें|नहीं|टूट|फूट|रिसाव|परेशान|शिकायत|पास |सामने|हो गय|हैं",
+    rf"\b(?:{_BROKEN_LATIN}|my|our|we|us|me|i|complain\w*|help)\b|{_BROKEN_DEV}"
+    r"|माझ|मला|आमच|आम्ह|तक्रार|मेर|मुझ|हमार|हमें|शिकायत",
     re.IGNORECASE,
 )
 _MAX_WORDS = 20
@@ -46,14 +54,24 @@ def asks_for_office(text: str) -> bool:
     return bool(len(text.split()) <= 12 and _QUESTION.search(text)) and "how" not in text.lower() and "किती" not in text and "कितने" not in text
 
 
-def _is_plain_question(text: str) -> bool:
-    text = text.strip()
+def _is_one_sentence(text: str) -> bool:
     sentences = [part for part in re.split(r"[.?!।\n]+", text) if part.strip()]
+    return len(sentences) == 1 and len(text.split()) <= _MAX_WORDS
+
+
+def _is_plain_question(text: str) -> bool:
+    return bool(_is_one_sentence(text) and _QUESTION.search(text) and not _PROBLEM.search(text))
+
+
+def may_be_saved(text: str, category: dict[str, Any], categories: list[dict[str, Any]]) -> bool:
+    """May this question be kept as an answered case, if the person says yes? Only one about ordinary work."""
     return bool(
-        len(sentences) == 1
-        and len(text.split()) <= _MAX_WORDS
-        and _QUESTION.search(text)
-        and not _PROBLEM.search(text)
+        not (category["sensitive"] or category["identity_hiding"])
+        and category["auto_resolution_allowed"]
+        and _is_one_sentence(text)
+        and not _BROKEN.search(text)
+        and not screen_safety(text, categories)
+        and not alleges_corruption(text)
     )
 
 

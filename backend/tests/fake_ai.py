@@ -104,6 +104,11 @@ def wrote(**lines: str) -> dict[str, Any]:
     return {"choices": [{"message": {"role": "assistant", "content": text}}]}
 
 
+def asks(question: str, *picks: str, missing: str = "how far it reaches", answered: str = "-") -> str:
+    """What a model returns when it may choose a question of its own."""
+    return f"TOLD: a problem\nMISSING: {missing}\nASK: {question}\nPICK: {' | '.join(picks) or '-'}\nANSWERED: {answered}"
+
+
 def use_fake_sarvam(monkeypatch: Any, settings: Any, **replies: Any) -> list[tuple[str, dict[str, Any]]]:
     """Switch the fake on. Returns the list that collects every request as (address, content).
 
@@ -114,7 +119,7 @@ def use_fake_sarvam(monkeypatch: Any, settings: Any, **replies: Any) -> list[tup
         "v2/systemone": "decide",
         "v1/chat/completions": "write",
         "speech-to-text": "listen",
-        "text-to-speech": "speak",
+        "text-to-speech/stream": "speak",
     }
     calls: list[tuple[str, dict[str, Any]]] = []
 
@@ -126,8 +131,11 @@ def use_fake_sarvam(monkeypatch: Any, settings: Any, **replies: Any) -> list[tup
             reply = reply(request.get("json") or request.get("data"))
         if isinstance(reply, Exception):
             raise reply
+        request_sent = httpx.Request("POST", url)
+        if isinstance(reply, bytes):
+            return httpx.Response(200, content=reply, request=request_sent)
         status, body = (reply, {}) if isinstance(reply, int) else (200, reply)
-        return httpx.Response(status, json=body, request=httpx.Request("POST", url))
+        return httpx.Response(status, json=body, request=request_sent)
 
     monkeypatch.setattr(settings, "sarvam_api_key", "fake-key-for-tests")
     monkeypatch.setattr(sarvam_service, "_client", lambda: SimpleNamespace(post=post))

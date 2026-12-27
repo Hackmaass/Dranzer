@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
-from concurrent.futures import Future, ThreadPoolExecutor
+from collections.abc import Callable, Iterator, Sequence
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from contextlib import contextmanager
 from contextvars import ContextVar, copy_context
 from functools import lru_cache
@@ -48,6 +48,48 @@ _helpers = ThreadPoolExecutor(max_workers=32, thread_name_prefix="ai")
 def start(call: Callable[[], T]) -> Future[T]:
     """Run an AI call next to other work. It keeps the time limit of the request that started it."""
     return _helpers.submit(copy_context().run, call)
+
+
+# Calls that race each other have their own pool and never start more work in it, so a full pool cannot block itself.
+_racers = ThreadPoolExecutor(max_workers=64, thread_name_prefix="ai-race")
+
+
+def first_answer(calls: Sequence[Callable[[], T | None]], *, patience: float, seconds: float) -> T | None:
+    """Ask the first. When it is slow, broken or has nothing, ask the next one as well. The first answer wins."""
+    end = time.monotonic() + seconds
+    to_ask = list(calls)
+    asked: set[Future[T | None]] = set()
+    while asked or to_ask:
+        if to_ask:
+            asked.add(_racers.submit(copy_context().run, to_ask.pop(0)))
+        left = max(0.0, end - time.monotonic())
+        done, asked = wait(asked, timeout=min(left, patience) if to_ask else left, return_when=FIRST_COMPLETED)
+        for job in done:
+            if job.exception() is None and job.result() is not None:
+                return job.result()
+        if time.monotonic() >= end:
+            return None
+    return None
+
+
+def ask_all(calls: Sequence[Callable[[], T]]) -> list[Future[T]]:
+    """Start calls that ask the same thing in different places. They must not start more work themselves."""
+    return [_racers.submit(copy_context().run, call) for call in calls]
+
+
+def ask_twice_if_slow(call: Callable[[], T | None], *, patience: float, seconds: float) -> T | None:
+    """Now and then one request hangs while the next one is answered at once. A clear no is not asked again."""
+    refused = threading.Event()
+
+    def ask() -> T | None:
+        if refused.is_set():
+            return None
+        answer = call()
+        if answer is None:
+            refused.set()
+        return answer
+
+    return first_answer([ask, ask], patience=patience, seconds=seconds)
 
 
 def guarded(provider: str, call: Callable[[], T]) -> T:

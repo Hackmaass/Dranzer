@@ -16,6 +16,7 @@ from app.services.district import DISTRICT
 # Written instead of a guess when the person could not name the place. An officer has to ask.
 PLACE_NOT_TOLD = "Only the taluka is known"
 PLACE_ON_MAP = "The exact place is on the map"
+NO_PLACE_NEEDED = "Only a question"
 logger = logging.getLogger(__name__)
 TALUKA_CENTROIDS = DISTRICT.centroids
 NANDED_TALUKA_CENTROIDS = TALUKA_CENTROIDS  # Older name, still used by scripts and tests.

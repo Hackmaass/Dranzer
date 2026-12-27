@@ -235,6 +235,7 @@ class ChatCase(BaseModel):
     service: str
     due: str
     late: bool
+    answered: bool = False  # It was a question, answered from the official list. Nobody was sent out.
 
 
 class ChatMessage(BaseModel):

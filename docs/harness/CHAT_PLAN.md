@@ -7,6 +7,7 @@ Work on the branch `harness/build`. The rules in [CONTRACT.md](CONTRACT.md) alwa
 An old person who only knows Marathi can raise and follow a complaint by talking, typing or sending a photo.
 The server works out the type, department, place, priority and duplicates.
 Each officer signs in with their own name and password and sees only their own work.
+Every point of the organizers' problem statement is met: [REQUIREMENTS.md](REQUIREMENTS.md) holds the list and the proof.
 
 ## Best tool for each job (hybrid)
 
@@ -15,7 +16,8 @@ Each officer signs in with their own name and password and sees only their own w
 | Hear speech | Sarvam Saaras | Gemini |
 | Danger check | Fixed rules **and** Sarvam Prism, either one is enough | Fixed rules |
 | Sort into a type | Sarvam Prism, with "none of these" | Gemini, then an officer |
-| Write the next chat reply | Decided by the test in step 4 | The other model, then stored sentences |
+| Write the next chat reply | Sarvam-105B | Gemini, then stored sentences |
+| Choose the question that helps most | Gemini | Sarvam-105B, then the stored questions |
 | Speak | Sarvam Bulbul | ElevenLabs (not Marathi), then the phone's own voice |
 | Photo, and the officer's explanation | Gemini, with the similar past cases it was given | Fixed text |
 | Similar cases (RAG) | Gemini embeddings and pgvector | Word comparison |
@@ -28,10 +30,11 @@ Update this list in the same commit as the work. A new session starts at the fir
 - [x] [Step 1: safer sorting](STEP_1_SORTING.md)
 - [x] [Step 2: the chat on the server](STEP_2_CHAT.md)
 - [x] [Step 3: the app is only a chat](STEP_3_APP.md)
-- [ ] [Step 4: natural voice and 30 test conversations](STEP_4_VOICE.md)
+- [x] [Step 4: natural voice and 40 test conversations](STEP_4_VOICE.md)
 - [ ] [Step 5: officer logins, simple cases, own dashboards](STEP_5_OFFICERS.md)
 - [ ] [Step 6: real updates by email, WhatsApp and phone](STEP_6_UPDATES.md)
 - [ ] [Step 7: finish and show it](STEP_7_FINISH.md)
+- [ ] After step 7: 30 new complaints by text, photo and voice, repairs, and the table in [REQUIREMENTS.md](REQUIREMENTS.md)
 
 ## How to work
 
@@ -54,3 +57,6 @@ Limit: Rs 50. Ask before using more.
 | 27 Dec | Step 1: choosing the questions for Prism, then the check with 163 complaints | about 4 |
 | 27 Dec | Step 2: choosing questions and writers, then 2 x 30 conversations | about 3 |
 | 27 Dec | Step 3: 12 journeys in a browser with real speech, photo and text | about 4 |
+| 27 Dec | Step 4: choosing the voices, 2 x 2 x 40 conversations, office questions, journeys | about 14 |
+| 27 Dec | Step 4: 151 stored voice clips | about 12 |
+| | **Together** | **about 40** |

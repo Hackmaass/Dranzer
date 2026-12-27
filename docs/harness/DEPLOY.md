@@ -25,9 +25,12 @@ Save it under Settings > Secrets and variables > Actions, then start Actions > C
 | `DEMO_OFFICER_PASSCODE`, the supervisor's passcode, at least 16 characters | The server keeps its current one |
 | `SARVAM_API_KEY`, natural Marathi, Hindi and English speech | The server keeps its current one |
 | `TWILIO_API_KEY_SID`, `TWILIO_API_KEY_SECRET`, `TWILIO_VERIFY_SERVICE_SID`, all three for phone login | People sign in without a number |
+| `LANGFUSE_PUBLIC_KEY` (begins with `pk-lf-`) and `LANGFUSE_SECRET_KEY` (begins with `sk-lf-`), the public trace links | Cases have no trace link |
+| `LANGFUSE_BASE_URL`, only for another region than `https://cloud.langfuse.com` | The European address above is used |
 
 - A secret replaces the server's value. Deleting a secret changes nothing on the server.
 - A value must not contain a single quote, a backslash or a line break.
+- A Langfuse value of the wrong kind, such as the project ID, is not copied. The log shows a warning and the deploy goes on.
 - With the three Twilio values, real login codes go out by SMS, even with `NOTIFICATION_MODE=mock`.
 - After a new passcode, officers who are already signed in stay signed in for up to 8 hours.
 

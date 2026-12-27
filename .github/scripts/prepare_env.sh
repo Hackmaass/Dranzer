@@ -4,7 +4,8 @@
 set -euo pipefail
 ENV_FILE="${1:-.env}"
 # ci-cd.yml hands these over. One that is not saved on GitHub arrives empty and keeps the server's value.
-FROM_GITHUB="DEMO_OFFICER_PASSCODE SARVAM_API_KEY TWILIO_API_KEY_SID TWILIO_API_KEY_SECRET TWILIO_VERIFY_SERVICE_SID"
+FROM_GITHUB="DEMO_OFFICER_PASSCODE SARVAM_API_KEY TWILIO_API_KEY_SID TWILIO_API_KEY_SECRET TWILIO_VERIFY_SERVICE_SID \
+LANGFUSE_PUBLIC_KEY LANGFUSE_SECRET_KEY LANGFUSE_BASE_URL"
 
 last_line() {
   { grep -E "^$1=" "$ENV_FILE" || true; } | tail -n 1
@@ -33,6 +34,18 @@ done
 if [ -n "$DEMO_OFFICER_PASSCODE" ] && [ "${#DEMO_OFFICER_PASSCODE}" -lt 16 ]; then
   stop "DEMO_OFFICER_PASSCODE has fewer than 16 characters."
 fi
+
+# must_begin NAME START HINT: a value of the wrong kind is not copied. It is not worth stopping the deploy for.
+must_begin() {
+  if [ -n "${!1}" ] && [[ "${!1}" != "$2"* ]]; then
+    echo "::warning::$1 does not begin with $2 and was not copied. $3"
+    printf -v "$1" '%s' ""
+  fi
+}
+LANGFUSE_HINT="Take it from Langfuse, Settings, API Keys. The project ID from the web address is not a key."
+must_begin LANGFUSE_PUBLIC_KEY pk-lf- "$LANGFUSE_HINT"
+must_begin LANGFUSE_SECRET_KEY sk-lf- "$LANGFUSE_HINT"
+must_begin LANGFUSE_BASE_URL https:// "It is only needed for another region, for example https://us.cloud.langfuse.com"
 
 # ensure NAME VALUE [BAD]: set it when it is missing, empty, an example, or equal to BAD. The last line wins.
 ensure() {

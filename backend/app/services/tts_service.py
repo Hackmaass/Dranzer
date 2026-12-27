@@ -1,4 +1,4 @@
-"""On-demand localized Text-to-Speech service backed by ElevenLabs Multilingual v2."""
+"""Text to speech: stored sentences and Sarvam first, then ElevenLabs, then the phone's own voice."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from google.genai import types
 
 from app.config import Settings
 from app.security import scrub_pii
-from app.services import sarvam_service
+from app.services import voice_store
 from app.services.ai_client import gemini_client, guarded
 
 logger = logging.getLogger(__name__)
@@ -154,7 +154,7 @@ class TTSService:
         spoken, spoken_language = localized, language
         if language != "en" and localized != english and localized.endswith(english):
             spoken, spoken_language = english, "en"
-        audio = sarvam_service.speak(self.settings, spoken, spoken_language)
+        audio = voice_store.speak(self.settings, spoken, spoken_language)
         if audio:
             return audio, "audio/mpeg", "sarvam"
         # ElevenLabs does not list Marathi, so the phone's own voice is the better reader.

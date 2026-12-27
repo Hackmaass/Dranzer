@@ -92,6 +92,8 @@ export interface ChatMessage {
     /** A date in words, in the person's language. */
     due: string;
     late: boolean;
+    /** It was a question, answered from the official list. */
+    answered: boolean;
   } | null;
 }
 

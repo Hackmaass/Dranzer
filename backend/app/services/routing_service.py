@@ -21,7 +21,8 @@ from typing import Any
 
 from jose import JWTError, jwt
 
-_DEV = "\u0900-\u097f"
+from app.services.district import DEVANAGARI as _DEV
+
 # The rules below use the official IDs as short names. At run time each one is matched to the
 # Category Master by service name, so a master with other IDs keeps the same protection.
 _SERVICE_NAMES = {
