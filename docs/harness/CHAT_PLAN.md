@@ -32,7 +32,7 @@ Update this list in the same commit as the work. A new session starts at the fir
 - [x] [Step 3: the app is only a chat](STEP_3_APP.md)
 - [x] [Step 4: natural voice and 40 test conversations](STEP_4_VOICE.md)
 - [ ] [Step 5: officer logins, simple cases, own dashboards](STEP_5_OFFICERS.md)
-- [ ] [Step 6: real updates by email, WhatsApp and phone](STEP_6_UPDATES.md)
+- [ ] [Step 6: real updates in the app, by phone and by work order email](STEP_6_UPDATES.md)
 - [ ] [Step 7: finish and show it](STEP_7_FINISH.md)
 - [ ] After step 7: 30 new complaints by text, photo and voice, repairs, and the table in [REQUIREMENTS.md](REQUIREMENTS.md)
 

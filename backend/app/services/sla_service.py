@@ -228,6 +228,7 @@ def sweep_open_grievances(
                     "previous_alert_status": current_status,
                     "message": f"SLA Watchdog escalated {gid} ({row['broad_location_taluka']}) to {target_status}.",
                 },
+                cases=[row],
             )
         return target_status
 

@@ -64,7 +64,6 @@ Still open:
 |---|---|---|
 | 22 | SMS and calls can go out twice if saving fails | Friend's code; WhatsApp is fixed |
 | 24 | A citizen can dispute without limit | Later; no data is lost |
-| 26 | A login lives up to 8 hours after its passcode is removed | Later; changing `JWT_SECRET` ends all logins at once |
 | 30, 32 to 35 | Small ones, see the table in `AGENT_4_HANDOFF.md` | Later |
 | 31, 36 | Two 500 errors in the phone call answers | Friend's code |
 

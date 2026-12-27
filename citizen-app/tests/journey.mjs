@@ -350,7 +350,8 @@ async function followAndClose(person) {
   await person.write(words.status);
   check(person.last.case?.grievance_id === filed.grievance_id, `Not followed: ${JSON.stringify(person.last)}`);
 
-  const officer = (await call("/api/auth/officer-login", { method: "POST", body: { passcode: PASSCODE } })).access_token;
+  const login = { username: "collector", password: PASSCODE };
+  const officer = (await call("/api/auth/officer/login", { method: "POST", body: login })).access_token;
   await call(`/api/grievances/${filed.grievance_id}/status`, {
     method: "PATCH", token: officer, body: { status: "Resolved", resolution_text: "The repair is done and was checked." },
   });

@@ -14,6 +14,7 @@ from app.db import DatabaseRepository
 from app.security import scrub_pii
 from app.services.district import DISTRICT
 from app.services.ai_client import GeminiClient
+from app.services.roles import EVERYTHING, Scope
 
 _VALID_TABS = {
     "overview",
@@ -213,17 +214,17 @@ def answer_command_query(
     *,
     question: str,
     active_grievance_id: str | None = None,
-    department_id: str | None = None,
+    scope: Scope = EVERYTHING,
     history: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
     """Answer an officer's natural-language question using live DB & official datasets."""
     clean_q = scrub_pii(question.strip())
-    live = repo.list_grievances(department_id=department_id, limit=None)
+    live = repo.list_grievances(scope=scope, limit=None)
     categories = repo.get_categories()
     departments = repo.get_departments()
-    duplicates = repo.list_duplicate_groups(department_id)
+    duplicates = repo.list_duplicate_groups(scope)
     sla_stats = repo.get_historical_sla_stats()
-    analytics = repo.get_command_analytics(department_id)
+    analytics = repo.get_command_analytics(scope)
 
     if not settings.has_gemini:
         return _deterministic_answer(
@@ -299,7 +300,7 @@ def answer_command_query(
 
     # Include matching historical rows if user mentions specific words or talukas
     words = [w for w in re.findall(r"[a-zA-Z]{4,}", clean_q) if w.lower() not in {"what", "which", "show", "about", "cases", "ticket", "grievance", "happened", "status", "department"}][:3]
-    hist_hits = repo.list_historical_grievances(q=words[0], limit=8, department_id=department_id) if words else []
+    hist_hits = repo.list_historical_grievances(q=words[0], limit=8, scope=scope) if words else []
 
     top_sla = sorted(
         (

@@ -13,19 +13,13 @@ from tests.fake_ai import reading, use_fake_gemini
 from tests.test_known_gaps import submit
 
 BRIBE = "The road contractor asked for a bribe of 5000 rupees to fix the pothole"
-ROADS, WATER, POLICE = "roads-desk-passcode-01", "water-desk-passcode-01", "police-desk-passcode-01"
+ROADS, WATER, POLICE = "D001", "D002", "D016"
 
 
 @pytest.fixture()
-def desk(client, settings, monkeypatch):
-    monkeypatch.setattr(settings, "department_officer_passcodes", f"D001:{ROADS}, D002:{WATER}, D016:{POLICE}")
-
-    def sign_in(passcode: str) -> dict[str, str]:
-        res = client.post("/api/auth/officer-login", json={"passcode": passcode})
-        assert res.status_code == 200, res.text
-        return {"Authorization": f"Bearer {res.json()['access_token']}"}
-
-    return sign_in
+def desk(login):
+    """An officer of one department."""
+    return lambda department_id: login("department_officer", department_id=department_id)
 
 
 @pytest.fixture()

@@ -2,33 +2,35 @@ import json, re, time, uuid
 from datetime import datetime, timedelta, timezone
 import pytest
 from fastapi.testclient import TestClient
-from app.security import create_access_token, scrub_pii
+from app.security import scrub_pii
+from app.services import officer_accounts
 from tests.test_known_gaps import submit
 
 @pytest.fixture()
 def raw(client): return TestClient(client.app, raise_server_exceptions=False)
-def desk(settings, d):
-    return {"Authorization":"Bearer "+create_access_token(user_id="officer-"+d,role="officer",display_name=d+" officer",auth_type="officer",department_id=d,settings=settings)}
+def desk(repo, settings, d):
+    made=officer_accounts.make(repo,full_name=d+" officer",username="desk-"+uuid.uuid4().hex[:8],role="department_officer",department_id=d,created_by="probe")
+    return {"Authorization":"Bearer "+officer_accounts.sign_in(repo,settings,made[0]["username"],made[1])[0]}
 def say(*a): print("\n  >>",*a)
 
 def test_a_access(raw, citizen_headers, officer_headers, settings, repo):
     s=submit(raw,citizen_headers,"A man is stalking me near the bus stand","C017").json()
     d=s["department_id"]; say("sensitive dept",d, s["status"])
     other=next(x["department_id"] for x in repo.get_departments() if x["department_id"]!=d)
-    r=raw.post("/api/work-orders",headers=desk(settings,d),json={"grievance_id":s["grievance_id"],"department_id":other,"notes":"call Asha 9876543210"})
+    r=raw.post("/api/work-orders",headers=desk(repo,settings,d),json={"grievance_id":s["grievance_id"],"department_id":other,"notes":"call Asha 9876543210"})
     say("A1 cross dept WO", r.status_code, r.json().get("department_id"), r.json().get("dispatch_status"), r.json().get("webhook_payload",{}).get("notes"))
-    r=raw.patch(f"/api/grievances/{s['grievance_id']}/category",headers=desk(settings,d),json={"category_id":"C001","reason":"wrong one"})
+    r=raw.patch(f"/api/grievances/{s['grievance_id']}/category",headers=desk(repo,settings,d),json={"category_id":"C001","reason":"wrong one"})
     say("A3 recategorise private by desk", r.status_code, r.json().get("department_id"), r.json().get("sensitive"))
     b=submit(raw,citizen_headers,"The road engineer asked for a bribe of Rs 5000 to repair the potholes on our road","C001").json()
     say("A2", b["status"], b["department_id"], b["policy_gate_reason"][:90])
-    q=raw.get("/api/admin/queue",headers=desk(settings,b["department_id"])).json()
+    q=raw.get("/api/admin/queue",headers=desk(repo,settings,b["department_id"])).json()
     say("A2 accused desk sees it", b["grievance_id"] in [x["grievance_id"] for x in q])
-    r=raw.patch(f"/api/grievances/{b['grievance_id']}/status",headers=desk(settings,b["department_id"]),json={"status":"Resolved","resolution_text":"no issue"})
+    r=raw.patch(f"/api/grievances/{b['grievance_id']}/status",headers=desk(repo,settings,b["department_id"]),json={"status":"Resolved","resolution_text":"no issue"})
     say("A2 accused desk resolves", r.status_code, r.json().get("status"))
 
-def test_a_dossier(raw, citizen_headers, settings):
+def test_a_dossier(raw, citizen_headers, settings, repo):
     c=submit(raw,citizen_headers,"Large pothole on main road","C001").json()
-    f=raw.get(f"/api/admin/grievances/{c['grievance_id']}/full",headers=desk(settings,c["department_id"])).json()
+    f=raw.get(f"/api/admin/grievances/{c['grievance_id']}/full",headers=desk(repo,settings,c["department_id"])).json()
     say("A4 precedents depts", c["department_id"], {p["department_id"] for p in f["historical_precedents"]})
 
 def test_b_pii(raw,citizen_headers,officer_headers,repo):

@@ -6,11 +6,14 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 import json
 
+from fastapi.security import HTTPAuthorizationCredentials
 from fastapi.testclient import TestClient
+import pytest
 
+from app.config import Settings
 from app.db import DatabaseRepository
 from app.routers.admin import stream_admin_events
-from app.security import AuthenticatedUser
+from app.security import AuthenticatedUser, get_current_user
 from app.services.event_bus import AdminEventBus, get_event_bus
 from app.services.sla_service import sweep_open_grievances
 
@@ -141,9 +144,35 @@ def test_sla_sweep_endpoint_requires_officer_rbac(
     )
 
 
+class _FakeRequest:
+    async def is_disconnected(self) -> bool:
+        return False
+
+
+@pytest.fixture()
+def signed_in(login, repo: DatabaseRepository, settings: Settings) -> AuthenticatedUser:
+    """An officer with an open session, as the server sees them."""
+    token = login("grievance_officer")["Authorization"].split()[1]
+    return get_current_user(HTTPAuthorizationCredentials(scheme="Bearer", credentials=token), settings, repo)
+
+
+def test_live_updates_stop_when_the_login_is_stopped(signed_in: AuthenticatedUser, repo: DatabaseRepository) -> None:
+    async def listen() -> None:
+        stream = (await stream_admin_events(_FakeRequest(), signed_in, repo)).body_iterator  # type: ignore[arg-type]
+        assert "event: connected" in await asyncio.wait_for(stream.__anext__(), timeout=2.0)
+        await asyncio.to_thread(repo.update_officer, signed_in.user_id, {"active": False})
+        get_event_bus().publish("x", {"message": "Not for somebody who was stopped"})
+        with pytest.raises(StopAsyncIteration):
+            await asyncio.wait_for(stream.__anext__(), timeout=3.0)
+
+    asyncio.run(listen())
+
+
 def test_sse_endpoint_auth_and_live_event_stream(
     client: TestClient,
     citizen_headers: dict[str, str],
+    signed_in: AuthenticatedUser,
+    repo: DatabaseRepository,
 ) -> None:
     unauth = client.get("/api/admin/events")
     assert unauth.status_code in {401, 403}
@@ -151,18 +180,9 @@ def test_sse_endpoint_auth_and_live_event_stream(
     citizen_denied = client.get("/api/admin/events", headers=citizen_headers)
     assert citizen_denied.status_code == 403
 
-    class _FakeRequest:
-        async def is_disconnected(self) -> bool:
-            return False
-
     async def _verify_stream() -> None:
         bus = get_event_bus()
-        officer = AuthenticatedUser(
-            user_id="officer-test-01",
-            role="officer",
-            display_name="Duty Officer",
-        )
-        response = await stream_admin_events(_FakeRequest(), officer)  # type: ignore[arg-type]
+        response = await stream_admin_events(_FakeRequest(), signed_in, repo)  # type: ignore[arg-type]
         gen = response.body_iterator
 
         first_chunk = await asyncio.wait_for(gen.__anext__(), timeout=2.0)

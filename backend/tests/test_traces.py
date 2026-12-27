@@ -5,6 +5,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 import json
 import time
+import uuid
 
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
@@ -13,6 +14,11 @@ import pytest
 from app.config import Settings
 from app.services import observability
 from tests.test_known_gaps import submit
+
+
+def _own_key() -> str:
+    """The real library keeps one connection per key for the whole process, so each test needs another key."""
+    return f"pk-lf-{uuid.uuid4()}"
 
 
 class FakeLangfuse:
@@ -153,7 +159,7 @@ def test_the_real_library_sends_a_public_trace_without_personal_data(client, cit
         made._project_id = "made-up-project"
         return made
 
-    settings.langfuse_public_key, settings.langfuse_secret_key = "pk-lf-made-up", "sk-lf-made-up"
+    settings.langfuse_public_key, settings.langfuse_secret_key = _own_key(), "sk-lf-made-up"
     settings.langfuse_base_url = "https://langfuse.invalid"
     monkeypatch.setattr(observability, "Langfuse", local)
     observability.forget_connection()
@@ -182,7 +188,7 @@ def _real_library(settings, monkeypatch) -> tuple[InMemorySpanExporter, TracerPr
         made._project_id = "made-up-project"
         return made
 
-    settings.langfuse_public_key, settings.langfuse_secret_key = "pk-lf-made-up", "sk-lf-made-up"
+    settings.langfuse_public_key, settings.langfuse_secret_key = _own_key(), "sk-lf-made-up"
     settings.langfuse_base_url = "https://langfuse.invalid"
     monkeypatch.setattr(observability, "Langfuse", local)
     observability.forget_connection()

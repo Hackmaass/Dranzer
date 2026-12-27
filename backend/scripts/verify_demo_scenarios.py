@@ -94,8 +94,8 @@ def main() -> int:
         cit_headers = {"Authorization": f"Bearer {cit_token}"}
 
         officer_resp = client.post(
-            "/api/auth/officer-login",
-            json={"passcode": s.demo_officer_passcode},
+            "/api/auth/officer/login",
+            json={"username": "collector", "password": s.demo_officer_passcode},
         )
         assert officer_resp.status_code == 200, officer_resp.text
         off_headers = {"Authorization": f"Bearer {officer_resp.json()['access_token']}"}

@@ -16,16 +16,17 @@ from app.db import DatabaseRepository, get_repo
 from app.schemas import (
     CommandAssistantRequest,
     DuplicateGroupUpdateRequest,
-    GrievanceOut,
+    OfficerCaseOut,
     WorkOrderCreateRequest,
 )
 from app.security import AuthenticatedUser, generate_anon_alias, limit_ai_use, mask_contact, require_officer, scrub_pii
-from app.services.access import can_open, officer_case, require_mover, require_supervisor
+from app.services.access import can_open, officer_case, require_may, require_mover, require_supervisor
 from app.services.audit_service import record_audit_event, verify_audit_chain
 from app.services.information_service import official_answer
 from app.services.command_assistant import answer_command_query
 from app.services.embedding_service import EmbeddingService
 from app.services.event_bus import get_event_bus
+from app.services.field_work import add_field_workers
 from app.services.gemini_service import GeminiService
 from app.services.holds import waits_for_supervisor
 from app.services.geo_service import TALUKA_CENTROIDS
@@ -34,6 +35,8 @@ from app.services.notification_service import (
     build_safe_notification_body,
     retry_refused_message,
 )
+from app.services.officer_accounts import session_is_open
+from app.services.roles import EVERYTHING, Scope
 from app.services.sla_service import sweep_open_grievances
 from app.services.webhook_service import (
     DELIVERED,
@@ -55,7 +58,7 @@ def _attach_aliases(repo: DatabaseRepository, rows: list[dict]) -> list[dict]:
     return rows
 
 
-@router.get("/admin/queue", response_model=list[GrievanceOut])
+@router.get("/admin/queue", response_model=list[OfficerCaseOut])
 def get_admin_queue(
     department_id: str | None = Query(default=None),
     status_filter: str | None = Query(default=None, alias="status"),
@@ -69,7 +72,8 @@ def get_admin_queue(
 ) -> list[dict]:
     """Return masked officer queue with AI explanation, confidence, and policy-gate reason."""
     rows = repo.list_grievances(
-        department_id=officer.department_id or department_id,
+        scope=officer.scope,
+        department_id=department_id,
         status=status_filter,
         priority=priority,
         sensitive=sensitive,
@@ -77,7 +81,7 @@ def get_admin_queue(
         limit=limit,
         offset=offset,
     )
-    return _attach_aliases(repo, rows)
+    return add_field_workers(repo, _attach_aliases(repo, rows))
 
 
 @router.get("/admin/performance")
@@ -95,7 +99,7 @@ def get_admin_analytics(
     repo: DatabaseRepository = Depends(get_repo),
 ) -> dict:
     """Department, taluka-area, and issue-category volume & attention breakdown."""
-    return repo.get_command_analytics(officer.department_id)
+    return repo.get_command_analytics(officer.scope)
 
 
 @router.get("/admin/grievances/{grievance_id}/full")
@@ -109,6 +113,7 @@ def get_full_ticket_dossier(
 
     vault = repo.get_citizen_vault(str(g["vault_id"])) if g.get("vault_id") else None
     g["anonymized_alias"] = vault.get("anonymized_alias") if vault else "ANON"
+    add_field_workers(repo, [g])
 
     cat = repo.get_category(g["category_id"])
     dept = repo.get_department(g["department_id"])
@@ -129,7 +134,7 @@ def get_full_ticket_dossier(
 
     duplicate_cluster = None
     if g.get("duplicate_group_id"):
-        groups = repo.list_duplicate_groups(officer.department_id)
+        groups = repo.list_duplicate_groups(officer.scope)
         duplicate_cluster = next(
             (grp for grp in groups if str(grp["group_id"]) == str(g["duplicate_group_id"])),
             None,
@@ -191,7 +196,7 @@ def get_outreach_status(
             and cfg.twilio_from_number
         ),
         "elevenlabs_configured": cfg.has_elevenlabs,
-        "recent_notifications": repo.list_notifications(department_id=officer.department_id)[:50],
+        "recent_notifications": repo.list_notifications(scope=officer.scope)[:50],
     }
 
 
@@ -245,7 +250,7 @@ def query_command_assistant(
         cfg,
         question=body.question,
         active_grievance_id=body.active_grievance_id,
-        department_id=officer.department_id,
+        scope=officer.scope,
         history=[t.model_dump() for t in body.history],
     )
 
@@ -256,7 +261,7 @@ def list_duplicate_clusters(
     repo: DatabaseRepository = Depends(get_repo),
 ) -> list[dict]:
     """Return all duplicate incident clusters with preserved individual ticket IDs."""
-    return repo.list_duplicate_groups(officer.department_id)
+    return repo.list_duplicate_groups(officer.scope)
 
 
 @router.patch("/admin/duplicates/{group_id}")
@@ -267,23 +272,25 @@ def update_duplicate_cluster(
     repo: DatabaseRepository = Depends(get_repo),
 ) -> dict:
     """Confirm or dismiss a suggested duplicate group without merging tickets."""
-    def group_for(department_id: str | None) -> dict:
-        groups = repo.list_duplicate_groups(department_id)
+    def group_for(scope: Scope) -> dict:
+        groups = repo.list_duplicate_groups(scope)
         return next((g for g in groups if str(g["group_id"]) == str(group_id)), {"tickets": []})
 
-    if officer.department_id and len(group_for(None)["tickets"]) != len(group_for(officer.department_id)["tickets"]):
-        require_supervisor(officer)  # The group also holds another department's case.
+    require_may(officer, "groups")
+    if len(group_for(EVERYTHING)["tickets"]) != len(group_for(officer.scope)["tickets"]):
+        require_supervisor(officer)  # The group also holds a case that this officer may not see.
     updated = repo.update_duplicate_group_status(group_id, body.status)
     if not updated:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Duplicate group not found"
         )
-    for t in group_for(None)["tickets"]:
+    tickets = group_for(EVERYTHING)["tickets"]
+    for t in tickets:
         record_audit_event(
             repo,
             grievance_id=t["grievance_id"],
             actor="HUMAN_OFFICER",
-            agent_or_user_name=officer.display_name,
+            agent_or_user_name=officer.signature,
             action=f"DUPLICATE_GROUP_{body.status}",
             policy_rule_applied="NO_SILENT_MERGE",
             decision_summary=(
@@ -299,6 +306,7 @@ def update_duplicate_cluster(
             "status": body.status,
             "message": f"Duplicate cluster {str(group_id)[:8]} marked {body.status}.",
         },
+        cases=[case for t in tickets if (case := repo.get_grievance(t["grievance_id"]))],
     )
     return updated
 
@@ -313,6 +321,7 @@ def remove_case_from_group(
 ) -> dict:
     """Take one case out of a group. The case itself does not change."""
     case = officer_case(repo, grievance_id, officer)
+    require_may(officer, "groups")
     if str(case.get("duplicate_group_id")) != group_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="This case is not in that group.")
     updated = repo.update_grievance(grievance_id, {"duplicate_group_id": None})
@@ -320,7 +329,7 @@ def remove_case_from_group(
         repo,
         grievance_id=grievance_id,
         actor="HUMAN_OFFICER",
-        agent_or_user_name=officer.display_name,
+        agent_or_user_name=officer.signature,
         action="REMOVED_FROM_GROUP",
         policy_rule_applied="NO_SILENT_MERGE",
         decision_summary=scrub_pii(f"Taken out of group {group_id}: {reason}"),
@@ -336,7 +345,7 @@ def get_sla_alerts(
     repo: DatabaseRepository = Depends(get_repo),
 ) -> dict:
     """Return proactive SLA breach/escalation alerts and historical dept/category baselines."""
-    all_live = _attach_aliases(repo, repo.list_grievances(department_id=officer.department_id, limit=None))
+    all_live = _attach_aliases(repo, repo.list_grievances(scope=officer.scope, limit=None))
     alerts = [
         g for g in all_live if g.get("sla_alert_status") in {"AT_RISK", "BREACHED", "ESCALATED"}
     ]
@@ -365,14 +374,14 @@ def acknowledge_supervisor_alert(
     repo: DatabaseRepository = Depends(get_repo),
 ) -> dict:
     require_supervisor(officer)
-    alert = repo.acknowledge_supervisor_alert(alert_id, officer.display_name)
+    alert = repo.acknowledge_supervisor_alert(alert_id, officer.signature)
     if not alert:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This alert was already seen.")
     record_audit_event(
         repo,
         grievance_id=alert["grievance_id"],
         actor="HUMAN_OFFICER",
-        agent_or_user_name=officer.display_name,
+        agent_or_user_name=officer.signature,
         action="SUPERVISOR_ALERT_SEEN",
         policy_rule_applied="PROACTIVE_SLA_WATCHDOG",
         decision_summary=f"Supervisor saw the {alert['level']} alert.",
@@ -392,6 +401,7 @@ def retry_message(
     if not row:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Message not found")
     case = officer_case(repo, row["grievance_id"], officer)
+    require_may(officer, "contact")
     vault = repo.get_citizen_vault(str(case["vault_id"])) if case.get("vault_id") else None
     phone = vault.get("phone") if vault and not case["identity_hiding"] else None
     outcome = retry_refused_message(repo, cfg, row, phone) if phone else None
@@ -414,6 +424,7 @@ def retry_work_order(
     if not row:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Work order not found")
     officer_case(repo, row["grievance_id"], officer)
+    require_may(officer, "order")
     outcome = retry_failed_work_order(repo, cfg, row)
     if not outcome:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Only a failed work order can be sent again.")
@@ -427,23 +438,26 @@ def run_sla_sweep_now(
 ) -> dict:
     """Scan open grievances immediately for approaching or breached SLA deadlines."""
     result = sweep_open_grievances(repo)
-    if officer.department_id:
+    if not officer.scope.everything:
         for name in ("escalated_ids", "failed_ids"):
-            result[name] = [
-                gid for gid in result[name] if can_open(officer, repo.get_grievance(gid) or {"department_id": ""})
-            ]
+            result[name] = [gid for gid in result[name] if (case := repo.get_grievance(gid)) and can_open(officer, case)]
     return result
 
 
 def event_visible(officer: AuthenticatedUser, event: dict) -> bool:
-    """A desk only hears about its own cases. An event with no department is for the supervisor."""
-    return officer.department_id in (None, event["data"].get("department_id"))
+    """An officer only hears about the own cases. An update about no case is for the supervisors."""
+    return officer.scope.everything or any(officer.scope.allows(case) for case in event["cases"])
+
+
+def event_for_screen(event: dict) -> dict:
+    return {key: value for key, value in event.items() if key != "cases"}
 
 
 @router.get("/admin/events")
 async def stream_admin_events(
     request: Request,
     officer: AuthenticatedUser = Depends(require_officer),
+    repo: DatabaseRepository = Depends(get_repo),
 ) -> StreamingResponse:
     """Stream real-time Command Centre grievance & SLA events over Server-Sent Events (SSE)."""
     bus = get_event_bus()
@@ -460,14 +474,14 @@ async def stream_admin_events(
             }
             yield f"event: connected\ndata: {json.dumps(hello)}\n\n"
             while True:
-                if await request.is_disconnected():
+                if await request.is_disconnected() or not await asyncio.to_thread(session_is_open, repo, officer.session):
                     break
                 try:
                     ev = await asyncio.wait_for(queue.get(), timeout=1.0)
                     idle_ticks = 0
                     if not event_visible(officer, ev):
                         continue
-                    yield f"id: {ev['id']}\nevent: {ev['type']}\ndata: {json.dumps(ev)}\n\n"
+                    yield f"id: {ev['id']}\nevent: {ev['type']}\ndata: {json.dumps(event_for_screen(ev))}\n\n"
                 except asyncio.TimeoutError:
                     idle_ticks += 1
                     if idle_ticks >= 20:
@@ -493,8 +507,8 @@ def get_gis_hotspots(
     repo: DatabaseRepository = Depends(get_repo),
 ) -> list[dict]:
     """Complaints per taluka for the map (sensitive cases strictly taluka-level)."""
-    historical = repo.list_historical_grievances(limit=1000, department_id=officer.department_id)
-    live = repo.list_grievances(department_id=officer.department_id, limit=None)
+    historical = repo.list_historical_grievances(limit=1000, scope=officer.scope)
+    live = repo.list_grievances(scope=officer.scope, limit=None)
 
     buckets: dict[str, dict] = {
         taluka: {
@@ -568,6 +582,7 @@ def create_manual_work_order(
 ) -> dict:
     """Create a mock department work-order manually from the Officer Command Centre."""
     g = officer_case(repo, body.grievance_id, officer)
+    require_may(officer, "order")
     if waits_for_supervisor(g):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -608,7 +623,7 @@ def create_manual_work_order(
             repo,
             grievance_id=g["grievance_id"],
             actor="HUMAN_OFFICER",
-            agent_or_user_name=officer.display_name,
+            agent_or_user_name=officer.signature,
             action="MANUAL_WORK_ORDER_DISPATCHED",
             policy_rule_applied="OFFICER_ACTION",
             decision_summary=f"Dispatched work-order to {dept['mock_webhook_id']}: {notes}",
@@ -621,6 +636,7 @@ def create_manual_work_order(
             "mock_webhook_id": dept["mock_webhook_id"],
             "message": f"Work-order dispatched for {g['grievance_id']} ({dept['department_name']}).",
         },
+        cases=[g],
     )
     return wo
 
@@ -631,7 +647,7 @@ def list_work_orders(
     officer: AuthenticatedUser = Depends(require_officer),
     repo: DatabaseRepository = Depends(get_repo),
 ) -> list[dict]:
-    return repo.list_work_orders(grievance_id=grievance_id, department_id=officer.department_id)
+    return repo.list_work_orders(grievance_id=grievance_id, scope=officer.scope)
 
 
 @router.get("/admin/notifications")
@@ -640,7 +656,7 @@ def list_notifications(
     officer: AuthenticatedUser = Depends(require_officer),
     repo: DatabaseRepository = Depends(get_repo),
 ) -> list[dict]:
-    return repo.list_notifications(grievance_id=grievance_id, department_id=officer.department_id)
+    return repo.list_notifications(grievance_id=grievance_id, scope=officer.scope)
 
 
 @router.get("/audit-logs")
@@ -652,7 +668,7 @@ def get_audit_logs(
 ) -> dict:
     """Return tamper-evident audit logs and verify SHA-256 chain integrity."""
     logs = repo.list_audit_logs(
-        grievance_id=grievance_id, limit=limit, department_id=officer.department_id
+        grievance_id=grievance_id, limit=limit, scope=officer.scope
     )
     return {
         "chain_valid": verify_audit_chain(repo.audit_chain()),

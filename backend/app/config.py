@@ -29,14 +29,13 @@ class Settings(BaseSettings):
     app_env: str = ""
     backend_port: int = 8000
     jwt_secret: str = DEFAULT_DEV_JWT_SECRET
-    demo_officer_passcode: str = ""
-    # One passcode per department desk: "D002:passcode, D016:passcode". demo_officer_passcode is the supervisor.
-    department_officer_passcodes: str = ""
-    officer_token_expire_hours: int = 8
+    demo_officer_passcode: str = ""  # The first password of the first officer login, "collector".
+    officer_session_hours: int = 8  # A working day. Then the officer signs in again.
     # A complaint can take weeks, and nobody should lose sight of it because a session ran out.
     citizen_token_expire_hours: int = 24 * 90
     anonymous_token_expire_hours: int = 24 * 90
-    officer_login_max_attempts: int = 5
+    officer_login_max_attempts: int = 5  # For one name. A whole office can share one network address.
+    officer_login_network_max_attempts: int = 30
     officer_login_window_seconds: int = 300
     citizen_otp_max_attempts: int = 5
     citizen_otp_window_seconds: int = 300
@@ -185,11 +184,6 @@ class Settings(BaseSettings):
     def has_langfuse(self) -> bool:
         return bool(self.langfuse_public_key.strip() and self.langfuse_secret_key.strip())
 
-    @property
-    def department_passcodes(self) -> dict[str, str]:
-        pairs = (entry.partition(":") for entry in self.department_officer_passcodes.split(",") if entry.strip())
-        return {dept.strip(): passcode.strip() for dept, _, passcode in pairs if passcode.strip()}
-
     def is_development_env(self) -> bool:
         return self.app_env.strip().lower() in {"development", "dev", "local"}
 
@@ -229,18 +223,7 @@ class Settings(BaseSettings):
         ):
             raise RuntimeError(
                 f"Unsafe DEMO_OFFICER_PASSCODE for APP_ENV={env_label}. "
-                f"Leave empty to disable officer demo login or configure a random secret (>= {DEMO_PASSCODE_MIN_LENGTH} chars)."
-            )
-        desks = self.department_passcodes
-        entries = [e for e in self.department_officer_passcodes.split(",") if e.strip()]
-        if entries and (
-            len(desks) != len(entries)
-            or len({*desks.values(), passcode}) != len(desks) + 1
-            or any(len(p) < DEMO_PASSCODE_MIN_LENGTH or is_placeholder_secret(p) for p in desks.values())
-        ):
-            raise RuntimeError(
-                f"Unsafe DEPARTMENT_OFFICER_PASSCODES for APP_ENV={env_label}. Use D002:passcode pairs, "
-                f"each passcode different, random and at least {DEMO_PASSCODE_MIN_LENGTH} characters."
+                f"Leave it empty for no first officer login, or use a random secret (>= {DEMO_PASSCODE_MIN_LENGTH} chars)."
             )
         pepper = (self.citizen_identity_pepper or "").strip()
         if (

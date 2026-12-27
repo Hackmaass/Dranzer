@@ -25,13 +25,13 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
 from app.config import Settings, get_settings
-from app.security import normalize_e164_phone
-from app.services.holds import visible_department
 from app.services.media_service import (
     safe_local_attachment_path,
     validate_legacy_object_key,
     validate_object_key,
 )
+from app.services.phone_numbers import normalize_e164_phone
+from app.services.roles import EVERYTHING, Scope
 
 
 class AttachmentQuotaExceededError(Exception):
@@ -68,8 +68,6 @@ logger = logging.getLogger(__name__)
 
 # Also covers INTEGRITY_RELEASED: a bribery complaint is never shown next to other people's cases.
 _PRIVATE_HOLDS = ("SAFETY_SCREEN_HOLD", "INTEGRITY_")
-# The cases one desk may see; the same rule as holds.visible_department.
-_DESK_CASES = "department_id = %(dept)s AND policy_gate_reason NOT LIKE '%%INTEGRITY_HOLD%%'"
 _MATCH_COLUMNS = (
     "grievance_id", "raw_complaint_text", "english_complaint_text", "category_id", "department_id",
     "broad_location_taluka", "broad_location_locality", "geo_lat", "geo_lng", "location_precision",
@@ -77,6 +75,7 @@ _MATCH_COLUMNS = (
 )
 _DONE_STATUSES = ("Resolved", "Auto-Resolved", "Closed")
 _PRIORITY_RANK = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
+_SESSION_MEMORY_SECONDS = 30.0
 
 # Open work first, then severity, then the nearest deadline. The queue is limited, so
 # ordering by newest would silently drop an old critical case.
@@ -164,7 +163,14 @@ class DatabaseRepository:
         self._supervisor_alerts: dict[tuple[str, str, int], dict[str, Any]] = {}
         self._media_attachments: dict[str, dict[str, Any]] = {}
         self._chats: dict[str, dict[str, Any]] = {}
+        self._officers: dict[str, dict[str, Any]] = {}
+        self._officer_sessions: dict[str, dict[str, Any]] = {}
         self._grievance_counter = 0
+
+        # Whose sessions were looked up a moment ago. Emptied whenever a login or a session changes.
+        self._seen_sessions: dict[str, tuple[float, dict[str, Any] | None]] = {}
+        self._session_changes = 0
+        self.first_account_checked = ""  # Which value of the server's setting the first login has.
 
         if settings.has_postgres:
             self._init_pool()
@@ -227,7 +233,7 @@ class DatabaseRepository:
     def _memory_copy(self) -> dict[str, Any]:
         names = (
             "_vault", "_duplicate_groups", "_grievances", "_work_orders", "_audit_logs", "_notifications",
-            "_submission_keys", "_supervisor_alerts", "_media_attachments", "_chats",
+            "_submission_keys", "_supervisor_alerts", "_media_attachments", "_chats", "_officers", "_officer_sessions",
         )
         copy = {}
         for name in names:
@@ -362,41 +368,34 @@ class DatabaseRepository:
         q: str | None = None,
         limit: int = 50,
         offset: int = 0,
-        department_id: str | None = None,
+        scope: Scope = EVERYTHING,
     ) -> list[dict[str, Any]]:
         if self._pool is not None:
-            clauses: list[str] = []
-            params: list[Any] = []
-            if department_id:
-                clauses.append("department_id = %s")
-                params.append(department_id)
+            clauses = [scope.records_sql]
             if category_id:
-                clauses.append("category_id = %s")
-                params.append(category_id)
+                clauses.append("category_id = %(category)s")
             if taluka:
-                clauses.append("LOWER(broad_location_taluka) = LOWER(%s)")
-                params.append(taluka)
+                clauses.append("LOWER(broad_location_taluka) = LOWER(%(taluka)s)")
             if status:
-                clauses.append("LOWER(status) = LOWER(%s)")
-                params.append(status)
+                clauses.append("LOWER(status) = LOWER(%(status)s)")
             if q:
-                clauses.append("complaint_text ILIKE %s")
-                params.append(f"%{q}%")
-            where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-            params.extend([limit, offset])
+                clauses.append("complaint_text ILIKE %(words)s")
+            params = {
+                **scope.values, "category": category_id, "taluka": taluka, "status": status,
+                "words": f"%{q}%", "limit": limit, "offset": offset,
+            }
             sql = (
                 "SELECT grievance_id, complaint_text, category_id, category, subcategory, "
                 "department_id, broad_location_taluka, broad_location_locality, "
                 "submission_date, resolution_date, status, resolution_text, citizen_feedback, "
                 "priority, sla_days, sensitive, identity_hiding, resolution_actor, ai_auto_closed "
-                f"FROM historical_grievances {where} ORDER BY grievance_id LIMIT %s OFFSET %s"
+                f"FROM historical_grievances WHERE {' AND '.join(clauses)} "
+                "ORDER BY grievance_id LIMIT %(limit)s OFFSET %(offset)s"
             )
             with self._connection() as conn:
                 return conn.execute(sql, params).fetchall()
 
-        results = self._historical
-        if department_id:
-            results = [r for r in results if r["department_id"] == department_id]
+        results = [r for r in self._historical if scope.allows_record(r)]
         if category_id:
             results = [r for r in results if r["category_id"] == category_id]
         if taluka:
@@ -560,7 +559,7 @@ class DatabaseRepository:
             }
         return out
 
-    def get_command_analytics(self, department_id: str | None = None) -> dict[str, Any]:
+    def get_command_analytics(self, scope: Scope = EVERYTHING) -> dict[str, Any]:
         """Aggregate live + 800-record dataset workload across departments, talukas, and categories."""
         from collections import Counter
 
@@ -579,24 +578,24 @@ class DatabaseRepository:
         if self._pool is not None:
             with self._connection() as conn:
                 hist_rows = conn.execute(
-                    """
+                    f"""
                     SELECT grievance_id, category_id, category, subcategory, department_id,
                            broad_location_taluka, broad_location_locality, submission_date,
                            resolution_date, status, resolution_text, citizen_feedback, sla_days,
                            sensitive, identity_hiding, resolution_actor, ai_auto_closed
-                    FROM historical_grievances
-                    """
+                    FROM historical_grievances WHERE {scope.records_sql}
+                    """,
+                    scope.values,
                 ).fetchall()
         else:
-            hist_rows = list(self._historical)
+            hist_rows = [h for h in self._historical if scope.allows_record(h)]
 
-        live_rows = self.list_grievances(department_id=department_id, limit=None)
+        live_rows = self.list_grievances(scope=scope, limit=None)
         depts = self.get_departments()
         cats = self.get_categories()
-        if department_id:
-            hist_rows = [h for h in hist_rows if h["department_id"] == department_id]
-            depts = [d for d in depts if d["department_id"] == department_id]
-            cats = [c for c in cats if c["responsible_department_id"] == department_id]
+        if scope.department_id:
+            depts = [d for d in depts if d["department_id"] == scope.department_id]
+            cats = [c for c in cats if c["responsible_department_id"] == scope.department_id]
         cat_map = {c["category_id"]: c for c in cats}
         dept_map = {d["department_id"]: d for d in depts}
 
@@ -1318,8 +1317,8 @@ class DatabaseRepository:
             }
         return group_id
 
-    def list_duplicate_groups(self, department_id: str | None = None) -> list[dict[str, Any]]:
-        """Groups with their cases. A department sees only its own cases, and no empty groups."""
+    def list_duplicate_groups(self, scope: Scope = EVERYTHING) -> list[dict[str, Any]]:
+        """Groups with their cases. An officer sees only the own cases, and no empty groups."""
         if self._pool is not None:
             with self._connection() as conn:
                 groups = conn.execute(
@@ -1329,10 +1328,10 @@ class DatabaseRepository:
                     f"""
                     SELECT duplicate_group_id, grievance_id, status, broad_location_locality, ai_summary, created_at
                     FROM grievances
-                    WHERE duplicate_group_id IS NOT NULL AND (%(dept)s::text IS NULL OR ({_DESK_CASES}))
+                    WHERE duplicate_group_id IS NOT NULL AND {scope.sql}
                     ORDER BY created_at ASC
                     """,
-                    {"dept": department_id},
+                    scope.values,
                 ).fetchall()
         else:
             groups = [
@@ -1349,14 +1348,14 @@ class DatabaseRepository:
                     "created_at": g["created_at"],
                 }
                 for g in self._grievances.values()
-                if g.get("duplicate_group_id") and department_id in (None, visible_department(g))
+                if g.get("duplicate_group_id") and scope.allows(g)
             ]
         by_group: dict[str, list[dict[str, Any]]] = {}
         for ticket in tickets:
             by_group.setdefault(str(ticket.pop("duplicate_group_id")), []).append(ticket)
         for group in groups:
             group["tickets"] = by_group.get(str(group["group_id"]), [])
-        return [g for g in groups if g["tickets"] or department_id is None]
+        return [g for g in groups if g["tickets"] or scope.everything]
 
     def update_duplicate_group_status(self, group_id: str, status: str) -> dict[str, Any] | None:
         if self._pool is not None:
@@ -1528,6 +1527,8 @@ class DatabaseRepository:
                 }
             stored = {
                 "case_notes": {},
+                "assigned_officer_id": None,
+                "field_work": {},
                 **record,
                 "after_image_url": None,
                 "ai_verification_assessment": None,
@@ -1577,48 +1578,29 @@ class DatabaseRepository:
         vault_id: str | None = None,
         limit: int | None = 100,
         offset: int = 0,
+        scope: Scope = EVERYTHING,
     ) -> list[dict[str, Any]]:
+        """``scope`` is what the officer may see. The other arguments only choose among those."""
+        wanted = {
+            "department_id": department_id, "status": status, "priority": priority, "sensitive": sensitive,
+            "sla_alert_status": sla_alert_status, "vault_id": vault_id,
+        }
+        wanted = {column: value for column, value in wanted.items() if value not in (None, "")}
         if self._pool is not None:
-            clauses: list[str] = []
-            params: list[Any] = []
-            if department_id:
-                clauses.append("department_id = %s AND policy_gate_reason NOT LIKE '%%INTEGRITY_HOLD%%'")
-                params.append(department_id)
-            if status:
-                clauses.append("status = %s")
-                params.append(status)
-            if priority:
-                clauses.append("priority = %s")
-                params.append(priority)
-            if sensitive is not None:
-                clauses.append("sensitive = %s")
-                params.append(sensitive)
-            if sla_alert_status:
-                clauses.append("sla_alert_status = %s")
-                params.append(sla_alert_status)
-            if vault_id:
-                clauses.append("vault_id = %s")
-                params.append(vault_id)
-            where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-            params.extend([limit, offset])
-            sql = f"SELECT * FROM grievances {where} ORDER BY {_QUEUE_ORDER_SQL}, grievance_id LIMIT %s OFFSET %s"
+            where = " AND ".join([scope.sql, *(f"{column} = %({column})s" for column in wanted)])
+            sql = (
+                f"SELECT * FROM grievances WHERE {where} "
+                f"ORDER BY {_QUEUE_ORDER_SQL}, grievance_id LIMIT %(limit)s OFFSET %(offset)s"
+            )
             with self._connection() as conn:
-                rows = conn.execute(sql, params).fetchall()
+                rows = conn.execute(sql, {**scope.values, **wanted, "limit": limit, "offset": offset}).fetchall()
             return self._attach_media_versions([_strip_embedding(r) for r in rows if r is not None])
 
-        rows = list(self._grievances.values())
-        if department_id:
-            rows = [r for r in rows if visible_department(r) == department_id]
-        if status:
-            rows = [r for r in rows if r["status"] == status]
-        if priority:
-            rows = [r for r in rows if r["priority"] == priority]
-        if sensitive is not None:
-            rows = [r for r in rows if r["sensitive"] is sensitive]
-        if sla_alert_status:
-            rows = [r for r in rows if r["sla_alert_status"] == sla_alert_status]
-        if vault_id:
-            rows = [r for r in rows if r.get("vault_id") == vault_id]
+        rows = [
+            r
+            for r in list(self._grievances.values())
+            if scope.allows(r) and all(r.get(column) == value for column, value in wanted.items())
+        ]
         rows.sort(key=lambda r: (_queue_order(r), r["grievance_id"]))
         rows = rows[offset : None if limit is None else offset + limit]
         return self._attach_media_versions([{k: v for k, v in r.items() if k != "embedding"} for r in rows])
@@ -1629,7 +1611,8 @@ class DatabaseRepository:
             with self._connection() as conn:
                 return conn.execute(
                     "SELECT grievance_id, category_id, department_id, broad_location_taluka, status, priority, "
-                    "sensitive, policy_gate_reason, sla_days, due_at, created_at, sla_alert_status, sla_risk_score, dispute_count "
+                    "sensitive, policy_gate_reason, sla_days, due_at, created_at, sla_alert_status, sla_risk_score, "
+                    "dispute_count, assigned_officer_id "
                     "FROM grievances WHERE status <> ALL(%s) ORDER BY due_at",
                     (sorted(finished),),
                 ).fetchall()
@@ -1815,18 +1798,15 @@ class DatabaseRepository:
             row["dispatch_status"] = new_status
             return True
 
-    def _of_department(self, rows: list[dict[str, Any]], department_id: str | None) -> list[dict[str, Any]]:
-        """In-memory records whose case belongs to a department now."""
-        if not department_id:
+    def _in_scope(self, rows: list[dict[str, Any]], scope: Scope) -> list[dict[str, Any]]:
+        """In-memory records whose case this officer may see now."""
+        if scope.everything:
             return rows
-        return [
-            r
-            for r in rows
-            if visible_department(self._grievances.get(r["grievance_id"], {})) == department_id
-        ]
+        cases = self._grievances
+        return [r for r in rows if r["grievance_id"] in cases and scope.allows(cases[r["grievance_id"]])]
 
     def list_work_orders(
-        self, grievance_id: str | None = None, department_id: str | None = None
+        self, grievance_id: str | None = None, scope: Scope = EVERYTHING
     ) -> list[dict[str, Any]]:
         if self._pool is not None:
             with self._connection() as conn:
@@ -1834,13 +1814,12 @@ class DatabaseRepository:
                     f"""
                     SELECT * FROM work_orders
                     WHERE (%(case)s::text IS NULL OR grievance_id = %(case)s)
-                      AND (%(dept)s::text IS NULL OR grievance_id IN (
-                          SELECT grievance_id FROM grievances WHERE {_DESK_CASES}))
+                      AND (%(all)s OR grievance_id IN (SELECT grievance_id FROM grievances WHERE {scope.sql}))
                     ORDER BY created_at DESC LIMIT CASE WHEN %(case)s::text IS NULL THEN 100 END
                     """,
-                    {"case": grievance_id, "dept": department_id},
+                    {"case": grievance_id, "all": scope.everything, **scope.values},
                 ).fetchall()
-        rows = self._of_department(self._work_orders, department_id)
+        rows = self._in_scope(self._work_orders, scope)
         if grievance_id:
             rows = [r for r in rows if r["grievance_id"] == grievance_id]
         return list(reversed(rows))
@@ -1898,7 +1877,7 @@ class DatabaseRepository:
             last_id = rows[-1]["id"]
 
     def list_audit_logs(
-        self, grievance_id: str | None = None, limit: int = 200, department_id: str | None = None
+        self, grievance_id: str | None = None, limit: int = 200, scope: Scope = EVERYTHING
     ) -> list[dict[str, Any]]:
         """One case oldest first, or the newest entries of all cases."""
         if self._pool is not None:
@@ -1908,14 +1887,13 @@ class DatabaseRepository:
                     f"""
                     SELECT * FROM audit_logs
                     WHERE (%(case)s::text IS NULL OR grievance_id = %(case)s)
-                      AND (%(dept)s::text IS NULL OR grievance_id IN (
-                          SELECT grievance_id FROM grievances WHERE {_DESK_CASES}))
+                      AND (%(all)s OR grievance_id IN (SELECT grievance_id FROM grievances WHERE {scope.sql}))
                     ORDER BY id {direction} LIMIT %(limit)s
                     """,
-                    {"case": grievance_id, "dept": department_id, "limit": limit},
+                    {"case": grievance_id, "all": scope.everything, **scope.values, "limit": limit},
                 ).fetchall()
 
-        rows = self._of_department(self._audit_logs, department_id)
+        rows = self._in_scope(self._audit_logs, scope)
         if grievance_id:
             return [r for r in rows if r["grievance_id"] == grievance_id][:limit]
         return list(reversed(rows))[:limit]
@@ -2057,6 +2035,136 @@ class DatabaseRepository:
                 del self._chats[owner]
             return len(old)
 
+    # ------------------------------------------------------------------
+    # Officer logins and their open sessions
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _account(row: dict[str, Any] | None) -> dict[str, Any] | None:
+        return {**row, "officer_id": str(row["officer_id"])} if row else None
+
+    def _forget_sessions(self) -> None:
+        with self._lock:
+            self._session_changes += 1
+            self._seen_sessions.clear()
+
+    def create_officer(self, account: dict[str, Any]) -> dict[str, Any] | None:
+        """Returns None when the name is taken."""
+        if self._pool is not None:
+            with self._connection() as conn:
+                row = conn.execute(
+                    f"INSERT INTO officer_accounts ({', '.join(account)}) VALUES ({', '.join(['%s'] * len(account))}) "
+                    "ON CONFLICT (username) DO NOTHING RETURNING *",
+                    list(account.values()),
+                ).fetchone()
+            return self._account(row)
+        with self._lock:
+            if any(o["username"] == account["username"] for o in self._officers.values()):
+                return None
+            created = datetime.now(timezone.utc)
+            row = {
+                "must_change_password": True, "active": True, "last_login_at": None,
+                **account, "created_at": created, "updated_at": created,
+            }
+            self._officers[account["officer_id"]] = row
+            return dict(row)
+
+    def get_officer(self, *, officer_id: str | None = None, username: str | None = None) -> dict[str, Any] | None:
+        if self._pool is not None:
+            with self._connection() as conn:
+                row = conn.execute(
+                    "SELECT * FROM officer_accounts WHERE officer_id::text = %s OR username = %s", (officer_id, username)
+                ).fetchone()
+            return self._account(row)
+        with self._lock:
+            found = (o for o in self._officers.values() if officer_id == o["officer_id"] or username == o["username"])
+            return self._account(next(found, None))
+
+    def list_officers(self) -> list[dict[str, Any]]:
+        if self._pool is not None:
+            with self._connection() as conn:
+                rows = conn.execute("SELECT * FROM officer_accounts ORDER BY created_at, username").fetchall()
+            return [self._account(r) for r in rows]
+        with self._lock:
+            return [dict(o) for o in sorted(self._officers.values(), key=lambda o: (o["created_at"], o["username"]))]
+
+    def update_officer(self, officer_id: str, updates: dict[str, Any]) -> dict[str, Any] | None:
+        if self._pool is not None:
+            changes = ", ".join(f"{column} = %s" for column in updates)
+            with self._connection() as conn:
+                row = conn.execute(
+                    f"UPDATE officer_accounts SET {changes}, updated_at = NOW() WHERE officer_id::text = %s RETURNING *",
+                    [*updates.values(), officer_id],
+                ).fetchone()
+        else:
+            with self._lock:
+                row = self._officers.get(officer_id)
+                if row:
+                    row.update(updates, updated_at=datetime.now(timezone.utc))
+        self._forget_sessions()
+        return self._account(row)
+
+    def open_officer_session(self, token_hash: str, officer_id: str, expires_at: datetime) -> None:
+        """Also removes sessions that ran out."""
+        if self._pool is not None:
+            with self._connection() as conn:
+                conn.execute("DELETE FROM officer_sessions WHERE expires_at < NOW()")
+                conn.execute(
+                    "INSERT INTO officer_sessions (token_hash, officer_id, expires_at) VALUES (%s, %s, %s)",
+                    (token_hash, officer_id, expires_at),
+                )
+            return
+        with self._lock:
+            self._officer_sessions[token_hash] = {"officer_id": officer_id, "expires_at": expires_at}
+
+    def officer_of_session(self, token_hash: str) -> dict[str, Any] | None:
+        """The login of an open session, with ``expires_at``. Every request asks, so the answer is remembered briefly."""
+        with self._lock:
+            changes = self._session_changes
+            seen = self._seen_sessions.get(token_hash)
+            if seen and monotonic() - seen[0] < _SESSION_MEMORY_SECONDS:
+                return dict(seen[1]) if seen[1] else None
+        if self._pool is not None:
+            with self._connection() as conn:
+                row = self._account(
+                    conn.execute(
+                        "SELECT a.*, s.expires_at FROM officer_sessions s JOIN officer_accounts a USING (officer_id) "
+                        "WHERE s.token_hash = %s",
+                        (token_hash,),
+                    ).fetchone()
+                )
+        else:
+            session = self._officer_sessions.get(token_hash)
+            row = {**self._officers[session["officer_id"]], "expires_at": session["expires_at"]} if session else None
+        with self._lock:
+            if changes == self._session_changes:  # Nobody signed out or was stopped while we were asking.
+                if len(self._seen_sessions) > 2000:
+                    self._seen_sessions.clear()
+                self._seen_sessions[token_hash] = (monotonic(), row)
+        return dict(row) if row else None
+
+    def close_officer_session(self, token_hash: str) -> None:
+        if self._pool is not None:
+            with self._connection() as conn:
+                conn.execute("DELETE FROM officer_sessions WHERE token_hash = %s", (token_hash,))
+        else:
+            with self._lock:
+                self._officer_sessions.pop(token_hash, None)
+        self._forget_sessions()
+
+    def close_officer_sessions(self, officer_id: str, *, keep: str = "") -> None:
+        """Every session of one person, except the one with the hash ``keep``."""
+        if self._pool is not None:
+            with self._connection() as conn:
+                conn.execute(
+                    "DELETE FROM officer_sessions WHERE officer_id::text = %s AND token_hash <> %s", (officer_id, keep)
+                )
+        else:
+            with self._lock:
+                ended = [t for t, s in self._officer_sessions.items() if s["officer_id"] == officer_id and t != keep]
+                for token_hash in ended:
+                    del self._officer_sessions[token_hash]
+        self._forget_sessions()
+
     def create_supervisor_alert(self, grievance_id: str, level: str, reopened_count: int) -> bool:
         """Returns False when the supervisor was already told about this."""
         if self._pool is not None:
@@ -2123,7 +2231,7 @@ class DatabaseRepository:
         return [dict(w) for w in self._work_orders if w["dispatch_status"] == status and w["created_at"] < older_than]
 
     def list_notifications(
-        self, grievance_id: str | None = None, department_id: str | None = None
+        self, grievance_id: str | None = None, scope: Scope = EVERYTHING
     ) -> list[dict[str, Any]]:
         if self._pool is not None:
             with self._connection() as conn:
@@ -2131,13 +2239,12 @@ class DatabaseRepository:
                     f"""
                     SELECT * FROM notifications_outbox
                     WHERE (%(case)s::text IS NULL OR grievance_id = %(case)s)
-                      AND (%(dept)s::text IS NULL OR grievance_id IN (
-                          SELECT grievance_id FROM grievances WHERE {_DESK_CASES}))
+                      AND (%(all)s OR grievance_id IN (SELECT grievance_id FROM grievances WHERE {scope.sql}))
                     ORDER BY created_at DESC LIMIT CASE WHEN %(case)s::text IS NULL THEN 100 END
                     """,
-                    {"case": grievance_id, "dept": department_id},
+                    {"case": grievance_id, "all": scope.everything, **scope.values},
                 ).fetchall()
-        rows = self._of_department(self._notifications, department_id)
+        rows = self._in_scope(self._notifications, scope)
         if grievance_id:
             rows = [r for r in rows if r["grievance_id"] == grievance_id]
         return list(reversed(rows))

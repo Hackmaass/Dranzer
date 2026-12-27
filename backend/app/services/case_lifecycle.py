@@ -1,14 +1,17 @@
-"""The only place that closes or reopens a case. The app and the phone call share these rules."""
+"""The steps of a case. The app, the phone call and the officers share these rules."""
 
 from __future__ import annotations
 
 from datetime import datetime, timezone
 from typing import Any
 
+from app.config import Settings
 from app.db import DatabaseRepository
 from app.services.audit_service import record_audit_event
 from app.services.event_bus import get_event_bus
-from app.services.webhook_service import COMPLETED, active_work_orders
+from app.services.field_work import NOBODY
+from app.services.notification_service import dispatch_citizen_notification
+from app.services.webhook_service import COMPLETED, active_work_orders, dispatch_department_work_order
 
 FIXED_STATUSES = frozenset({"Resolved", "Auto-Resolved"})
 
@@ -25,6 +28,51 @@ def check_officer_change(new_status: str, resolution_text: str | None) -> None:
         )
     if new_status == "Resolved" and len((resolution_text or "").strip()) < 3:
         raise LifecycleError("Write what was done before marking the case as resolved.")
+
+
+def after_officer_change(repo: DatabaseRepository, cfg: Settings, case: dict[str, Any], *, who: str, note: str | None) -> None:
+    """The officer changed the status of ``case``. Run it in the same transaction: the citizen is told, a department
+    that starts gets its work order, and the log gets a line."""
+    grievance_id, new_status = case["grievance_id"], case["status"]
+    dept = repo.get_department(case["department_id"])
+    vault = repo.get_citizen_vault(str(case["vault_id"])) if case.get("vault_id") else None
+    if vault:
+        dispatch_citizen_notification(
+            repo,
+            cfg,
+            grievance_id=grievance_id,
+            status=new_status,
+            identity_hiding=bool(case["identity_hiding"]),
+            department_name=dept["department_name"] if dept else case["department_id"],
+            phone=vault.get("phone"),
+            email=vault.get("email"),
+        )
+    told = {w["department_id"] for w in active_work_orders(repo, grievance_id)}
+    if dept and new_status == "In Progress" and dept["department_id"] not in told:
+        # The officer has checked a held case, so the department may now start.
+        dispatch_department_work_order(
+            repo,
+            grievance_id=grievance_id,
+            department=dept,
+            category_id=case["category_id"],
+            priority=case["priority"],
+            taluka=case["broad_location_taluka"],
+            locality=case["broad_location_locality"],
+            policy_gate_reason=case["policy_gate_reason"],
+            sla_alert_status=case["sla_alert_status"],
+            created_by="HUMAN_OFFICER",
+            notes=note or None,
+            settings=cfg,
+        )
+    record_audit_event(
+        repo,
+        grievance_id=grievance_id,
+        actor="HUMAN_OFFICER",
+        agent_or_user_name=who,
+        action=f"STATUS_UPDATED_{new_status.upper()}",
+        policy_rule_applied="OFFICER_WORKFLOW",
+        decision_summary=note or f"Status updated to {new_status}.",
+    )
 
 
 def confirm_fixed(
@@ -75,6 +123,7 @@ def reopen_for_citizen(
                 "dispute_reason": reason,
                 "dispute_count": count,
                 "sla_alert_status": "ESCALATED",
+                **NOBODY,  # An officer decides again who goes there.
             },
             only_if={"status": case["status"], "dispute_count": case.get("dispute_count") or 0},
         )

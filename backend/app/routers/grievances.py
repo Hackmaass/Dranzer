@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 import hashlib
 from datetime import datetime, timedelta, timezone
 import hmac
@@ -25,6 +26,7 @@ from app.schemas import (
     GrievanceSubmitRequest,
     IntakeDraftRequest,
     IntakeDraftResponse,
+    OfficerCaseOut,
     StatusUpdateRequest,
 )
 from app.security import (
@@ -42,7 +44,7 @@ from app.security import (
     to_auth_uuid,
 )
 from app.services.ai_client import start, time_budget
-from app.services.access import officer_case, require_mover
+from app.services.access import officer_case, require_may, require_mover
 from app.services.audit_service import record_audit_event
 from app.services.embedding_service import EmbeddingService
 from app.services.event_bus import get_event_bus
@@ -50,12 +52,14 @@ from app.services.gemini_service import GeminiService
 from app.services.case_lifecycle import (
     FIXED_STATUSES,
     LifecycleError,
+    after_officer_change,
     check_officer_change,
     confirm_fixed,
     reopen_for_citizen,
 )
+from app.services.field_work import NOBODY, add_field_workers
 from app.services.follow_up import NOT_HEARD, follow_up_question, heard_nothing
-from app.services.holds import INTEGRITY_HOLD, released_reason, visible_department, waits_for_supervisor
+from app.services.holds import INTEGRITY_HOLD, released_reason, waits_for_supervisor
 from app.services.geo_service import (
     PLACE_NOT_TOLD,
     find_taluka,
@@ -85,17 +89,16 @@ from app.services.notification_service import (
 
 from app.services.sarvam_service import transcribe
 from app.services.sorting_service import Danger, Reading, check_danger, read_words
-from app.services.webhook_service import active_work_orders, dispatch_department_work_order
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/grievances", tags=["grievances"])
 
 
-_CHANGED = "Someone else has just changed this case. Please open it again."
+CHANGED = "Someone else has just changed this case. Please open it again."
 _GENERIC_NAMES = {"Anonymous Citizen", "Verified Citizen", "Citizen"}
 
 
-def _as_read(case: dict[str, Any]) -> dict[str, Any]:
+def as_read(case: dict[str, Any]) -> dict[str, Any]:
     """Save only if nobody changed these since the officer's request read the case."""
     return {key: case[key] for key in ("status", "department_id", "category_id")}
 
@@ -632,7 +635,7 @@ def get_grievance_media(
     if not grievance:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Grievance not found")
     vault = repo.get_citizen_vault(str(grievance["vault_id"])) if grievance.get("vault_id") else None
-    require_grievance_reader(user, vault, visible_department(grievance))
+    require_grievance_reader(user, vault, grievance, photo=True)
 
     attachment = repo.get_grievance_media_attachment(grievance_id, kind)
     if not attachment:
@@ -685,12 +688,12 @@ def get_grievance_detail(
     if not row:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Grievance not found")
     vault = repo.get_citizen_vault(str(row["vault_id"])) if row.get("vault_id") else None
-    require_grievance_reader(user, vault, visible_department(row))
+    require_grievance_reader(user, vault, row)
     row["anonymized_alias"] = vault.get("anonymized_alias") if vault else None
     return row
 
 
-@router.patch("/{grievance_id}/assign", response_model=GrievanceOut)
+@router.patch("/{grievance_id}/assign", response_model=OfficerCaseOut)
 def assign_grievance(
     grievance_id: str,
     body: AssignUpdateRequest,
@@ -699,6 +702,7 @@ def assign_grievance(
 ) -> dict:
     """Reassign department or duty officer and record HUMAN_OFFICER audit trail."""
     existing = officer_case(repo, grievance_id, officer)
+    require_may(officer, "move")
 
     target_dept_id = body.department_id or existing["department_id"]
     dept = repo.get_department(target_dept_id)
@@ -715,16 +719,17 @@ def assign_grievance(
                 "assigned_officer": body.assigned_officer,
                 "status": "In Progress" if existing["status"] == "Submitted" else existing["status"],
                 **({"policy_gate_reason": released_reason(existing)} if waits_for_supervisor(existing) else {}),
+                **({} if target_dept_id == existing["department_id"] else NOBODY),
             },
-            only_if=_as_read(existing),
+            only_if=as_read(existing),
         )
         if not updated:
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=_CHANGED)
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=CHANGED)
         record_audit_event(
             repo,
             grievance_id=grievance_id,
             actor="HUMAN_OFFICER",
-            agent_or_user_name=officer.display_name,
+            agent_or_user_name=officer.signature,
             action="OFFICER_REASSIGN",
             policy_rule_applied="HUMAN_SUPERVISION",
             decision_summary=f"Assigned to {dept['department_name']} / {body.assigned_officer}. {scrub_pii(body.reason)}",
@@ -735,10 +740,10 @@ def assign_grievance(
             updated,
             f"{grievance_id} assigned to {dept['department_name']} ({body.assigned_officer}).",
         )
-    return updated  # type: ignore[return-value]
+    return add_field_workers(repo, [updated])[0]
 
 
-@router.patch("/{grievance_id}/category", response_model=GrievanceOut)
+@router.patch("/{grievance_id}/category", response_model=OfficerCaseOut)
 def correct_grievance_category(
     grievance_id: str,
     body: CategoryCorrectionRequest,
@@ -747,6 +752,7 @@ def correct_grievance_category(
 ) -> dict:
     """An officer fixes the AI's category. Department, SLA and privacy are re-read from the master."""
     existing = officer_case(repo, grievance_id, officer)
+    require_may(officer, "sort")
     cat = repo.get_category(body.category_id)
     if not cat:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unknown category_id")
@@ -798,6 +804,7 @@ def correct_grievance_category(
                 "location_precision": "TALUKA_CENTROID" if hide else existing["location_precision"],
                 # A private case never stays in a group that other officers review.
                 "duplicate_group_id": None if sensitive else existing.get("duplicate_group_id"),
+                **NOBODY,
                 "status": "In Review",
                 "policy_gate_reason": (
                     f"OFFICER_CORRECTED_CATEGORY: {existing['category_id']} changed to "
@@ -805,15 +812,15 @@ def correct_grievance_category(
                     + (f" {INTEGRITY_HOLD}: The supervisor has not released it yet." if waits_for_supervisor(existing) else "")
                 ),
             },
-            only_if=_as_read(existing),
+            only_if=as_read(existing),
         )
         if not updated:
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=_CHANGED)
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=CHANGED)
         record_audit_event(
             repo,
             grievance_id=grievance_id,
             actor="HUMAN_OFFICER",
-            agent_or_user_name=officer.display_name,
+            agent_or_user_name=officer.signature,
             action="CATEGORY_CORRECTED",
             policy_rule_applied="OFFICER_OVERRIDE",
             decision_summary=scrub_pii(body.reason),
@@ -829,10 +836,45 @@ def correct_grievance_category(
         get_event_bus().publish_grievance_event(
             "grievance_updated", updated, f"{grievance_id} moved to {cat['subcategory']}."
         )
-    return updated  # type: ignore[return-value]
+    return updated
 
 
-@router.patch("/{grievance_id}/status", response_model=GrievanceOut)
+# What each new status asks of the officer's role. Every other one is sorting.
+_STATUS_NEEDS = {"In Progress": "start", "Escalated": "start", "Resolved": "resolve"}
+
+
+@contextmanager
+def after_photo(
+    repo: DatabaseRepository, cfg: Settings, case: dict[str, Any], attachment_id: str | None, user: AuthenticatedUser
+) -> Iterator[tuple[str | None, dict[str, Any]]]:
+    """The picture after the repair, compared with the one before. If saving fails, the upload can be used again."""
+    if not attachment_id:
+        yield None, {}
+        return
+    grievance_id = case["grievance_id"]
+    claimed = resolve_owned_attachment(repo, attachment_id, user, claim=True)
+    try:
+        after_bytes = repo.read_attachment_bytes(claimed["storage_backend"], claimed["object_key"])
+        if after_bytes is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Uploaded after-repair image bytes could not be retrieved.",
+            )
+        before = repo.get_grievance_media_attachment(grievance_id, "before")
+        yield claimed["attachment_id"], {
+            "after_image_url": f"/api/grievances/{grievance_id}/media/after",
+            "ai_verification_assessment": GeminiService(cfg).assess_before_after_repair(
+                before_bytes=repo.read_attachment_bytes(before["storage_backend"], before["object_key"]) if before else None,
+                after_bytes=after_bytes,
+                complaint_summary=case["ai_summary"],
+            ),
+        }
+    except Exception:
+        repo.release_media_attachment_claim(claimed["attachment_id"])
+        raise
+
+
+@router.patch("/{grievance_id}/status", response_model=OfficerCaseOut)
 def update_grievance_status(
     grievance_id: str,
     body: StatusUpdateRequest,
@@ -842,6 +884,7 @@ def update_grievance_status(
 ) -> dict:
     """Update ticket status (with optional Before/After Gemini photo check) & notify citizen."""
     existing = officer_case(repo, grievance_id, officer)
+    require_may(officer, _STATUS_NEEDS.get(body.status, "sort"))
 
     note = scrub_pii(body.resolution_text) if body.resolution_text is not None else None
     updates: dict = {"status": body.status}
@@ -870,101 +913,15 @@ def update_grievance_status(
             status_code=status.HTTP_409_CONFLICT, detail="The citizen closed this case. Only the citizen can reopen it."
         )
 
-    claimed_after = (
-        resolve_owned_attachment(repo, body.after_attachment_id, officer, claim=True)
-        if body.after_attachment_id
-        else None
-    )
-
-    try:
-        if claimed_after:
-            after_bytes = repo.read_attachment_bytes(
-                claimed_after["storage_backend"], claimed_after["object_key"]
-            )
-            if after_bytes is None:
-                raise HTTPException(
-                    status_code=status.HTTP_404_NOT_FOUND,
-                    detail="Uploaded after-repair image bytes could not be retrieved.",
-                )
-            before_att = repo.get_grievance_media_attachment(grievance_id, "before")
-            before_bytes = (
-                repo.read_attachment_bytes(before_att["storage_backend"], before_att["object_key"])
-                if before_att
-                else None
-            )
-            gemini = GeminiService(cfg)
-            updates["after_image_url"] = f"/api/grievances/{grievance_id}/media/after"
-            updates["ai_verification_assessment"] = gemini.assess_before_after_repair(
-                before_bytes=before_bytes,
-                after_bytes=after_bytes,
-                complaint_summary=existing["ai_summary"],
-            )
-
-        with repo.transaction():
-            updated = repo.update_grievance(
-                grievance_id,
-                updates,
-                after_attachment_id=claimed_after["attachment_id"] if claimed_after else None,
-                only_if=_as_read(existing),
-            )
-            if not updated:
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail=_CHANGED,
-                )
-            dept = repo.get_department(existing["department_id"])
-            vault = repo.get_citizen_vault(str(existing["vault_id"])) if existing.get("vault_id") else None
-
-            if vault:
-                dispatch_citizen_notification(
-                    repo,
-                    cfg,
-                    grievance_id=grievance_id,
-                    status=body.status,
-                    identity_hiding=bool(existing["identity_hiding"]),
-                    department_name=dept["department_name"] if dept else existing["department_id"],
-                    phone=vault.get("phone"),
-                    email=vault.get("email"),
-                )
-
-            told = {w["department_id"] for w in active_work_orders(repo, grievance_id)}
-            if dept and body.status == "In Progress" and dept["department_id"] not in told:
-                # The officer has checked a held case, so the department may now start.
-                dispatch_department_work_order(
-                    repo,
-                    grievance_id=grievance_id,
-                    department=dept,
-                    category_id=existing["category_id"],
-                    priority=existing["priority"],
-                    taluka=existing["broad_location_taluka"],
-                    locality=existing["broad_location_locality"],
-                    policy_gate_reason=updated["policy_gate_reason"],
-                    sla_alert_status=existing["sla_alert_status"],
-                    created_by="HUMAN_OFFICER",
-                    notes=note or None,
-                    settings=cfg,
-                )
-
-            record_audit_event(
-                repo,
-                grievance_id=grievance_id,
-                actor="HUMAN_OFFICER",
-                agent_or_user_name=officer.display_name,
-                action=f"STATUS_UPDATED_{body.status.upper()}",
-                policy_rule_applied="OFFICER_WORKFLOW",
-                decision_summary=note or f"Status updated to {body.status}.",
-            )
-    except Exception:
-        if claimed_after:
-            repo.release_media_attachment_claim(claimed_after["attachment_id"])
-        raise
-    if updated:
-        get_event_bus().publish_grievance_event(
-            "grievance_updated",
-            updated,
-            f"{grievance_id} status updated to {body.status}.",
+    with after_photo(repo, cfg, existing, body.after_attachment_id, officer) as (photo_id, photo), repo.transaction():
+        updated = repo.update_grievance(
+            grievance_id, {**updates, **photo}, after_attachment_id=photo_id, only_if=as_read(existing)
         )
-    return updated  # type: ignore[return-value]
+        if not updated:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=CHANGED)
+        after_officer_change(repo, cfg, updated, who=officer.signature, note=note)
+    get_event_bus().publish_grievance_event("grievance_updated", updated, f"{grievance_id} status updated to {body.status}.")
+    return add_field_workers(repo, [updated])[0]
 
 
 @router.post("/{grievance_id}/dispute", response_model=GrievanceOut)
@@ -1032,6 +989,7 @@ def notify_citizen_custom(
 ) -> dict:
     """Trigger WhatsApp, Twilio SMS, Autonomous Voice Call, or Email outreach."""
     existing = officer_case(repo, grievance_id, officer)
+    require_may(officer, "contact")
     # Pressing send twice, or a retry after a lost connection, is one message or call.
     wording = f"{existing['status']}|{sorted(body.channels)}|{body.custom_message or ''}"
     send_key = hashlib.sha256(wording.encode()).hexdigest()
@@ -1046,7 +1004,7 @@ def notify_citizen_custom(
         repo,
         grievance_id=grievance_id,
         actor="HUMAN_OFFICER",
-        agent_or_user_name=officer.display_name,
+        agent_or_user_name=officer.signature,
         action="CITIZEN_OUTREACH_SENT",
         policy_rule_applied="PRIVACY_SAFE_OUTREACH" if existing["identity_hiding"] else "OFFICER_OUTREACH",
         decision_summary=f"Dispatched citizen update via {', '.join(body.channels)}.",

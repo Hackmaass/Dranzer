@@ -1,4 +1,4 @@
-"""JWT authentication and role-based access control (RBAC)."""
+"""Who is calling: a citizen with a signed token, or an officer with an open session."""
 
 from __future__ import annotations
 
@@ -19,7 +19,12 @@ from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError, jwt
 
-from app.config import Settings, get_settings, is_placeholder_secret
+from app.config import Settings, get_settings
+from app.db import DatabaseRepository, get_repo
+from app.services import officer_accounts
+from app.services.holds import is_private
+from app.services.phone_numbers import normalize_e164_phone as normalize_e164_phone
+from app.services.roles import FIELD_WORKER, ROLES, Scope, scope_of
 
 ALGORITHM = "HS256"
 bearer_scheme = HTTPBearer(auto_error=False)
@@ -32,7 +37,7 @@ _CITIZEN_TYPES = {"registered", "unverified", "anonymous"}
 
 @dataclass(frozen=True)
 class AuthenticatedUser:
-    """Represents the verified caller extracted from a JWT token."""
+    """The checked caller: a citizen from the signed token, or an officer from the open session."""
 
     user_id: str
     role: Literal["citizen", "officer"]
@@ -42,6 +47,9 @@ class AuthenticatedUser:
     auth_type: AuthType | None = None
     is_anonymous: bool = False
     contact_phone: str | None = None  # Told by the person, not checked. Never opens anything and is never messaged.
+    officer_role: str | None = None  # One of ``roles.ROLES``.
+    taluka: str | None = None
+    session: str = ""  # The hash that names an officer's open session.
 
     def __post_init__(self) -> None:
         resolved = self.auth_type
@@ -54,6 +62,9 @@ class AuthenticatedUser:
         if self.role == "officer":
             if resolved != "officer" or self.is_anonymous:
                 raise ValueError("Officer identity must have auth_type='officer' and is_anonymous=False.")
+            role = ROLES.get(self.officer_role or "")
+            if not role or role.limited_to and not getattr(self, role.limited_to):
+                raise ValueError("An officer needs a role, and the taluka or department that belongs to it.")
         elif resolved not in _CITIZEN_TYPES:
             raise ValueError("Citizen identity must use a citizen auth_type.")
         elif self.is_anonymous != (resolved == "anonymous"):
@@ -63,31 +74,40 @@ class AuthenticatedUser:
         if self.contact_phone is not None and resolved != "unverified":
             raise ValueError("Only an unverified identity carries an unchecked number.")
 
+    @property
+    def scope(self) -> Scope:
+        """The cases this officer may see."""
+        if self.role != "officer" or not self.officer_role:
+            raise ValueError("A citizen has no part of the district.")
+        return scope_of(self.officer_role, officer_id=self.user_id, department_id=self.department_id, taluka=self.taluka)
+
+    def may(self, action: str) -> bool:
+        return self.role == "officer" and action in ROLES[self.officer_role or ""].may
+
+    @property
+    def signature(self) -> str:
+        """How the log names this officer."""
+        return f"{self.display_name} ({ROLES[self.officer_role or ''].title})"
+
 
 def create_access_token(
     *,
     user_id: str,
-    role: Literal["citizen", "officer"],
+    role: Literal["citizen"],
     display_name: str,
     auth_type: AuthType,
     phone: str | None = None,
     contact_phone: str | None = None,
-    department_id: str | None = None,
     settings: Settings | None = None,
     expires_hours: int = 24,
 ) -> str:
-    """Create a signed HS256 JWT token enforcing strict role/auth_type invariants."""
+    """A signed token for a citizen. Officers get an open session instead, see ``officer_accounts``."""
     cfg = settings or get_settings()
-    if role == "officer":
-        if auth_type != "officer":
-            raise ValueError("Officer tokens must specify auth_type='officer'.")
-        is_anon = False
-    else:
-        if auth_type not in _CITIZEN_TYPES:
-            raise ValueError("Citizen tokens must specify a citizen auth_type.")
-        is_anon = auth_type == "anonymous"
-        if auth_type == "registered" and (not phone or not phone.strip()):
-            raise ValueError("Registered citizen tokens require a verified phone number.")
+    if role != "citizen" or auth_type not in _CITIZEN_TYPES:
+        raise ValueError("Only citizens get a signed token.")
+    is_anon = auth_type == "anonymous"
+    if auth_type == "registered" and (not phone or not phone.strip()):
+        raise ValueError("Registered citizen tokens require a verified phone number.")
 
     now = datetime.now(timezone.utc)
     payload = {
@@ -96,9 +116,8 @@ def create_access_token(
         "auth_type": auth_type,
         "is_anonymous": is_anon,
         "name": display_name,
-        "phone": phone if auth_type in {"registered", "officer"} else None,
+        "phone": phone if auth_type == "registered" else None,
         **({"contact_phone": contact_phone} if auth_type == "unverified" and contact_phone else {}),
-        "department_id": department_id,
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(hours=expires_hours)).timestamp()),
     }
@@ -106,7 +125,7 @@ def create_access_token(
 
 
 def decode_access_token(token: str, settings: Settings | None = None) -> AuthenticatedUser:
-    """Verify and decode a JWT token into AuthenticatedUser."""
+    """The citizen a signed token belongs to. A signed officer token opens nothing, whoever signed it."""
     cfg = settings or get_settings()
     try:
         payload = jwt.decode(token, cfg.jwt_secret, algorithms=[ALGORITHM])
@@ -121,7 +140,7 @@ def decode_access_token(token: str, settings: Settings | None = None) -> Authent
     exp = payload.get("exp")
     iat = payload.get("iat")
     if (
-        role not in {"citizen", "officer"}
+        role != "citizen"
         or not isinstance(sub, str)
         or not sub.strip()
         or not isinstance(exp, (int, float))
@@ -136,77 +155,36 @@ def decode_access_token(token: str, settings: Settings | None = None) -> Authent
     raw_anon = payload.get("is_anonymous")
     raw_phone = payload.get("phone")
 
-    if role == "officer":
-        # Allow strict WP-01B officer claims OR legacy pre-WP-01B officer tokens missing both claims.
-        if (raw_auth_type is None) != (raw_anon is None):
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Malformed officer authentication claims",
-            )
-        if raw_auth_type is not None and (raw_auth_type != "officer" or raw_anon is not False):
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Inconsistent officer authentication claims",
-            )
-        resolved_auth_type: AuthType = "officer"
-        is_anon = False
-    else:
-        if raw_auth_type not in _CITIZEN_TYPES or not isinstance(raw_anon, bool):
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Malformed citizen authentication claims",
-            )
-        if (raw_auth_type == "anonymous") != raw_anon:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Inconsistent citizen authentication claims",
-            )
-        if raw_auth_type != "registered" and raw_phone is not None:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Only a verified citizen token can contain a phone claim",
-            )
-        if raw_auth_type == "registered" and (not isinstance(raw_phone, str) or not raw_phone.strip()):
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Registered citizen token missing verified phone claim",
-            )
-        resolved_auth_type = raw_auth_type
-        is_anon = raw_anon
+    if raw_auth_type not in _CITIZEN_TYPES or not isinstance(raw_anon, bool):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Malformed citizen authentication claims",
+        )
+    if (raw_auth_type == "anonymous") != raw_anon:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Inconsistent citizen authentication claims",
+        )
+    if raw_auth_type != "registered" and raw_phone is not None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Only a verified citizen token can contain a phone claim",
+        )
+    if raw_auth_type == "registered" and (not isinstance(raw_phone, str) or not raw_phone.strip()):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Registered citizen token missing verified phone claim",
+        )
 
     return AuthenticatedUser(
         user_id=sub.strip(),
         role=role,
         display_name=str(payload.get("name") or sub),
-        phone=None if is_anon else (str(raw_phone).strip() if raw_phone is not None else None),
-        department_id=payload.get("department_id"),
-        auth_type=resolved_auth_type,
-        is_anonymous=is_anon,
-        contact_phone=str(payload["contact_phone"]) if resolved_auth_type == "unverified" and payload.get("contact_phone") else None,
+        phone=str(raw_phone).strip() if raw_phone is not None else None,
+        auth_type=raw_auth_type,
+        is_anonymous=raw_anon,
+        contact_phone=str(payload["contact_phone"]) if raw_auth_type == "unverified" and payload.get("contact_phone") else None,
     )
-
-
-_E164_RE = re.compile(r"^\+[1-9]\d{7,14}$", re.ASCII)
-
-
-def normalize_e164_phone(raw_phone: str) -> str:
-    """Normalize local Indian or international phone input into strict E.164 format."""
-    cleaned = re.sub(r"[\s().-]+", "", (raw_phone or "").strip())
-    if not cleaned:
-        raise ValueError("Phone number is required.")
-    if cleaned.startswith("+"):
-        normalized = cleaned
-    elif len(cleaned) == 10 and cleaned[0] in "6789" and cleaned.isdigit():
-        normalized = f"+91{cleaned}"
-    elif len(cleaned) == 11 and cleaned.startswith("0") and cleaned[1] in "6789" and cleaned.isdigit():
-        normalized = f"+91{cleaned[1:]}"
-    elif len(cleaned) == 12 and cleaned.startswith("91") and cleaned[2] in "6789" and cleaned.isdigit():
-        normalized = f"+{cleaned}"
-    else:
-        raise ValueError("Enter a valid E.164 phone number (e.g. +919876543210).")
-    if not _E164_RE.fullmatch(normalized):
-        raise ValueError("Enter a valid E.164 phone number (e.g. +919876543210).")
-    return normalized
 
 
 def hash_citizen_phone(e164_phone: str, settings: Settings) -> str:
@@ -221,24 +199,6 @@ def to_auth_uuid(user_id: str) -> str:
         return str(uuid.UUID(user_id))
     except ValueError:
         return str(uuid.uuid5(uuid.NAMESPACE_DNS, f"nivaran:{user_id}"))
-
-
-def officer_department(submitted: str, settings: Settings) -> str | None:
-    """The department whose desk passcode this is. Every entry is compared, so timing reveals nothing."""
-    found = None
-    for department_id, passcode in settings.department_passcodes.items():
-        matches = hmac.compare_digest(submitted.encode("utf-8"), passcode.encode("utf-8"))
-        if matches and not is_placeholder_secret(passcode):
-            found = department_id
-    return found
-
-
-def verify_officer_passcode(submitted: str, settings: Settings) -> bool:
-    """Verify the shared demo officer passcode using constant-time comparison."""
-    expected = settings.demo_officer_passcode.strip()
-    if not expected or not submitted or is_placeholder_secret(expected):
-        return False
-    return hmac.compare_digest(submitted.encode("utf-8"), expected.encode("utf-8"))
 
 
 def twilio_signature(url: str, params: dict[str, Any], auth_token: str) -> str:
@@ -377,36 +337,58 @@ class OfficerLoginRateLimiter:
             self._failures.pop(key, None)
 
 
+def _officer(account: dict[str, Any]) -> AuthenticatedUser:
+    return AuthenticatedUser(
+        user_id=account["officer_id"],
+        role="officer",
+        display_name=account["full_name"],
+        officer_role=account["role"],
+        department_id=account["department_id"],
+        taluka=account["taluka"],
+        session=account["session"],
+    )
+
+
 def get_current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     settings: Settings = Depends(get_settings),
+    repo: DatabaseRepository = Depends(get_repo),
 ) -> AuthenticatedUser:
-    """FastAPI dependency returning the authenticated user."""
+    """Any signed-in person. Use ``require_officer``, ``require_field_worker`` or ``require_citizen`` where one is meant."""
     if credentials is None or not credentials.credentials:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Missing Bearer authentication token",
         )
-    return decode_access_token(credentials.credentials, settings=settings)
+    token = credentials.credentials
+    if not token.startswith(officer_accounts.TOKEN_PREFIX):
+        return decode_access_token(token, settings=settings)
+    account = officer_accounts.account_of(repo, token)
+    if not account:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Please sign in again.")
+    return _officer(account)
 
 
-def get_optional_user(
-    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
-    settings: Settings = Depends(get_settings),
-) -> AuthenticatedUser | None:
-    """FastAPI dependency returning AuthenticatedUser if provided, else None."""
-    if credentials is None or not credentials.credentials:
-        return None
-    return decode_access_token(credentials.credentials, settings=settings)
+def _refuse(detail: str) -> HTTPException:
+    return HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=detail)
 
 
-def require_officer(user: AuthenticatedUser = Depends(get_current_user)) -> AuthenticatedUser:
-    """Enforce officer/admin role for Command Centre endpoints."""
+def require_any_officer(user: AuthenticatedUser = Depends(get_current_user)) -> AuthenticatedUser:
     if user.role != "officer":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Officer or administrator role required",
-        )
+        raise _refuse("Only officers can do this.")
+    return user
+
+
+def require_officer(user: AuthenticatedUser = Depends(require_any_officer)) -> AuthenticatedUser:
+    """An officer who works in an office. Field workers have their own pages under ``/api/field``."""
+    if user.officer_role == FIELD_WORKER:
+        raise _refuse("Field workers see only their own work.")
+    return user
+
+
+def require_field_worker(user: AuthenticatedUser = Depends(require_any_officer)) -> AuthenticatedUser:
+    if user.officer_role != FIELD_WORKER:
+        raise _refuse("This page is for field workers.")
     return user
 
 
@@ -428,11 +410,12 @@ def is_grievance_owner(user: AuthenticatedUser, vault: dict[str, Any] | None) ->
 
 
 def require_grievance_reader(
-    user: AuthenticatedUser, vault: dict[str, Any] | None, department_id: str | None
+    user: AuthenticatedUser, vault: dict[str, Any] | None, case: dict[str, Any], *, photo: bool = False
 ) -> None:
-    """The owning citizen, that department's officer, or the district supervisor."""
-    if user.role == "officer" and user.department_id in (None, department_id):
-        return
+    """The owning citizen, or an officer who may see this case. A field worker sees only the photo of an ordinary case."""
+    if user.role == "officer" and user.scope.allows(case):
+        if user.officer_role != FIELD_WORKER or photo and not is_private(case):
+            return
     if is_grievance_owner(user, vault):
         return
     raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")

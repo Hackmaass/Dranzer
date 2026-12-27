@@ -51,7 +51,7 @@ Nothing is saved yet. The citizen reads the draft and confirms.
 | `config.py` | `Settings`: everything read from `.env`, checked at start |
 | `schemas.py` | The shape of each request and answer |
 | `agents/state.py` | The notes that the five steps pass to each other |
-| `security.py` | Tokens, passcodes, `require_officer`, `require_grievance_reader`, `scrub_pii`, `limit_ai_use` |
+| `security.py` | Who is calling: `get_current_user`, `require_officer`, `require_field_worker`, `require_grievance_reader`; also `scrub_pii`, `limit_ai_use` |
 | `db.py` | `DatabaseRepository`: every read and write, for PostgreSQL and for memory. `transaction()` saves all or nothing; `after_commit()` sends things only after saving. Never call an outside service inside `transaction()` |
 
 ### Routes (`routers/`)
@@ -59,6 +59,8 @@ Nothing is saved yet. The citizen reads the draft and confirms.
 | File | Covers |
 |---|---|
 | `grievances.py` | Draft, submit, my cases, case details and photos, officer changes, confirm or dispute, messages, phone answer |
+| `officers.py` | Officers sign in; the head of the district makes logins |
+| `field.py` | Give work to a field worker; the field worker's own page |
 | `admin.py` | Queue, analytics, full case, similar reports, deadlines, supervisor alerts, retries, map, audit, demo stories |
 | `media.py` | Photo upload, speech output |
 | `reference.py` | Categories, departments, past complaints |
@@ -68,6 +70,8 @@ Nothing is saved yet. The citizen reads the draft and confirms.
 
 | File | Main functions |
 |---|---|
+| `roles.py` | The five roles: what each may do (`ROLES`) and which cases each may see (`Scope`) |
+| `officer_accounts.py` | Names, passwords and sessions of officers |
 | `routing_service.py` | `screen_safety`, `suggest_route`, `sign_draft`, `authorize_route`; `wording_supports`: do the citizen's own words fit? |
 | `priority_service.py` | `explain_priority`: severity, urgency, people affected, vulnerable people |
 | `information_service.py` | `official_answer`: the only thing that is answered without an officer |

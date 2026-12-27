@@ -162,16 +162,14 @@ def test_many_people_reading_at_once_never_wait_for_each_other_forever(client, c
 
 
 # ------------------------------------------------------------------ supervisor alerts
-def test_a_late_case_reaches_the_supervisor_until_seen(client, citizen_headers, officer_headers, settings, repo, ticket):
+def test_a_late_case_reaches_the_supervisor_until_seen(client, citizen_headers, officer_headers, login, repo, ticket):
     gid = ticket["grievance_id"]
     repo.update_grievance(gid, {"due_at": datetime.now(timezone.utc) - timedelta(hours=1)})
     sweep_open_grievances(repo)
     alerts = client.get("/api/admin/supervisor-alerts", headers=officer_headers).json()
     assert [(a["grievance_id"], a["level"], a["acknowledged_at"]) for a in alerts] == [(gid, "BREACHED", None)]
 
-    settings.department_officer_passcodes = "D001:roads-desk-passcode-01"
-    token = client.post("/api/auth/officer-login", json={"passcode": "roads-desk-passcode-01"}).json()["access_token"]
-    desk = {"Authorization": f"Bearer {token}"}
+    desk = login("department_officer", department_id="D001")
     path = f"/api/admin/supervisor-alerts/{alerts[0]['alert_id']}/acknowledge"
     assert client.get("/api/admin/supervisor-alerts", headers=desk).status_code == 403
     assert client.post(path, headers=desk).status_code == 403

@@ -6,11 +6,10 @@ from app.services import notification_service
 def say(*a): print("\n  >>",*a)
 @pytest.fixture()
 def raw(client): return TestClient(client.app, raise_server_exceptions=False)
-def test_token_after_rotation(raw,settings,citizen_headers):
-    settings.department_officer_passcodes="D001:old-passcode-123456"
-    t=raw.post("/api/auth/officer-login",json={"passcode":"old-passcode-123456"}).json()["access_token"]
-    settings.department_officer_passcodes=""; settings.demo_officer_passcode="new"*8
-    say("token after passcode removed",raw.get("/api/admin/queue",headers={"Authorization":"Bearer "+t}).status_code)
+def test_token_after_rotation(raw,settings,login,repo):
+    o,h=login("department_officer",department_id="D001",want="both")
+    repo.update_officer(o["officer_id"],{"active":False})
+    say("session after the login was stopped",raw.get("/api/admin/queue",headers=h).status_code)
 def test_pending_message(raw,repo,settings,citizen_headers,officer_headers):
     g=submit(raw,citizen_headers,"Large pothole on main road","C001").json()["grievance_id"]
     row=repo.create_notification(grievance_id=g,channel="WHATSAPP_DEMO",recipient_masked="x",message_body="b",status="PENDING",dedupe_key="k")
