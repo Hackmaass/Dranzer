@@ -2,6 +2,8 @@
   <img src="citizen-app/assets/nivaran-logo.png" alt="Nivaran logo" width="88" />
 </p>
 
+> **Current state:** read [HANDOFF.md](HANDOFF.md). Parts of this page still describe the older form-based version.
+
 <h1 align="center">Nivaran</h1>
 
 <p align="center">
