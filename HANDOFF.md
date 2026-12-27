@@ -1,19 +1,108 @@
-# Nivaran: hand-over (27 December 2026)
+# Nivaran: hand-over
 
-Start here. This file is newer than README.md and docs/, which still describe parts of the older form-based app.
+For Omkar, who takes over the development. State of 27 December 2026.
 
-## Live
+The project is yours to work on: design, code, features and services. Change what you like. Only the rules in
+[section 10](#10-rules-that-protect-people-and-the-live-system) protect people and the live system.
+
+**Contents:** [the project](#1-the-project) · [live now](#2-live-now) · [done](#3-what-is-done) ·
+[open](#4-what-is-open) · [full access](#5-get-full-access) · [run it](#6-run-it-on-your-computer) ·
+[change and publish](#7-change-test-publish-go-back) · [Android](#8-android-app) · [keys](#9-keys) ·
+[rules](#10-rules-that-protect-people-and-the-live-system) · [next](#11-next-tasks)
+
+## 1. The project
+
+Nivaran is a complaint system for Nanded district, built by Team Dranzer for HackFusion 4.0 (*Agentic AI for
+Intelligent Grievance Redressal*). A citizen tells a problem in one chat, in Marathi, Hindi or English, by voice, text
+or photo. The system finds the type, department, place and urgency, asks only for what is missing, and files after a
+clear yes. Officers work in a dashboard, each with their own role. It uses the organisers' made-up data and is not an
+official government service.
+
+| Read | For |
+|---|---|
+| [README.md](README.md) | Architecture, how a complaint moves through the system, API, tests |
+| [DEMO_SCRIPT.md](docs/harness/DEMO_SCRIPT.md) | The 4-minute demo: routine, sensitive and duplicate case |
+| [REQUIREMENTS.md](docs/harness/REQUIREMENTS.md) | Every organiser requirement with its proof |
+| [DEPLOY.md](docs/harness/DEPLOY.md) | Server settings, deploy and rollback |
+
+The other files in `docs/` are records of earlier work. Where they disagree with this file, this file is right.
+
+## 2. Live now
 
 | Part | Address |
 |---|---|
-| Server | https://nivaran.3.105.246.159.sslip.io (check: /api/health) |
+| Android app (APK) | [Install page](https://expo.dev/accounts/atharvchaskar/projects/nivaran-citizen/builds/21b632b9-069a-4c83-adc5-5bec751408cf), QR code in the README |
+| Citizen app in a browser | https://nivaran-nanded.vercel.app |
 | Officer dashboard | https://nivaran-command-centre.vercel.app |
-| Citizen app in the browser | https://nivaran-nanded.vercel.app |
-| Code | https://github.com/Atharvchaskar008/Nivaran |
+| Server health | https://nivaran.3.105.246.159.sslip.io/api/health |
+| Code (private) | https://github.com/Atharvchaskar008/Nivaran |
 
-## Start on a new computer (no keys, no database)
+The code on `main` at `f5d2ddf` passed all 8 checks: secret scan, backend tests, dashboard build, app type check,
+server deploy, Android build and both websites. Calls and work-order emails are in test mode
+(`notification_mode: mock`).
 
-Install Git, [uv](https://docs.astral.sh/uv/) and [Node 22 or newer](https://nodejs.org). Then, on Windows or Mac:
+## 3. What is done
+
+- [x] One chat for citizens in Marathi, Hindi and English: type, speak, send a photo, share the place.
+- [x] At most three questions, the place is always asked, a summary, and nothing filed without a clear yes.
+- [x] Voice: a Listen button on every message and a "Talk with me" mode. With or without a phone number.
+- [x] Safety: danger check first, emergency numbers (112, Tele-MANAS 14416), sensitive cases go to a person.
+- [x] Sorting by Sarvam Prism, then Gemini, then an officer. 30 types, 20 departments, duplicates linked.
+- [x] Officer logins with five roles; each sees only their own work. Plain case page, map, Google Maps link.
+- [x] Updates in the chat, "Is it really fixed?", reopen on "no" (at most 5 disputes per case).
+- [x] Computer update calls and work-order email (simulated), "Open in Gmail" and "Send on WhatsApp".
+- [x] Every AI action logged as `AI_SYSTEM`, with Langfuse traces without personal data.
+- [x] Android build, two websites and server all published by GitHub and Vercel.
+- [x] 1,080 backend tests. Test with 30 new complaints: 26 sorted as expected, 4 held for an officer.
+- [x] Organiser requirements: 21 work, 4 partly, 0 missing.
+
+## 4. What is open
+
+| Open | What it means |
+|---|---|
+| Android app not yet tried on a real phone | Install it and try voice, photo and location |
+| `GOOGLE_MAPS_API_KEY` missing | No area name from GPS. The "Open in Google Maps" links work without it |
+| Public trace link not checked | File a case and open its Langfuse link in a private window |
+| `TEST_CONTACTS` | Set on GitHub. Before live calls, check it holds only phones whose owners agreed |
+| Demo video | Not recorded |
+| Partly: late alerts, real work-order email | The delay risk is a rough guide; email needs live mode |
+| Not built | Videos from citizens; incoming calls (a teammate's part) |
+| Known limits | The type shown before "yes" can differ from the filed type (an officer then checks). SMS or calls could repeat if saving fails before Twilio answers. Another person's name typed in a complaint is not always hidden. A dispute is not checked by a different officer |
+| Voice quality | Tested with computer voices only |
+
+## 5. Get full access
+
+No secret value is in the repository, and GitHub never shows a saved secret again.
+
+| Service | Used for | How you get in |
+|---|---|---|
+| GitHub | Code, checks, keys, Android builds | Atharv: Settings, Collaborators, Add people. Then you can push, run workflows, and add or replace keys (Settings, Secrets and variables, Actions, or `gh secret set NAME`) |
+| Vercel | The two websites | See below |
+| AWS (EC2) | The server | Only for logs or a server rollback: Atharv adds your SSH public key to the server, or makes you an AWS user |
+| Supabase | Database and photo storage | Atharv invites you: Organization, Team |
+| Expo | Android builds | Not needed to build: GitHub uses Atharv's token. For build logs, Atharv moves the project into an Expo organisation and invites you |
+| Sarvam, Google AI Studio, Google Cloud | Speech, AI, maps | Make your own keys, save them under the same GitHub names, then run Actions, CI & Deploy, Run workflow |
+| Twilio | Login SMS and calls | Atharv invites you, or use your own account and keys |
+| Langfuse | Traces | Atharv invites you: Settings, Members |
+| Gmail | Work-order email | Use your own address and app password. Never share a mail password |
+| Live dashboard | Officer login | Name `collector`; Atharv gives you the password. Forgotten: save a new `DEMO_OFFICER_PASSCODE` and run CI & Deploy |
+
+**The websites and your commits.** Vercel's free plan publishes only commits made by the account owner
+([Vercel docs](https://vercel.com/docs/deployments/troubleshoot-project-collaboration)). Your push still updates the
+server and builds the app, but the two websites stay as they were. Choose one:
+
+1. Open a pull request and let Atharv merge it on GitHub. Free and simplest.
+2. Atharv upgrades Vercel to Pro (paid) and invites you.
+3. Publish `citizen-app/` and `admin-web/` from your own Vercel account. Set `VITE_API_BASE_URL` for the dashboard, and
+   add both new addresses to the server's allowed list in `.github/scripts/prepare_env.sh`.
+
+**If Atharv hands over ownership completely:** transfer the repository (Settings, General, Transfer ownership). Its keys
+stay with it and old links redirect. Then set up the websites in your own Vercel account (option 3).
+
+## 6. Run it on your computer
+
+Install Git, [uv](https://docs.astral.sh/uv/) and [Node 22 or newer](https://nodejs.org). No key and no database is
+needed.
 
     git clone https://github.com/Atharvchaskar008/Nivaran.git
     cd Nivaran
@@ -21,106 +110,94 @@ Install Git, [uv](https://docs.astral.sh/uv/) and [Node 22 or newer](https://nod
 
 - Dashboard: http://localhost:5173, name `collector`, password `nivaran-on-this-computer`
 - App: http://localhost:8081, any made-up phone number, code `123456`
-- On an Android phone in the same Wi-Fi: `uv run start.py --phone`, then scan with Expo Go (https://expo.dev/go)
+- On an Android phone in the same Wi-Fi: `uv run start.py --phone`, then scan with [Expo Go](https://expo.dev/go)
 - Nothing here reaches the live system. Cases vanish when you stop it.
-- An earlier version of start.py ran well in a fresh copy on Windows. The last changes were not re-run, and it was never run on a Mac.
+- With `GEMINI_API_KEY` and `SARVAM_API_KEY` in a file `.env`, the real AI is used.
+- Tried on Windows before its last change, never on a Mac.
 
-## What works
-
-- One chat for citizens in Marathi, Hindi and English: type, speak or send a photo. At most three questions, the place is always asked, nothing is filed without a clear yes.
-- Danger shows emergency numbers (112, Tele-MANAS 14416) and sends the case to a person. Sensitive and unsure cases are held for an officer.
-- Sorting: Sarvam Prism, then Gemini, then an officer. 30 types, 20 departments. Duplicate reports are linked.
-- Officer logins by role; each sees only their own work. Make new logins on the page "Logins".
-- Updates show in the chat; "not fixed" reopens a case. "Open in Gmail" and "Send on WhatsApp" buttons for officers.
-- Last test with 30 new complaints: 26 sorted as expected, the other 4 were held for an officer.
-- [Demo script](docs/harness/DEMO_SCRIPT.md) and [requirements with proof](docs/harness/REQUIREMENTS.md).
-
-## Simulated
-
-- `NOTIFICATION_MODE=mock`: no real calls or emails leave the system. Login codes by SMS are real on the live site.
-- Voice was tested with computer voices only, not with real people.
-
-## Open and known problems
-
-1. The new Android app is not confirmed: build `c68e0fcd-0cc8-4e5a-8406-1d97c72c8859` on 27 December passed `npm ci` and `npx tsc --noEmit` but failed inside Gradle while Expo reported degraded performance (intermittent dependency download failures on `status.expo.dev`). All other 7 of 8 checks on `2837cd5` passed (`CI & Deploy`, EC2 deploy, Gitleaks, both Vercel sites).
-2. README.md and most of docs/ are outdated.
-3. `GOOGLE_MAPS_API_KEY` is missing. `TEST_CONTACTS` is set in GitHub Secrets (replace with real Twilio-verified test phones if still using placeholder numbers). `LANGFUSE_PUBLIC_KEY` should be verified/fixed (the right one starts with `pk-lf-`), and check that a public trace link opens in an incognito window without signing in.
-4. The type shown before the citizen says yes can differ from the filed type; such cases are held for an officer.
-5. Fixed on 27 Dec: citizen disputes are now capped at `MAX_DISPUTES = 5` (idempotent retry still allowed, 6th returns 409), and `update_calls` now handles missing categories, dedupe races, and post-Twilio status DB errors without 500s or unhandled thread crashes. Still open: SMS/calls could repeat if saving fails before Twilio returns, and arbitrary third-party names typed in free text are not always redacted (only known names/phones/emails and common self-introduction patterns).
-6. Videos from citizens are not built.
-
-## Keys (GitHub, Settings, Secrets and variables, Actions). Never write a value in a file.
-
-| Name | Turns on | Get it from |
-|---|---|---|
-| `GEMINI_API_KEY` | explanations, duplicate search, backup sorting | aistudio.google.com |
-| `SARVAM_API_KEY` | listening, speaking, sorting, writing (credit is low) | dashboard.sarvam.ai |
-| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` | update calls | console.twilio.com |
-| `TWILIO_API_KEY_SID`, `TWILIO_API_KEY_SECRET`, `TWILIO_VERIFY_SERVICE_SID` | login codes by SMS | console.twilio.com |
-| `GMAIL_ADDRESS`, `GMAIL_APP_PASSWORD`, `WORK_ORDER_EMAIL_TO` | work-order email to a department | myaccount.google.com/apppasswords |
-| `TEST_CONTACTS` | the only numbers contacted first: `+919812345678,+919876543210`, or `everyone` | you choose |
-| `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | public trace links | cloud.langfuse.com |
-| `GOOGLE_MAPS_API_KEY` | area name from GPS | console.cloud.google.com |
-| `DEMO_OFFICER_PASSCODE` | first officer password (name `collector`) | you choose |
-| `EC2_HOST`, `EC2_USER`, `EC2_SSH_KEY` | server update | AWS |
-| `EXPO_TOKEN` | Android build | expo.dev, Access tokens |
-
-The variable `NOTIFICATION_MODE=live` makes calls and emails real. Leave it off until Atharv says yes.
-
-## Where to change things
+## 7. Change, test, publish, go back
 
 | To change | File |
 |---|---|
-| Chat steps | backend/app/services/chat_service.py |
-| Sentences the chat says | backend/app/services/chat_words.py |
-| Reading place and time | backend/app/services/chat_rules.py |
-| The AI-chosen question | backend/app/services/chat_question.py |
-| Type and danger | backend/app/services/sorting_service.py |
-| Officer explanation | backend/app/services/case_brief.py |
-| Logins and roles | backend/app/services/officer_accounts.py |
-| Update calls | backend/app/services/update_calls.py |
-| API addresses | backend/app/routers/ |
-| Dashboard screens | admin-web/src/ |
-| App screens | citizen-app/src/screens/ |
-| Deploy and Android build | .github/workflows/ |
+| Chat steps | `backend/app/services/chat_service.py` |
+| Sentences the chat says | `backend/app/services/chat_words.py` |
+| Reading place and time | `backend/app/services/chat_rules.py` |
+| The question the AI chooses | `backend/app/services/chat_question.py` |
+| Type and danger | `backend/app/services/sorting_service.py` |
+| Officer's plain explanation | `backend/app/services/case_brief.py` |
+| Logins and roles | `backend/app/services/officer_accounts.py`, `roles.py` |
+| Update calls | `backend/app/services/update_calls.py` |
+| API addresses | `backend/app/routers/`, `backend/app/main.py` |
+| Dashboard screens | `admin-web/src/` |
+| App screens | `citizen-app/src/screens/` |
+| Deploy and Android build | `.github/workflows/` |
 
-## Test, go live, go back
+```bash
+cd backend && uv run pytest -q
+cd admin-web && npm run build
+cd citizen-app && npx tsc --noEmit && npm test
+```
 
-    cd backend && uv run pytest -q
-    cd admin-web && npm run build
-    cd citizen-app && npx tsc --noEmit && npm test
+- **A push or merge into `main` changes the live system.** GitHub runs all checks first; if one fails, the server is not
+  touched. Changes to documents only do not restart the server.
+- Go back: `git revert -m 1 <merge commit>` on `main`, then push. To restore the previous server at once, see
+  [DEPLOY.md](docs/harness/DEPLOY.md).
+- Real calls and emails start only when the GitHub **variable** `NOTIFICATION_MODE` is `live` and CI & Deploy has run.
 
-- **Pushing or merging into `main` changes the live system.** Tests run, the server is updated, Vercel publishes both sites, and an Android build starts if citizen-app changed.
-- Go back: `git revert -m 1 <merge commit>` on main, then push. See docs/harness/DEPLOY.md.
+## 8. Android app
 
-## Android app
+- **New build:** merge a change in `citizen-app/` into `main`, or Actions, Android APK Build (Expo EAS), Run workflow.
+  The run waits for Expo and ends with the install link. A red run means the build failed.
+- **Install:** open the link on the phone, tap Install. If Android warns about an unknown app: Settings, allow this
+  source, go back, Install. No Expo account is needed.
+- **A new Expo project of your own** signs the app with a new key, so phones must remove the old app first.
+- **After a new build, update the link and the QR code** in the README:
 
-- New version: merge an app change into main, or GitHub, Actions, "Android APK Build (Expo EAS)", Run workflow. The install link is at the end of the run's log.
-- Install: open the link on the phone and download. If Android warns about an unknown app, tap Settings, allow this source, go back and tap Install. No Expo account is needed.
-- Test before going live: `uv run start.py` in the browser, or `--phone` with Expo Go.
+```bash
+uv run --no-project --with segno python -c "import segno; segno.make('PASTE_LINK', error='m').save('docs/images/android-qr.png', scale=8, border=4)"
+```
 
-## Accounts
+## 9. Keys
 
-GitHub is enough to develop and go live. Ask Atharv for others only when needed: Vercel (site settings), AWS (server), Supabase (database), Expo (build logs), Twilio, Sarvam, Google AI Studio, Langfuse, Gmail.
+GitHub: Settings, Secrets and variables, Actions. Never write a value in a file.
 
-## Rules that must not be broken
+| Name | Turns on | Get it from |
+|---|---|---|
+| `GEMINI_API_KEY` | Photos, explanations, similar cases, backup sorting | aistudio.google.com |
+| `SARVAM_API_KEY` | Listening, speaking, sorting, writing (credit is low) | dashboard.sarvam.ai |
+| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` | Update calls | console.twilio.com |
+| `TWILIO_API_KEY_SID`, `TWILIO_API_KEY_SECRET`, `TWILIO_VERIFY_SERVICE_SID` | Login codes by SMS (a trial account reaches only verified numbers) | console.twilio.com |
+| `GMAIL_ADDRESS`, `GMAIL_APP_PASSWORD`, `WORK_ORDER_EMAIL_TO` | Work-order email | myaccount.google.com/apppasswords |
+| `TEST_CONTACTS` | The only numbers contacted first: `+919812345678,+919876543210`, or `everyone` | You choose |
+| `LANGFUSE_PUBLIC_KEY` (`pk-lf-`), `LANGFUSE_SECRET_KEY` (`sk-lf-`) | Public trace links | cloud.langfuse.com |
+| `GOOGLE_MAPS_API_KEY` | Area name from GPS | console.cloud.google.com |
+| `DEMO_OFFICER_PASSCODE` | First password of `collector`, at least 16 characters | You choose |
+| `EC2_HOST`, `EC2_USER`, `EC2_SSH_KEY` | Server deploy | AWS |
+| `EXPO_TOKEN` | Android build | expo.dev, Access tokens |
 
-- Never commit .env, keys or passwords. Keep the repository private.
-- Nothing is filed without a clear yes. Sensitive cases go to a person and hide identity. The AI never rejects or promises.
+Only on the server, in its `.env`: `DATABASE_URL`, the Supabase keys, `ELEVENLABS_API_KEY`, `JWT_SECRET`,
+`CITIZEN_IDENTITY_PEPPER`.
+
+## 10. Rules that protect people and the live system
+
+- Never commit `.env`, keys or passwords. Keep the repository private while the known limits are open.
+- Never change `JWT_SECRET` or `CITIZEN_IDENTITY_PEPPER` on the live server: citizens would lose their complaints.
+- Nothing is filed without a clear yes. Sensitive cases go to a person and hide identity. The AI never rejects or
+  promises.
 - Never show "sent" for something that was not sent.
-- Never change `CITIZEN_IDENTITY_PEPPER` or `JWT_SECRET` on the live server.
-- The phone agent and Twilio call code belong to a teammate. Do not change them without that person.
-- Never weaken a test or a safety rule.
+- `NOTIFICATION_MODE` stays `mock` until Atharv says yes.
+- A teammate owns the phone agent and its Twilio call code (`dispatch_custom_outreach`, `build_autonomous_call_script`,
+  `/api/grievances/{id}/voice-gather`). Do not change it without that person.
+- Never weaken a test or a safety rule to make something pass.
 
-## Incoming calls and dashboard design
+## 11. Next tasks
 
-- A call can use the same chat: `POST /api/chat` with `message_id`, `language` (`mr`, `hi`, `en`) and `text` or `button`, using a citizen token. Speak the reply text.
-- Design: change admin-web/src freely, but keep the role rules on the server, the "AI suggestion, not verified" mark, and the "opened in Gmail / WhatsApp" wording.
-
-## Next tasks
-
-1. Get a green Android build and install it.
-2. Add `GOOGLE_MAPS_API_KEY`, replace `TEST_CONTACTS` with real verified test numbers if needed, verify/fix `LANGFUSE_PUBLIC_KEY`, and open one public Langfuse trace link in an incognito window to confirm no login is required.
-3. File up to 3 TEST complaints on the live site and follow one to closing.
-4. Update README.md and docs/.
-5. Incoming calls, then short videos.
+1. Install the APK on a phone and try voice, photo and location.
+2. Add `GOOGLE_MAPS_API_KEY` and check one public trace link.
+3. File up to 3 complaints marked TEST on the live site and follow one to closing.
+4. Record the demo with [DEMO_SCRIPT.md](docs/harness/DEMO_SCRIPT.md).
+5. Incoming calls, with the teammate. The call can use the same chat: get a token from
+   `POST /api/auth/citizen/anonymous`, send `POST /api/chat` with `message_id`, `language` (`mr`, `hi`, `en`) and
+   `text` or `button`, and speak the reply.
+6. Your own ideas. For the dashboard design, change `admin-web/src` freely; keep the role rules on the server, the
+   "AI suggestion, not verified" mark and the "opened in Gmail / WhatsApp" wording.
