@@ -37,9 +37,12 @@ Update this list in the same commit as the work. A new session starts at the fir
 
 1. Read the step file. Write its failing tests first and see them fail.
 2. Build it. Run the four checks from CONTRACT.md at the same time. All must pass.
-3. Commit by file name, never `git add .`. No push, merge, deploy, real message or call without the owner's own words.
+3. Commit by file name, never `git add .`. After steps 4 and 7, when every check passes, the owner allows (27 December):
+   push, merge into `main`, publish the browser version of the app, and file up to 3 complaints marked TEST on the live
+   site. Everything else still needs a yes first: real messages, calls, spending money, other changes on the server.
 4. Never open or print a key. Made-up people only. Do not change the friend's calling code
    (`dispatch_custom_outreach`, `/api/grievances/voice-gather`, the call script).
+5. Build basic app and dashboard screens in the current style. The friend improves the design later.
 
 ## Sarvam credit used for tests
 
