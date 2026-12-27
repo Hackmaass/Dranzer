@@ -42,9 +42,9 @@ Install Git, [uv](https://docs.astral.sh/uv/) and [Node 22 or newer](https://nod
 
 ## Open and known problems
 
-1. The new Android app is not confirmed: the build on 27 December failed while Expo reported an outage for Android builds.
+1. The new Android app is not confirmed: build `c68e0fcd-0cc8-4e5a-8406-1d97c72c8859` on 27 December passed `npm ci` and `npx tsc --noEmit` but failed inside Gradle while Expo reported degraded performance (intermittent dependency download failures on `status.expo.dev`). All other 7 of 8 checks on `2837cd5` passed (`CI & Deploy`, EC2 deploy, Gitleaks, both Vercel sites).
 2. README.md and most of docs/ are outdated.
-3. `TEST_CONTACTS` and `GOOGLE_MAPS_API_KEY` are missing. `LANGFUSE_PUBLIC_KEY` holds a wrong value (the right one starts with `pk-lf-`).
+3. `GOOGLE_MAPS_API_KEY` is missing. `TEST_CONTACTS` is set in GitHub Secrets (replace with real Twilio-verified test phones if still using placeholder numbers). `LANGFUSE_PUBLIC_KEY` should be verified/fixed (the right one starts with `pk-lf-`), and check that a public trace link opens in an incognito window without signing in.
 4. The type shown before the citizen says yes can differ from the filed type; such cases are held for an officer.
 5. In the phone code: SMS or calls can repeat if saving fails, and two requests can answer 500. Disputes are not limited. Another person's name typed in a complaint is not hidden.
 6. Videos from citizens are not built.
@@ -120,7 +120,7 @@ GitHub is enough to develop and go live. Ask Atharv for others only when needed:
 ## Next tasks
 
 1. Get a green Android build and install it.
-2. Add the missing keys and fix `LANGFUSE_PUBLIC_KEY`.
+2. Add `GOOGLE_MAPS_API_KEY`, replace `TEST_CONTACTS` with real verified test numbers if needed, verify/fix `LANGFUSE_PUBLIC_KEY`, and open one public Langfuse trace link in an incognito window to confirm no login is required.
 3. File up to 3 TEST complaints on the live site and follow one to closing.
 4. Update README.md and docs/.
 5. Incoming calls, then short videos.
