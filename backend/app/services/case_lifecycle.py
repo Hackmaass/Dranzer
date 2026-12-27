@@ -15,6 +15,9 @@ from app.services.stages import FIXED_STATUSES as FIXED_STATUSES
 from app.services.update_calls import call_by_itself
 from app.services.webhook_service import COMPLETED, active_work_orders, dispatch_department_work_order
 
+MAX_DISPUTES = 5
+
+
 class LifecycleError(ValueError):
     """The change would break a rule. The message is safe to show to the person."""
 
@@ -110,6 +113,10 @@ def reopen_for_citizen(
     grievance_id = case["grievance_id"]
     if case["status"] == "Disputed" and case.get("dispute_reason") == reason:
         return case  # The same request again, for example after a lost connection.
+    if int(case.get("dispute_count") or 0) >= MAX_DISPUTES:
+        raise LifecycleError(
+            f"This case has already been reopened {MAX_DISPUTES} times. Please wait for an officer to review it directly."
+        )
     count = int(case.get("dispute_count") or 0) + 1
     with repo.transaction():
         updated = repo.update_grievance(

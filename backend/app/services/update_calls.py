@@ -102,7 +102,10 @@ def call(repo: DatabaseRepository, settings: Settings, case: dict[str, Any]) -> 
     if reason:
         raise CallRefused(reason)
     gid, language, ask = case["grievance_id"], in_words(case), question_of(case)
-    words = "\n".join(words_of(case, repo.get_category(case["category_id"]), language))
+    category = repo.get_category(case["category_id"])
+    if not category:
+        raise CallRefused("The complaint type could not be found, so nobody was called.")
+    words = "\n".join(words_of(case, category, language))
     key = f"{gid}:{CHANNEL}:{stage_of(case)}:{ask}:{int(case.get('dispute_count') or 0)}"
     with repo.transaction():
         # Saved before it rings, so a crash or a second press can never call twice.
@@ -112,6 +115,8 @@ def call(repo: DatabaseRepository, settings: Settings, case: dict[str, Any]) -> 
         )
         if not row:
             row = repo.get_notification(dedupe_key=key)
+            if not row:
+                raise CallRefused("Could not confirm the call record. Please try again in a moment.")
             did_not_arrive = was_refused(row["status"]) or row["status"] in (NOT_REACHED, FAILED)
             if not (did_not_arrive and settings.is_live and repo.update_notification_status(str(row["id"]), PENDING, only_from=row["status"])):
                 raise CallRefused("The citizen was already called about this. After the next change you can call again.")
@@ -160,7 +165,10 @@ def _ring(repo: DatabaseRepository, settings: Settings, row: dict[str, Any], pho
     except Exception as exc:
         logger.error("Update call %s could not start (%s)", call_id, type(exc).__name__)
         outcome = FAILED
-    repo.update_notification_status(call_id, outcome, only_from=PENDING)
+    try:
+        repo.update_notification_status(call_id, outcome, only_from=PENDING)
+    except Exception as exc:
+        logger.error("Could not save outcome for update call %s (%s)", call_id, type(exc).__name__)
 
 
 # ------------------------------------------------------------------ the sound

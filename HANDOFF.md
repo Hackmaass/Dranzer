@@ -46,7 +46,7 @@ Install Git, [uv](https://docs.astral.sh/uv/) and [Node 22 or newer](https://nod
 2. README.md and most of docs/ are outdated.
 3. `GOOGLE_MAPS_API_KEY` is missing. `TEST_CONTACTS` is set in GitHub Secrets (replace with real Twilio-verified test phones if still using placeholder numbers). `LANGFUSE_PUBLIC_KEY` should be verified/fixed (the right one starts with `pk-lf-`), and check that a public trace link opens in an incognito window without signing in.
 4. The type shown before the citizen says yes can differ from the filed type; such cases are held for an officer.
-5. In the phone code: SMS or calls can repeat if saving fails, and two requests can answer 500. Disputes are not limited. Another person's name typed in a complaint is not hidden.
+5. Fixed on 27 Dec: citizen disputes are now capped at `MAX_DISPUTES = 5` (idempotent retry still allowed, 6th returns 409), and `update_calls` now handles missing categories, dedupe races, and post-Twilio status DB errors without 500s or unhandled thread crashes. Still open: SMS/calls could repeat if saving fails before Twilio returns, and arbitrary third-party names typed in free text are not always redacted (only known names/phones/emails and common self-introduction patterns).
 6. Videos from citizens are not built.
 
 ## Keys (GitHub, Settings, Secrets and variables, Actions). Never write a value in a file.

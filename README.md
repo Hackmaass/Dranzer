@@ -2,7 +2,7 @@
   <img src="citizen-app/assets/nivaran-logo.png" alt="Nivaran logo" width="88" />
 </p>
 
-> **Current state:** read [HANDOFF.md](HANDOFF.md). Parts of this page still describe the older form-based version.
+> **Quick start (one command, no keys or DB needed):** `uv run start.py` — see [HANDOFF.md](HANDOFF.md) for current architecture, live links, and remaining items, and [DEMO_SCRIPT.md](docs/harness/DEMO_SCRIPT.md) for the 4-minute demo. Some deeper sections below still reference the earlier form-based endpoints kept for compatibility.
 
 <h1 align="center">Nivaran</h1>
 
