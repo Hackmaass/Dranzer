@@ -2,7 +2,7 @@
   <img src="citizen-app/assets/nivaran-logo.png" alt="Nivaran logo" width="88" />
 </p>
 
-> **Quick start (one command, no keys or DB needed):** `uv run start.py` — see [HANDOFF.md](HANDOFF.md) for current architecture, live links, and remaining items, and [DEMO_SCRIPT.md](docs/harness/DEMO_SCRIPT.md) for the 4-minute demo. Some deeper sections below still reference the earlier form-based endpoints kept for compatibility.
+> **Hand-over guide:** start with [HANDOFF.md](HANDOFF.md). All 8 checks on `main` (`f5d2ddf`) pass — including the live server, both websites, and the Android APK build (QR code below).
 
 <h1 align="center">Nivaran</h1>
 
@@ -18,11 +18,14 @@
 </p>
 
 <p align="center">
-  <a href="https://nivaran-command-centre.vercel.app"><b>Live dashboard</b></a> ·
+  <a href="https://nivaran-nanded.vercel.app"><b>Citizen web app</b></a> ·
+  <a href="https://expo.dev/accounts/atharvchaskar/projects/nivaran-citizen/builds/21b632b9-069a-4c83-adc5-5bec751408cf"><b>Android APK</b></a> ·
+  <a href="https://nivaran-command-centre.vercel.app"><b>Officer dashboard</b></a> ·
   <a href="#architecture">Architecture</a> ·
   <a href="#safety-and-privacy">Safety</a> ·
   <a href="#integrations-and-mock-apis">Integrations</a> ·
   <a href="#run-it-on-your-computer">Run it</a> ·
+  <a href="#android-app-development-build--install">Android</a> ·
   <a href="#api">API</a> ·
   <a href="#tests-and-measurements">Tests</a> ·
   <a href="#deploy-and-operate">Deploy</a> ·
@@ -103,8 +106,8 @@ flowchart LR
 | Officer dashboard, [`admin-web/`](admin-web) | React 19, Vite, Tailwind CSS, Leaflet | Complaints, decisions, delays, map and decision log, updated live |
 | Backend, [`backend/`](backend) | Python 3.12, FastAPI, LangGraph | Login, rules, the five-step pipeline, all APIs |
 | Database, [`database/`](database) | PostgreSQL with pgvector | Cases, contact details, decision log and text vectors in one place |
-| Reading and comparing | Gemini 3.5 Flash-Lite, Gemini Embedding 2 | Reads text, photos and voice; finds similar reports |
-| Speech | Sarvam. Backup: Gemini, ElevenLabs and the phone's own voice | Listens and speaks |
+| Reading, sorting and comparing | Sarvam Prism (danger & sorting), Sarvam-105B (chat replies), Gemini 3.5 Flash-Lite & Embedding 2 | Sorts complaints, reads photos, writes officer explanations, finds similar reports |
+| Speech | Sarvam Saaras & Bulbul. Backup: Gemini, ElevenLabs and the phone's own voice | Listens and speaks in Marathi, Hindi and English |
 | Traces | Langfuse | Shows what the system decided and why, without the citizen's words |
 
 ### From report to closed case
@@ -279,8 +282,10 @@ GitHub also scans the whole history for secrets before every deploy.
 | Marathi, Hindi and English speech | `SARVAM_API_KEY` is set | Gemini listens, the phone's own voice speaks |
 | Phone login | Twilio Verify keys are set | People continue without a number |
 | Department work orders | `WORK_ORDER_WEBHOOK_URL` and its secret are set | Recorded as `SIMULATED_SENT` |
-| WhatsApp, SMS and calls | `NOTIFICATION_MODE=live` and the provider's keys are set | Recorded as `SIMULATED_SENT` |
-| Email | Never | Always simulated |
+| WhatsApp | Button opens a pre-filled message for the officer to send | Always assisted manually |
+| Update calls (Twilio + Sarvam) | `NOTIFICATION_MODE=live`, Twilio call keys, and recipient in `TEST_CONTACTS` | Recorded as `SIMULATED_SENT` |
+| Work-order email (Gmail) | `NOTIFICATION_MODE=live`, `GMAIL_ADDRESS`, `GMAIL_APP_PASSWORD`, and `WORK_ORDER_EMAIL_TO` | Recorded as `SIMULATED_SENT` |
+| Area name from GPS | `GOOGLE_MAPS_API_KEY` is set | Taluka/landmark only ("Open in Google Maps" still works) |
 | Decision traces | Langfuse keys are set | Local trace numbers only |
 
 `GET /api/health` shows which services are on. The departments, contacts and 800 past complaints are the organisers'
@@ -427,9 +432,17 @@ The citizen app is built with **Expo SDK 58**, **React Native**, and **TypeScrip
 - Scan the QR code shown in the terminal. Use any fake phone number and code `123456`.
 
 **2. Install the built APK on an Android phone (no Expo account needed):**
-- Open GitHub → **Actions** → **Android APK Build (Expo EAS)** → newest green run, **or** open the [Expo builds page](https://expo.dev/accounts/atharvchaskar/projects/nivaran-citizen/builds).
-- Open the install link from the end of the run log on your phone and download the `.apk`.
-- If Android warns about an unknown app, tap **Settings** → allow this source → go back → **Install**.
+
+<table>
+  <tr>
+    <td><img src="docs/images/android-qr.png" alt="QR code to install the Nivaran Android APK" width="140" /></td>
+    <td>
+      Scan the QR code or open the latest build on your phone:<br />
+      <a href="https://expo.dev/accounts/atharvchaskar/projects/nivaran-citizen/builds/21b632b9-069a-4c83-adc5-5bec751408cf"><b>expo.dev/…/builds/21b632b9-069a-4c83-adc5-5bec751408cf</b></a><br /><br />
+      You can also find newer builds under GitHub → <b>Actions</b> → <b>Android APK Build (Expo EAS)</b> or the <a href="https://expo.dev/accounts/atharvchaskar/projects/nivaran-citizen/builds">Expo builds page</a>. If Android warns about an unknown app, tap <b>Settings</b> → allow this source → go back → <b>Install</b>.
+    </td>
+  </tr>
+</table>
 
 **3. Build a new APK:**
 - Automatically runs whenever changes under `citizen-app/**` are merged into `main`.
@@ -476,8 +489,10 @@ sign-in token as `Authorization: Bearer <token>`.
 | Purpose | Main endpoints | Who |
 |---|---|---|
 | Sign in | `POST /api/auth/citizen/anonymous`, `…/otp/start`, `…/otp/verify`, `POST /api/auth/officer/login` | Everyone |
-| Report | `POST /api/media/upload`, `POST /api/grievances/intake-draft`, `POST /api/grievances` | Citizen |
-| Follow | `GET /api/grievances/my`, `GET /api/grievances/{id}`, `POST /api/grievances/{id}/dispute` (confirm the repair or reopen the case), `POST /api/tts` | Citizen |
+| Citizen chat | `POST /api/chat` (primary text/voice/photo/location chat + confirmations) | Citizen |
+| Report (compatibility) | `POST /api/media/upload`, `POST /api/grievances/intake-draft`, `POST /api/grievances` | Citizen |
+| Follow | `GET /api/grievances/my`, `GET /api/grievances/{id}`, `POST /api/grievances/{id}/dispute` (confirm or reopen; max 5 disputes), `POST /api/tts` | Citizen |
+| Update calls | `GET /api/calls/sounds/{name}.mp3`, `POST /api/calls/{id}/answer`, `POST /api/calls/{id}/ended` | Twilio (signed) |
 | Work on a case | `GET /api/admin/queue`, `PATCH /api/grievances/{id}/status`, `…/assign`, `…/category`, `…/field-worker`, `POST …/notify` | Officer |
 | Work in the field | `GET /api/field/cases`, `POST /api/field/cases/{id}/start`, `…/done` | Field worker |
 | Make logins | `GET` and `POST /api/admin/officers`, `PATCH …/{id}`, `POST …/{id}/password` | Head of the district |
@@ -590,11 +605,11 @@ docs/            Guides and status
 
 ## Known limits
 
-- No real WhatsApp message, SMS, call or department system has been used yet.
-- Speech was tested with computer-made voices, not with real people.
+- Live calls and work-order emails stay in `NOTIFICATION_MODE=mock` until the owner enables `live`. Only SMS login codes are live.
+- Speech was tested with computer-made voices, not yet with real people; the Android APK still needs hands-on phone testing.
 - Personal details are removed from text only. A voice recording or photo reaches the AI services with everything that
-  can be heard or seen in it, and the name of a third person in the text is not recognised.
-- A dispute is not yet checked by a different officer.
+  can be heard or seen in it, and the name of a third person in free text is not always redacted.
+- Repeated citizen disputes are capped at 5 per case (`MAX_DISPUTES = 5`), but a dispute is not yet assigned to a different officer.
 - The backend runs as one process on one server.
 
 The full list, with the test behind each finished item, is in [docs/BACKEND_STATUS.md](docs/BACKEND_STATUS.md).
