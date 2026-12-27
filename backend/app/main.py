@@ -16,6 +16,7 @@ import psycopg
 from app.config import Settings, get_settings
 from app.db import DatabaseRepository, get_repo
 from app.routers.admin import router as admin_router
+from app.routers.chat import router as chat_router
 from app.routers.grievances import router as grievances_router
 from app.routers.media import router as media_router
 from app.routers.reference import router as reference_router
@@ -79,8 +80,9 @@ async def lifespan(app: FastAPI):
                         uploaded_ttl_seconds=cfg.unattached_attachment_ttl_seconds,
                         claiming_ttl_seconds=cfg.stale_claiming_attachment_ttl_seconds,
                     )
-                except Exception:
-                    pass
+                    await asyncio.to_thread(repo.purge_old_chats, days=cfg.chat_keep_days)
+                except Exception as exc:
+                    logger.error("Cleaning up failed (%s)", type(exc).__name__)
 
     if int(cfg.sla_sweep_interval_seconds) > 0:
         sweeper_task = asyncio.create_task(_sla_sweep_loop())
@@ -179,6 +181,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
 
     app.include_router(reference_router)
     app.include_router(media_router)
+    app.include_router(chat_router)
     app.include_router(grievances_router)
     app.include_router(admin_router)
     app.include_router(webhooks_router)

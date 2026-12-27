@@ -21,3 +21,6 @@ or continue someone else's chat; a lost connection can continue; an unverified n
 **Check.** The four checks.
 
 **Done when.** A test files a complaint in Marathi with four messages and follows it to "closed" inside the chat.
+
+**Result (27 December).** 98 chat tests, also on PostgreSQL. `scripts/chat_conversations.py` holds 30 conversations with
+the real models: 29 end as expected, the last one goes to an officer. Reply time: middle 0.8 s, 95 % 4.9 s (filing).

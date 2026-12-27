@@ -64,19 +64,44 @@ def use_fake_gemini(
     return prompts
 
 
-def prism(choice: str = "none", sure: float = 0.95, **yes: float) -> Callable[[dict[str, Any]], dict[str, Any]]:
-    """Answers of Sarvam Prism: one type, and the named questions with a high answer. Everything else is "no"."""
+def prism(choice: str = "none", sure: float = 0.95, **by_name: Any) -> Callable[[dict[str, Any]], dict[str, Any]]:
+    """Answers of Sarvam Prism: one type, and the named questions with a high answer. Everything else is "no".
+
+    A name with a word, for example ``intent="yes"``, is the choice for the question of that name.
+    """
 
     def reply(body: dict[str, Any]) -> dict[str, Any]:
         answers: dict[str, Any] = {}
         for name, question in body["questions"].items():
             if question["type"] == "choice":
-                answers[name] = {"type": "choice", "choice": choice, "confidence": sure, "probabilities": {choice: sure}}
+                picked = by_name.get(name, choice)
+                answers[name] = {"type": "choice", "choice": picked, "confidence": sure, "probabilities": {picked: sure}}
             else:
-                answers[name] = {"type": "noul", "noul": yes.get(name, 0.03)}
+                answers[name] = {"type": "noul", "noul": by_name.get(name, 0.03)}
         return {"answers": answers}
 
     return reply
+
+
+def brain(**sentences: dict[str, Any]) -> Callable[[dict[str, Any]], dict[str, Any]]:
+    """Prism that knows a few sentences. Each value holds ``words`` (a part of the message) and its answers."""
+
+    def reply(body: dict[str, Any]) -> dict[str, Any]:
+        said = body["state"].rsplit("The person answered:", 1)[-1]
+        for known in sentences.values():
+            if known["words"] in said:
+                answers = {k: v for k, v in known.items() if k not in {"words", "type"}}
+                return prism(known.get("type", "none"), **answers)(body)
+        return prism(intent="answer")(body)
+
+    return reply
+
+
+def wrote(**lines: str) -> dict[str, Any]:
+    """What a chat model of Sarvam returns: one labelled line for each thing we asked."""
+    parts = {"what": "-", "place": "-", "since": "-", "say": "-", "ask": "-", **lines}
+    text = "\n".join(f"{name.upper()}: {value}" for name, value in parts.items())
+    return {"choices": [{"message": {"role": "assistant", "content": text}}]}
 
 
 def use_fake_sarvam(monkeypatch: Any, settings: Any, **replies: Any) -> list[tuple[str, dict[str, Any]]]:

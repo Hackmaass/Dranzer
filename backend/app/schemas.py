@@ -171,6 +171,88 @@ class IntakeDraftResponse(BaseModel):
     )
 
 
+class ChatRequest(Incoming):
+    """One message of the citizen: words, a recording, a photo, a tapped button or a place."""
+
+    message_id: str = Field(min_length=8, max_length=64)  # Made by the app. The same one again is the same message.
+    language: Literal["en", "mr", "hi"] = "mr"
+    text: Annotated[str, StringConstraints(strip_whitespace=True, max_length=4000)] = ""
+    audio_base64: str | None = Field(default=None, max_length=8_000_000)
+    audio_mime_type: str | None = Field(default=None, max_length=60)
+    audio_seconds: float | None = Field(default=None, ge=0, le=120)
+    attachment_id: str | None = Field(default=None, max_length=64)
+    button: str | None = Field(default=None, max_length=80)
+    lat: Latitude | None = None
+    lng: Longitude | None = None
+    place_refused: bool = False  # The phone could not or may not give its place.
+    speak: bool = False  # Also send the answer as sound.
+
+    @model_validator(mode="after")
+    def _says_something(self) -> "ChatRequest":
+        if not (self.text or self.audio_base64 or self.attachment_id or self.button):
+            raise ValueError("Send words, a recording, a photo or a button.")
+        return self
+
+
+class ChatButton(BaseModel):
+    id: str
+    label: str
+
+
+class ChatHelp(BaseModel):
+    number: str
+    label: str
+
+
+class ChatDraft(BaseModel):
+    """What the helper wrote down. Nothing is filed before the person says yes to it."""
+
+    what: str
+    place: str
+    taluka: str  # In the person's language.
+    taluka_id: str
+    since: str
+    photo: bool
+    name_hidden: bool
+    private: bool
+
+
+class ChatCase(BaseModel):
+    grievance_id: str
+    stage: Literal["received", "working", "fixed", "closed", "reopened"]
+    service: str
+    due: str
+    late: bool
+
+
+class ChatMessage(BaseModel):
+    id: str
+    sender: Literal["me", "helper"] = Field(alias="from")
+    at: datetime
+    text: str
+    say: str | None = None  # What the voice reads, when that is more than the text.
+    voice: bool = False
+    photo: bool = False
+    buttons: list[ChatButton] = Field(default_factory=list)
+    needs: Literal["location"] | None = None
+    help: list[ChatHelp] = Field(default_factory=list)
+    draft: ChatDraft | None = None
+    case: ChatCase | None = None
+
+
+class ChatSpeech(BaseModel):
+    audio_base64: str
+    mime_type: str
+
+
+class ChatHistory(BaseModel):
+    messages: list[ChatMessage]
+
+
+class ChatTurn(ChatHistory):
+    speech: ChatSpeech | None = None
+
+
 class GrievanceSubmitRequest(Incoming):
     raw_complaint_text: ComplaintText
     english_complaint_text: ComplaintText

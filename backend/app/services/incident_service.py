@@ -14,6 +14,7 @@ from typing import Any
 import unicodedata
 
 from app.services.district import DISTRICT
+from app.services.geo_service import PLACE_NOT_TOLD, PLACE_ON_MAP
 from app.services.routing_service import concepts_in
 
 _DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
@@ -81,6 +82,8 @@ def _sound(word: str) -> str:
 
 
 def _names(case: dict[str, Any]) -> set[str]:
+    if case.get("broad_location_locality") == PLACE_ON_MAP:
+        return set()  # Our own words, not a name.
     locality = str(case.get("broad_location_locality") or "").lower()
     for pattern in _LANDMARK_RE.values():
         locality = pattern.sub(" ", locality)
@@ -157,6 +160,8 @@ def _alike(new: dict[str, Any], old: dict[str, Any]) -> float:
 def same_incident(new: dict[str, Any], old: dict[str, Any], *, threshold: float) -> bool:
     if new["department_id"] != old["department_id"]:
         return False
+    if PLACE_NOT_TOLD in (new.get("broad_location_locality"), old.get("broad_location_locality")):
+        return False  # Two unknown places are not the same place.
     place = compare_places(new, old)
     if place.value == "different":
         return False

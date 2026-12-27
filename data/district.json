@@ -4,21 +4,21 @@
   "map_center": [19.1383, 77.45],
   "max_km_from_taluka": 40,
   "talukas": [
-    {"name": "Nanded", "local_name": "नांदेड", "lat": 19.1383, "lng": 77.321},
+    {"name": "Nanded", "local_name": "नांदेड", "also": ["nander"], "lat": 19.1383, "lng": 77.321},
     {"name": "Ardhapur", "local_name": "अर्धापूर", "lat": 19.2886, "lng": 77.3819},
     {"name": "Mudkhed", "local_name": "मुदखेड", "lat": 19.1674, "lng": 77.515},
     {"name": "Bhokar", "local_name": "भोकर", "lat": 19.2175, "lng": 77.6744},
     {"name": "Biloli", "local_name": "बिलोली", "lat": 18.7717, "lng": 77.7279},
-    {"name": "Degloor", "local_name": "देगलूर", "lat": 18.5484, "lng": 77.5734},
+    {"name": "Degloor", "local_name": "देगलूर", "also": ["deglur", "देगलुर"], "lat": 18.5484, "lng": 77.5734},
     {"name": "Kandhar", "local_name": "कंधार", "lat": 18.8806, "lng": 77.1945},
-    {"name": "Loha", "local_name": "लोहा", "lat": 18.9531, "lng": 77.1101},
-    {"name": "Naigaon", "local_name": "नायगाव", "lat": 18.8592, "lng": 77.503},
+    {"name": "Loha", "local_name": "लोहा", "also": ["लोह्या"], "lat": 18.9531, "lng": 77.1101},
+    {"name": "Naigaon", "local_name": "नायगाव", "also": ["naygaon", "naigav"], "lat": 18.8592, "lng": 77.503},
     {"name": "Hadgaon", "local_name": "हदगाव", "lat": 19.4937, "lng": 77.665},
-    {"name": "Kinwat", "local_name": "किनवट", "lat": 19.6317, "lng": 78.2036},
-    {"name": "Mahur", "local_name": "माहूर", "lat": 19.8325, "lng": 77.9163},
+    {"name": "Kinwat", "local_name": "किनवट", "also": ["kinvat"], "lat": 19.6317, "lng": 78.2036},
+    {"name": "Mahur", "local_name": "माहूर", "also": ["mahurgad", "माहूरगड"], "lat": 19.8325, "lng": 77.9163},
     {"name": "Dharmabad", "local_name": "धर्माबाद", "lat": 18.8981, "lng": 77.8481},
     {"name": "Umri", "local_name": "उमरी", "lat": 19.0487, "lng": 77.6908},
-    {"name": "Himayatnagar", "local_name": "हिमायतनगर", "lat": 19.3738, "lng": 77.9598},
+    {"name": "Himayatnagar", "local_name": "हिमायतनगर", "also": ["himayat nagar", "हिमायत नगर"], "lat": 19.3738, "lng": 77.9598},
     {"name": "Mukhed", "local_name": "मुखेड", "lat": 18.7042, "lng": 77.3672}
   ]
 }

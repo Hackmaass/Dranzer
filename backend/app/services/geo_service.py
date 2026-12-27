@@ -3,11 +3,20 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import logging
 import math
 import re
 
+import httpx
+
+from app.config import Settings
+from app.services.ai_client import guarded
 from app.services.district import DISTRICT
 
+# Written instead of a guess when the person could not name the place. An officer has to ask.
+PLACE_NOT_TOLD = "Only the taluka is known"
+PLACE_ON_MAP = "The exact place is on the map"
+logger = logging.getLogger(__name__)
 TALUKA_CENTROIDS = DISTRICT.centroids
 NANDED_TALUKA_CENTROIDS = TALUKA_CENTROIDS  # Older name, still used by scripts and tests.
 MAX_KM_FROM_TALUKA = DISTRICT.max_km_from_taluka
@@ -65,6 +74,26 @@ def find_taluka(taluka: str | None, lat: float | None, lng: float | None) -> str
 def local_coordinates(lat: float | None, lng: float | None) -> tuple[float | None, float | None]:
     """A phone that reports a place far from the district is wrong or pretending. The named place is used instead."""
     return (lat, lng) if find_taluka(None, lat, lng) else (None, None)
+
+
+def area_name(settings: Settings, lat: float, lng: float, language: str) -> str | None:
+    """The name Google Maps has for this spot, or None. Never call it for an anonymous or private case."""
+    if not settings.has_google_maps:
+        return None
+    try:
+        reply = guarded("google-maps", lambda: httpx.get(
+            "https://maps.googleapis.com/maps/api/geocode/json",
+            params={"latlng": f"{lat:.6f},{lng:.6f}", "language": language, "key": settings.google_maps_api_key.strip()},
+            timeout=2.0,
+        ).raise_for_status().json())
+        parts = [part for result in reply.get("results", []) for part in result.get("address_components", [])]
+        for kind in ("neighborhood", "sublocality_level_2", "sublocality_level_1", "sublocality", "locality"):
+            name = next((str(part["long_name"]) for part in parts if kind in part.get("types", [])), "")
+            if name:
+                return name[:80]
+    except Exception as exc:  # The message holds the address with the key, so only the type is logged.
+        logger.warning("Google Maps did not name the place (%s)", type(exc).__name__)
+    return None
 
 
 def nearest_taluka(lat: float, lng: float) -> str:

@@ -41,6 +41,11 @@ _ANSWER = {
 }
 
 
+def asks_for_office(text: str) -> bool:
+    """"Which department looks after water complaints?" Also when the word complaint is in it."""
+    return bool(len(text.split()) <= 12 and _QUESTION.search(text)) and "how" not in text.lower() and "किती" not in text and "कितने" not in text
+
+
 def _is_plain_question(text: str) -> bool:
     text = text.strip()
     sentences = [part for part in re.split(r"[.?!।\n]+", text) if part.strip()]

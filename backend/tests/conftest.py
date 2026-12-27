@@ -88,10 +88,19 @@ def repo(settings: Settings, request: pytest.FixtureRequest):
         with store._pool.connection() as conn:
             conn.execute(
                 "TRUNCATE grievances, citizen_vault, citizen_accounts, duplicate_groups, work_orders, audit_logs,"
-                " notifications_outbox, media_attachments, submission_keys, supervisor_alerts CASCADE"
+                " notifications_outbox, media_attachments, submission_keys, supervisor_alerts, citizen_chats CASCADE"
             )
     yield store
     store.close()
+
+
+@pytest.fixture(autouse=True)
+def _finish_background_work(monkeypatch: pytest.MonkeyPatch):
+    """The chat sorts a complaint while the person reads the summary. That must end before the stand-ins go away."""
+    yield
+    from app.services.chat_service import finish_background_work
+
+    finish_background_work()
 
 
 @pytest.fixture()

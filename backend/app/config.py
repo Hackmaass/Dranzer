@@ -48,7 +48,7 @@ class Settings(BaseSettings):
     media_upload_window_seconds: int = 300
     # Calls that spend Gemini, Sarvam or ElevenLabs credit. The network limit is higher because
     # many people can share one address (public Wi-Fi, mobile networks).
-    ai_requests_per_user: int = 30
+    ai_requests_per_user: int = 60  # A person who talks with the helper sends about one message every ten seconds.
     ai_requests_per_network: int = 300
     ai_requests_window_seconds: int = 300
     max_unattached_attachments_per_user: int = 5
@@ -89,6 +89,14 @@ class Settings(BaseSettings):
     # Sarvam speech in and out (Marathi, Hindi, English)
     sarvam_api_key: str = ""
     sarvam_timeout_seconds: float = 12.0
+
+    # The citizen chat. Which model words the replies first ("sarvam" or "gemini"); the other one helps when it is slow.
+    chat_writer: str = "sarvam"
+    chat_writer_seconds: float = 3.5
+    chat_keep_days: int = 90  # A conversation that nobody continued is deleted after this time.
+
+    # Google Maps: names the area of a GPS point. The chat works without it.
+    google_maps_api_key: str = ""
 
     # ElevenLabs TTS
     elevenlabs_api_key: str = ""
@@ -145,6 +153,10 @@ class Settings(BaseSettings):
     @property
     def has_sarvam(self) -> bool:
         return bool(self.sarvam_api_key.strip()) and not is_placeholder_secret(self.sarvam_api_key)
+
+    @property
+    def has_google_maps(self) -> bool:
+        return bool(self.google_maps_api_key.strip()) and not is_placeholder_secret(self.google_maps_api_key)
 
     @property
     def has_elevenlabs(self) -> bool:

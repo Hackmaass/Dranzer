@@ -6,6 +6,7 @@ from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from contextvars import ContextVar, copy_context
+from functools import lru_cache
 import threading
 import time
 from typing import Any, TypeVar
@@ -73,6 +74,7 @@ def provider_health() -> dict[str, Any]:
 def reset_providers() -> None:
     with _lock:
         _breakers.clear()
+    _shared_client.cache_clear()
 
 
 class _GuardedModels:
@@ -111,5 +113,11 @@ class GeminiClient:
         self.models = _GuardedModels(self._client.models, settings.gemini_timeout_seconds)
 
 
+@lru_cache(maxsize=4)
+def _shared_client(api_key: str, seconds: float) -> GeminiClient:
+    return GeminiClient(Settings.model_construct(gemini_api_key=api_key, gemini_timeout_seconds=seconds))
+
+
 def gemini_client(settings: Settings) -> GeminiClient | None:
-    return GeminiClient(settings) if settings.has_gemini else None
+    """One client for everybody: opening a new connection for each call can cost seconds."""
+    return _shared_client(settings.gemini_api_key, settings.gemini_timeout_seconds) if settings.has_gemini else None

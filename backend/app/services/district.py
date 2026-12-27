@@ -18,6 +18,7 @@ class DistrictName(BaseModel):
 class Taluka(BaseModel):
     name: str = Field(min_length=1)
     local_name: str = Field(min_length=1)
+    also: list[str] = Field(default_factory=list, exclude=True)  # Other ways people write it.
     lat: float = Field(ge=-90, le=90)
     lng: float = Field(ge=-180, le=180)
 

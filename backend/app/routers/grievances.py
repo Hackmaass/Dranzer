@@ -54,7 +54,12 @@ from app.services.case_lifecycle import (
 )
 from app.services.follow_up import NOT_HEARD, follow_up_question, heard_nothing
 from app.services.holds import INTEGRITY_HOLD, released_reason, visible_department, waits_for_supervisor
-from app.services.geo_service import find_taluka, local_coordinates, resolve_location_with_privacy
+from app.services.geo_service import (
+    PLACE_NOT_TOLD,
+    find_taluka,
+    local_coordinates,
+    resolve_location_with_privacy,
+)
 from app.services.idempotency import IdempotencyStore
 from app.services.media_service import ALLOWED_IMAGE_TYPES, decode_audio_payload
 from app.services.priority_service import explain_priority
@@ -77,7 +82,7 @@ from app.services.notification_service import (
 )
 
 from app.services.sarvam_service import transcribe
-from app.services.sorting_service import Reading, check_danger, read_words
+from app.services.sorting_service import Danger, Reading, check_danger, read_words
 from app.services.webhook_service import active_work_orders, dispatch_department_work_order
 
 logger = logging.getLogger(__name__)
@@ -97,7 +102,7 @@ def _own_name(user: AuthenticatedUser) -> str | None:
     return None if user.display_name in _GENERIC_NAMES else user.display_name
 
 
-def _resolve_owned_attachment(
+def resolve_owned_attachment(
     repo: DatabaseRepository,
     attachment_id: str,
     user: AuthenticatedUser,
@@ -172,7 +177,7 @@ def create_intake_draft(
     img_bytes: bytes | None = None
     img_mime: str | None = None
     if body.attachment_id:
-        attachment = _resolve_owned_attachment(repo, body.attachment_id, user, claim=False)
+        attachment = resolve_owned_attachment(repo, body.attachment_id, user, claim=False)
         img_bytes = repo.read_attachment_bytes(
             attachment["storage_backend"], attachment["object_key"]
         )
@@ -342,14 +347,14 @@ def submit_confirmed_grievance(
     """Create one ticket. The same Idempotency-Key from the same citizen returns the same ticket."""
     body.geo_lat, body.geo_lng = local_coordinates(body.geo_lat, body.geo_lng)
     if not idempotency_key:
-        return _create_grievance(body, user, cfg, repo)
+        return create_grievance(body, user, cfg, repo)
     created: list[dict] = []
 
     def create() -> str:
         earlier = repo.find_submission(user.user_id, idempotency_key)  # Survives a server restart.
         if earlier:
             return earlier
-        created.append(_create_grievance(body, user, cfg, repo, submission_key=(user.user_id, idempotency_key)))
+        created.append(create_grievance(body, user, cfg, repo, submission_key=(user.user_id, idempotency_key)))
         return str(created[0]["grievance_id"])
 
     store: IdempotencyStore = request.app.state.submit_idempotency
@@ -362,7 +367,8 @@ def submit_confirmed_grievance(
     return existing
 
 
-def _create_grievance(*args: Any, **kwargs: Any) -> dict:
+def create_grievance(*args: Any, **kwargs: Any) -> dict:
+    """The one way to file a complaint, for the older form and for the chat. Arguments: see ``_file_grievance``."""
     cfg: Settings = args[2]
     with time_budget(cfg.ai_submission_seconds):
         return _file_grievance(*args, **kwargs)
@@ -374,8 +380,15 @@ def _file_grievance(
     cfg: Settings,
     repo: DatabaseRepository,
     submission_key: tuple[str, str] | None = None,
+    *,
+    place_known: bool = True,
+    known_danger: Danger | None = None,
 ) -> dict:
-    """Confirm citizen draft, isolate PII in citizen_vault, and run LangGraph pipeline."""
+    """Confirm citizen draft, isolate PII in citizen_vault, and run LangGraph pipeline.
+
+    ``place_known=False``: the person was asked and could not name the place, so an officer has to find out.
+    ``known_danger``: found earlier in the conversation. It counts even if the check finds nothing this time.
+    """
     if not body.confirmed_by_citizen:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -438,6 +451,10 @@ def _file_grievance(
             english_text = str(fresh.get("english_complaint_text") or english_text)
             if not own_words and fresh["suggested_category_id"] == cat["category_id"]:
                 verified, sorted_by = float(fresh["confidence_score"]), cfg.gemini_model
+    danger = danger or known_danger or danger
+    if not place_known:
+        locality = PLACE_NOT_TOLD
+        verified = None if verified is None else min(verified, UNSURE)
     taluka = find_taluka(body.broad_location_taluka, body.geo_lat, body.geo_lng)
     if not taluka or len(locality) < 2:
         raise HTTPException(
@@ -464,7 +481,7 @@ def _file_grievance(
         )
 
     claimed_attachment = (
-        _resolve_owned_attachment(repo, body.attachment_id, user, claim=True)
+        resolve_owned_attachment(repo, body.attachment_id, user, claim=True)
         if body.attachment_id
         else None
     )
@@ -553,6 +570,7 @@ def _file_grievance(
                 "case_notes": {
                     "sorted_by": sorted_by,
                     **({"danger": list(danger.kinds)} if danger else {}),
+                    **({} if place_known else {"missing": ["place"]}),
                     # Only a hint for the officer. The AI never rejects or closes a complaint.
                     **({"suggestion": "NOT_A_COMPLAINT"} if joke and not (danger or route.hold_reason) else {}),
                 },
@@ -833,7 +851,7 @@ def update_grievance_status(
         )
 
     claimed_after = (
-        _resolve_owned_attachment(repo, body.after_attachment_id, officer, claim=True)
+        resolve_owned_attachment(repo, body.after_attachment_id, officer, claim=True)
         if body.after_attachment_id
         else None
     )

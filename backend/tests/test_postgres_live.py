@@ -59,13 +59,14 @@ def test_migrations_and_schema_file_give_the_same_database(postgres_url, empty_d
 
 
 def test_upgrading_a_running_system_keeps_its_data(empty_db, tmp_path):
-    """The live server is on migration 003 and already has messages."""
+    """The live server is on migration 004 and already has data."""
     import psycopg
 
     from scripts.run_migrations import MIGRATIONS_DIR, apply_migrations
 
     url = empty_db()
-    for path in sorted(MIGRATIONS_DIR.glob("00[123]_*.sql")):
+    files = sorted(MIGRATIONS_DIR.glob("*.sql"))
+    for path in files[:4]:
         shutil.copy(path, tmp_path)
     apply_migrations(url, tmp_path)
     with psycopg.connect(url) as conn:
@@ -78,7 +79,7 @@ def test_upgrading_a_running_system_keeps_its_data(empty_db, tmp_path):
         ):
             conn.execute(sql)
     applied, skipped = apply_migrations(url)
-    assert applied == ["004_delivery_and_alerts.sql"] and len(skipped) == 3
+    assert applied == [path.name for path in files[4:]] and len(skipped) == 4
     assert apply_migrations(url)[0] == [], "running it again changes nothing"
     with psycopg.connect(url) as conn:
         assert conn.execute("SELECT count(*) FROM categories").fetchone()[0] == 1

@@ -82,7 +82,7 @@ def _post(
 
 
 def decide(
-    settings: Settings, text: str, questions: dict[str, dict[str, Any]], *, seconds: float
+    settings: Settings, text: str, questions: dict[str, dict[str, Any]], *, seconds: float, provider: str = "sarvam-prism"
 ) -> dict[str, Any] | None:
     """Ask Sarvam Prism questions about a text. It only picks from the answers we allow; it writes nothing."""
     if not settings.has_sarvam or not text.strip():
@@ -90,7 +90,7 @@ def decide(
     payload = _post(
         settings,
         "v2/systemone",
-        provider="sarvam-prism",
+        provider=provider,
         seconds=seconds,
         json={"model": "sarvam-prism", "state": text, "questions": questions},
     )
@@ -117,10 +117,34 @@ def chosen(answers: dict[str, Any] | None, name: str) -> tuple[str | None, float
     return answer["choice"], _sure(answer.get("confidence"))
 
 
+def write(settings: Settings, prompt: str, *, seconds: float, longest: int = 300) -> str | None:
+    """A short text by Sarvam-105B. It keeps to simple labelled lines; its JSON is often broken."""
+    if not settings.has_sarvam:
+        return None
+    payload = _post(
+        settings,
+        "v1/chat/completions",
+        provider="sarvam-writer",
+        seconds=seconds,
+        json={
+            "model": "sarvam-105b",
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0.4,
+            "max_tokens": longest,
+            "reasoning_effort": None,
+        },
+    )
+    try:
+        text = (payload or {})["choices"][0]["message"]["content"]
+    except (KeyError, IndexError, TypeError):
+        return None
+    return text.strip() or None if isinstance(text, str) else None
+
+
 def transcribe(
     settings: Settings, audio: bytes, mime_type: str, language: str, *, seconds: float | None = None
 ) -> Heard | None:
-    """Turn a short recording into text, or None when it is too long, silent or the service fails."""
+    """Turn a short recording into text. Empty text means silence; None: too long, or the service is away."""
     if not settings.has_sarvam or len(audio) < 128 or mime_type not in _EXTENSIONS:
         return None
     if seconds is not None and seconds > MAX_CLIP_SECONDS:
@@ -136,10 +160,10 @@ def transcribe(
         },
         files={"file": (f"clip.{_EXTENSIONS[mime_type]}", audio, mime_type)},
     )
-    text = scrub_pii(str((payload or {}).get("transcript") or "")).strip()
-    if not text:
+    if payload is None:
         return None
-    spoken = str((payload or {}).get("language_code") or "").split("-")[0]
+    text = scrub_pii(str(payload.get("transcript") or "")).strip()
+    spoken = str(payload.get("language_code") or "").split("-")[0]
     return Heard(text, spoken if spoken in _LANGUAGES else None)
 
 
