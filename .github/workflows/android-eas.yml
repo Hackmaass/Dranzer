@@ -23,7 +23,8 @@ jobs:
   eas-build-android:
     name: Citizen app check & EAS Android APK
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # A free Expo build can wait in a queue for a long time before it starts.
+    timeout-minutes: 90
     defaults:
       run:
         working-directory: citizen-app
@@ -59,6 +60,8 @@ jobs:
           packager: npm
           token: ${{ secrets.EXPO_TOKEN }}
 
-      - name: Queue EAS Android preview APK build
+      # Waits for Expo to finish: this run is red when the build fails, and its log ends with the
+      # install link when it works. With --no-wait a "success" here only meant "queued".
+      - name: Build the Android APK on Expo
         if: steps.check_token.outputs.configured == 'true'
-        run: eas build --platform android --profile preview --non-interactive --no-wait
+        run: eas build --platform android --profile preview --non-interactive
