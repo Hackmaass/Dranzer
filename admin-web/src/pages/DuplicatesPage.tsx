@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { PageSkeleton } from "../components/ui";
+import { LoadFailed, PageSkeleton } from "../components/ui";
 import { api, type Category, type DuplicateGroup } from "../lib/api";
-import { formatStatusBadge } from "../lib/plainEnglish";
+import { formatStatusBadge, formatDay } from "../lib/plainEnglish";
 
 interface DuplicatesPageProps {
   token: string;
@@ -87,12 +87,7 @@ export function DuplicatesPage({
       </header>
 
       {failed ? (
-        <div className="panel p-6">
-          <p className="font-semibold">Similar reports could not be loaded.</p>
-          <button type="button" className="btn mt-4" onClick={() => void load()}>
-            Try again
-          </button>
-        </div>
+        <LoadFailed what="The similar reports" onRetry={() => void load()} />
       ) : groups?.length === 0 ? (
         <div className="panel p-6">
           <p className="font-semibold">No similar reports right now</p>
@@ -157,7 +152,7 @@ export function DuplicatesPage({
                       <span className="min-w-0">
                         <span className="block text-sm">{ticket.ai_summary}</span>
                         <span className="block text-xs text-slate-600">
-                          {ticket.grievance_id} · {new Date(ticket.created_at).toLocaleDateString("en-IN")}
+                          {ticket.grievance_id} · {formatDay(ticket.created_at)}
                         </span>
                       </span>
                       <span className={`tag justify-self-start ${status.className}`}>{status.label}</span>
@@ -165,7 +160,7 @@ export function DuplicatesPage({
                     <button
                       type="button"
                       className="btn shrink-0 max-sm:mb-4 max-sm:ml-6"
-                      aria-label={`Take ${ticket.grievance_id} out of this group`}
+                      aria-label={`Not this one: ${ticket.grievance_id}`}
                       disabled={busyId === group.group_id}
                       onClick={() => void takeOut(group, ticket.grievance_id)}
                     >

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CaseRow, PageSkeleton } from "../components/ui";
+import { CaseColumns, CaseRow, LoadFailed, PageSkeleton } from "../components/ui";
 import { api, type Category, type Department, type Grievance, type NotificationOutboxItem, type SupervisorAlert, type WorkOrder } from "../lib/api";
 import { formatDelivery, isLate } from "../lib/plainEnglish";
 
@@ -85,20 +85,11 @@ export function SlaAlertsPage({
   };
 
   if (!data && !failed) return <PageSkeleton />;
-  if (!data) {
-    return (
-      <div className="panel p-6">
-        <p className="font-semibold">Delays could not be loaded.</p>
-        <button type="button" className="btn mt-4" onClick={() => void load()}>
-          Try again
-        </button>
-      </div>
-    );
-  }
+  if (!data) return <LoadFailed title="Delays" what="The delays" onRetry={() => void load()} />;
 
   const slowest = Object.entries(data.stats)
     .sort((a, b) => b[1].breach_rate - a[1].breach_rate)
-    .slice(0, 8);
+    .slice(0, 6);
 
   return (
     <div className="space-y-8">
@@ -132,7 +123,7 @@ export function SlaAlertsPage({
                 <span>
                   <button
                     type="button"
-                    className="font-semibold text-brand-600 underline underline-offset-4"
+                    className="record-link"
                     onClick={() => onOpenCaseId(a.grievance_id)}
                   >
                     {a.grievance_id}
@@ -159,7 +150,8 @@ export function SlaAlertsPage({
           <p className="mt-1 text-sm text-slate-600">Deadlines are checked automatically in the background.</p>
         </div>
       ) : (
-        <div className="panel divide-y divide-slate-200 overflow-hidden">
+        <div className="panel @container divide-y divide-slate-200 overflow-hidden">
+          <CaseColumns />
           {data.alerts.map((g) => (
             <CaseRow
               key={g.grievance_id}
@@ -174,11 +166,16 @@ export function SlaAlertsPage({
 
       <section>
         <h2 className="section-title">Problems that often run late</h2>
-        <p className="mt-1 text-sm text-slate-600">Share of past complaints finished after the deadline.</p>
+        <p className="mt-1 text-sm text-slate-600">How many past complaints ended after the deadline, and how long they took.</p>
         <ul className="panel mt-4 divide-y divide-slate-200">
           {slowest.map(([id, s]) => (
             <li key={id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-2 px-6 py-3 text-sm sm:grid-cols-[minmax(0,1fr)_12rem_4rem]">
-              <span className="font-medium">{catMap.get(id)?.subcategory || id}</span>
+              <span>
+                <span className="block font-medium">{catMap.get(id)?.subcategory || id}</span>
+                <span className="block text-xs text-slate-600">
+                  {s.avg_resolution_days} days on average{catMap.get(id) && `, the limit is ${catMap.get(id)!.sla_days}`}
+                </span>
+              </span>
               <span className="order-last col-span-2 h-2 rounded bg-slate-100 sm:order-none sm:col-span-1" aria-hidden="true">
                 <span
                   className="block h-2 rounded bg-brand-500"
@@ -244,7 +241,7 @@ function Records({
       {rows.map((row) => (
         <li key={row.key} className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2 px-6 py-3 text-sm sm:flex-nowrap">
           <span className="min-w-0">
-            <span className="block">{row.title}</span>
+            <span className="prose-line block">{row.title}</span>
             <span className="block text-xs text-slate-600">{row.detail}</span>
           </span>
           <span className="shrink-0 text-right text-slate-700">

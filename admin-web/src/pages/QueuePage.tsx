@@ -1,28 +1,38 @@
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
-import { CaseRow, CaseRowsSkeleton } from "../components/ui";
+import { CaseColumns, CaseRow, CaseRowsSkeleton } from "../components/ui";
 import type { Category, Department, Grievance } from "../lib/api";
 import { isAutoRouted, isDone, isLate, needsOfficerDecision } from "../lib/plainEnglish";
 
 interface QueuePageProps {
+  /** In the order of `inOrder`. */
   queue: Grievance[];
   loading: boolean;
   categories: Category[];
   departments: Department[];
   initialDeptFilter?: string;
   initialSearch?: string;
+  /** The case that stands open beside the list. */
+  openId?: string;
   onSelectTicket: (ticket: Grievance) => void;
+  /** What the list shows now, so that "next" means the next one in it. */
+  onShown: (ids: string[]) => void;
 }
 
 const VIEWS: Array<{ id: string; label: string; test: (g: Grievance) => boolean }> = [
-  { id: "all", label: "All complaints", test: () => true },
+  { id: "all", label: "All", test: () => true },
   { id: "waiting", label: "Waiting for you", test: needsOfficerDecision },
   { id: "critical", label: "Critical", test: (g) => g.priority === "CRITICAL" },
-  { id: "sensitive", label: "Identity protected", test: (g) => g.sensitive || g.identity_hiding },
+  { id: "sensitive", label: "Private", test: (g) => g.sensitive || g.identity_hiding },
   { id: "late", label: "Late or at risk", test: isLate },
   { id: "disputed", label: "Reopened by citizen", test: (g) => g.status === "Disputed" },
   { id: "auto", label: "Sent automatically", test: isAutoRouted },
   { id: "done", label: "Fixed or closed", test: isDone },
 ];
+
+const PARTS = ["Waiting for you", "Work is going on", "Fixed or closed"];
+const partOf = (g: Grievance) => (isDone(g) ? 2 : needsOfficerDecision(g) ? 0 : 1);
+/** What needs a person comes first. Inside each part the server's order stays: danger, then the deadline. */
+export const inOrder = (queue: Grievance[]) => [...queue].sort((a, b) => partOf(a) - partOf(b));
 
 // Filters survive opening a case and coming back.
 let lastFilters = { search: "", dept: "", view: "all" };
@@ -34,7 +44,9 @@ export function QueuePage({
   departments,
   initialDeptFilter = "",
   initialSearch = "",
+  openId,
   onSelectTicket,
+  onShown,
 }: QueuePageProps) {
   const [search, setSearch] = useState(initialSearch || lastFilters.search);
   const [dept, setDept] = useState(initialDeptFilter || lastFilters.dept);
@@ -72,40 +84,101 @@ export function QueuePage({
     );
   }, [queue, view, dept, query, catMap, deptMap]);
 
+  useEffect(() => onShown(shown.map((g) => g.grievance_id)), [shown, onShown]);
+
+  // The open case stays in sight when the officer goes on with the keys.
+  useEffect(() => {
+    if (openId) document.querySelector('[data-case-row][aria-current="true"]')?.scrollIntoView({ block: "nearest" });
+  }, [openId]);
+
+  const slim = !!openId;
   const filtered = Boolean(search || dept || view !== "all");
   const clear = () => {
     setSearch("");
     setDept("");
     setView("all");
   };
+  const views = VIEWS.map((v) => ({ ...v, n: queue.filter(v.test).length })).filter((v) => v.n > 0 || v.id === "all" || v.id === view);
+  const parts = PARTS.map((title, i) => ({ title, cases: shown.filter((g) => partOf(g) === i) })).filter((part) => part.cases.length);
+
+  const find = (
+    <div className="relative">
+      <label htmlFor="queue-search" className="sr-only">
+        Search complaints
+      </label>
+      <input
+        id="queue-search"
+        type="search"
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        onKeyDown={(e) => e.key === "Escape" && e.currentTarget.blur()}
+        placeholder={slim ? "Search" : "Search by problem, place or number"}
+        className="field pr-12"
+      />
+      {!search && <kbd className="pointer-events-none absolute right-2 top-2 max-lg:hidden">/</kbd>}
+    </div>
+  );
+  const list = loading ? (
+    <CaseRowsSkeleton rows={6} />
+  ) : shown.length === 0 ? (
+    <div className="px-6 py-10">
+      <p className="font-semibold">{filtered ? "No complaint matches" : "No complaints yet"}</p>
+      <p className="mt-1 text-sm text-slate-600">
+        {filtered ? "Try a shorter word, or clear the filters." : "When a citizen files one in the app, it appears here straight away."}
+      </p>
+      {filtered && (
+        <button type="button" className="btn mt-4" onClick={clear}>
+          Clear filters
+        </button>
+      )}
+    </div>
+  ) : (
+    parts.map(({ title, cases }) => (
+      <section key={title} aria-label={title}>
+        <h2 className={`flex items-center gap-2 border-b border-slate-200 bg-slate-100 py-2 text-sm font-semibold ${slim ? "px-4" : "px-5"}`}>
+          {title === PARTS[0] && <span className="size-2.5 rounded-xs bg-amber-400" aria-hidden="true" />}
+          {title} <span className="font-normal tabular-nums text-slate-600">{cases.length}</span>
+        </h2>
+        <div className="divide-y divide-slate-200 border-b border-slate-200">
+          {cases.map((g) => (
+            <CaseRow
+              key={g.grievance_id}
+              ticket={g}
+              category={catMap.get(g.category_id)}
+              department={deptMap.get(g.department_id)}
+              slim={slim}
+              current={g.grievance_id === openId}
+              onOpen={() => onSelectTicket(g)}
+            />
+          ))}
+        </div>
+      </section>
+    ))
+  );
+
+  if (slim)
+    return (
+      <div>
+        <div className="space-y-2 p-3">
+          {find}
+          <select aria-label="Show" className="field" value={view} onChange={(e) => setView(e.target.value)}>
+            {views.map((v) => (
+              <option key={v.id} value={v.id}>
+                {v.label} ({v.n})
+              </option>
+            ))}
+          </select>
+        </div>
+        {list}
+      </div>
+    );
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <h1 className="page-title">Complaints</h1>
 
-      <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_14rem_16rem]">
-        <div className="relative">
-          <label htmlFor="queue-search" className="sr-only">
-            Search complaints
-          </label>
-          <input
-            id="queue-search"
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            onKeyDown={(e) => e.key === "Escape" && e.currentTarget.blur()}
-            placeholder="Search by problem, place or ticket number"
-            className="field pr-12"
-          />
-          {!search && <kbd className="pointer-events-none absolute right-2 top-2 max-lg:hidden">/</kbd>}
-        </div>
-        <select aria-label="Show" value={view} onChange={(e) => setView(e.target.value)} className="field">
-          {VIEWS.map((v) => (
-            <option key={v.id} value={v.id}>
-              {v.label} ({queue.filter(v.test).length})
-            </option>
-          ))}
-        </select>
+      <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_18rem]">
+        {find}
         <select aria-label="Department" value={dept} onChange={(e) => setDept(e.target.value)} className="field">
           <option value="">All departments</option>
           {departments.map((d) => (
@@ -116,41 +189,26 @@ export function QueuePage({
         </select>
       </div>
 
-      <section className="panel overflow-hidden" aria-label="Complaints, most urgent first">
-        <div className="flex min-h-12 items-center justify-between border-b border-slate-200 px-6 text-sm text-slate-600">
-          <span aria-live="polite">
-            {loading ? "Loading" : filtered ? `${shown.length} of ${queue.length}` : `${queue.length}, most urgent first`}
-          </span>
-          {filtered && (
-            <button type="button" className="btn btn-quiet" onClick={clear}>
-              Clear filters
-            </button>
-          )}
-        </div>
-        {loading ? (
-          <CaseRowsSkeleton rows={6} />
-        ) : shown.length === 0 ? (
-          <div className="px-6 py-10">
-            <p className="font-semibold">{filtered ? "No complaint matches" : "No complaints yet"}</p>
-            <p className="mt-1 text-sm text-slate-600">
-              {filtered
-                ? "Try a shorter word, or clear the filters."
-                : "When a citizen files one in the app, it appears here straight away."}
-            </p>
-          </div>
-        ) : (
-          <div className="divide-y divide-slate-200">
-            {shown.map((g) => (
-              <CaseRow
-                key={g.grievance_id}
-                ticket={g}
-                category={catMap.get(g.category_id)}
-                department={deptMap.get(g.department_id)}
-                onOpen={() => onSelectTicket(g)}
-              />
-            ))}
-          </div>
+      {/* On a phone the choices are one row to swipe, so the first complaint is on the first screen. */}
+      <div className="-mx-4 flex items-center gap-2 overflow-x-auto px-4 [scrollbar-width:none] lg:mx-0 lg:flex-wrap lg:px-0" role="group" aria-label="Show">
+        {views.map((v) => (
+          <button key={v.id} type="button" className="choice" aria-pressed={v.id === view} onClick={() => setView(v.id)}>
+            {v.label} <span>{v.n}</span>
+          </button>
+        ))}
+        {filtered && shown.length > 0 && (
+          <button type="button" className="btn btn-quiet shrink-0" onClick={clear}>
+            Clear filters
+          </button>
         )}
+      </div>
+
+      <p className="sr-only" aria-live="polite">
+        {loading ? "Loading" : `${shown.length} of ${queue.length} complaints`}
+      </p>
+      <section className="panel @container overflow-hidden" aria-label="Complaints, most urgent first">
+        {shown.length > 0 && <CaseColumns />}
+        {list}
       </section>
     </div>
   );

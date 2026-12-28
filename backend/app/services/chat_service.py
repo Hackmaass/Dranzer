@@ -1247,6 +1247,7 @@ class _Turn:
             "stage": stage_of(case),
             "service": self._service(case),
             "due": chat_words.day(due_of(case), self.language),
+            "due_at": due_of(case).isoformat(),
             "late": is_late(case),
             "answered": self._was_a_question(case),
         }

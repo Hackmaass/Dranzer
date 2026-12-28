@@ -1,3 +1,4 @@
+import { formatTime } from "../lib/plainEnglish";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { LoadFailed, PageSkeleton } from "../components/ui";
 import { api, type Department, type NewLogin, type Officer, type OfficerLogin, type Role } from "../lib/api";
@@ -95,7 +96,7 @@ export function LoginsPage({ token, me, departments, notify }: LoginsPageProps) 
     document.getElementById("login-form")?.scrollIntoView({ block: "nearest" });
   };
 
-  if (failed && !logins) return <LoadFailed what="The logins" onRetry={() => void load()} />;
+  if (failed && !logins) return <LoadFailed title="Logins" what="The logins" onRetry={() => void load()} />;
   if (!logins) return <PageSkeleton />;
   const missing = ROLES.filter((role) => !logins.some((login) => login.role === role.id));
   const limit = needs(person.role);
@@ -176,7 +177,7 @@ export function LoginsPage({ token, me, departments, notify }: LoginsPageProps) 
                 </p>
                 <p className="text-xs text-slate-600">
                   {login.last_login_at
-                    ? `Last signed in ${new Date(login.last_login_at).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}`
+                    ? `Last signed in ${formatTime(login.last_login_at)}`
                     : "Never signed in"}
                 </p>
               </div>

@@ -11,7 +11,7 @@
  *   --web <folder>    use a browser build made earlier with EXPO_PUBLIC_API_URL=http://127.0.0.1:18555
  *   --photo <file>    a photo of a public problem, for the way "photo"
  *   --only mr,hi      these languages
- *   --ways text,talk  these ways: text, question, photo, voice, talk
+ *   --ways text,talk  these ways: text, tile, question, photo, voice, talk
  *
  * Needs Google Chrome and `npm install --no-save playwright-core` (or PLAYWRIGHT_CORE=<folder of the package>).
  */
@@ -33,6 +33,7 @@ const WORDS = {
     list: "माझ्या तक्रारी", back: "चॅटवर परत", landmark: "हनुमान मंदिराच्या मागे", noNet: "इंटरनेट नाही", closed: "बंद",
     problem: "आमच्या गावात शाळेजवळचे रस्त्यावरचे दिवे बंद आहेत", place: "तरोडा गाव, नांदेड", since: "चार दिवस झाले",
     status: "माझ्या तक्रारीचं काय झालं?", speak: "बोलून सांगा", talk: "माझ्याशी बोला", stopTalk: "बोलणं थांबवा", photo: "फोटो",
+    tile: "रस्त्यावरचा दिवा बंद", daysLeft: "दिवस बाकी",
     elsewhere: "नाही, दुसरीकडे आहे", yes: "हो, बरोबर आहे, नोंदवा", taluka: "नांदेड तालुका",
     question: "रस्त्यावरचे खड्डे कोणता विभाग बघतो?", answer: "सार्वजनिक बांधकाम विभाग",
     realQuestion: "पाण्याची तक्रार कोणता विभाग बघतो?", realAnswer: "पाणीपुरवठा विभाग", moment: "एक मिनिट हं, बघते.",
@@ -42,6 +43,7 @@ const WORDS = {
     list: "मेरी शिकायतें", back: "चैट पर वापस", landmark: "हनुमान मंदिर के पीछे", noNet: "इंटरनेट नहीं है", closed: "बंद",
     problem: "स्कूल के पास सड़क की लाइट बंद है", place: "तरोडा गाँव, नांदेड", since: "चार दिन से",
     status: "मेरी शिकायत का क्या हुआ?", speak: "बोलकर बताइए", talk: "मुझसे बात करें", stopTalk: "बातचीत बंद करें", photo: "फ़ोटो",
+    tile: "सड़क की लाइट बंद", daysLeft: "दिन बाकी",
     elsewhere: "नहीं, कहीं और है", yes: "हाँ, ठीक है, दर्ज कर दीजिए", taluka: "नांदेड तालुका",
     question: "सड़क के गड्ढे कौन सा विभाग देखता है?", answer: "लोक निर्माण विभाग",
     realQuestion: "पानी की शिकायत कौन सा विभाग देखता है?", realAnswer: "जल आपूर्ति विभाग", moment: "एक मिनट, देखती हूँ।",
@@ -51,6 +53,7 @@ const WORDS = {
     list: "My complaints", back: "Back to the chat", landmark: "Behind the Hanuman temple", noNet: "No internet", closed: "Closed",
     problem: "The street lights near the school are off", place: "Taroda village, Nanded", since: "for four days",
     status: "What happened to my complaint?", speak: "Speak", talk: "Talk with me", stopTalk: "Stop talking", photo: "Photo",
+    tile: "Street light off", daysLeft: "days left",
     elsewhere: "No, it is somewhere else", yes: "Yes, that is right, register it", taluka: "Nanded taluka",
     question: "Which department repairs potholes?", answer: "Public Works Department",
     realQuestion: "Which department looks after water complaints?", realAnswer: "Water Supply Department", moment: "One moment, please.",
@@ -61,7 +64,7 @@ const REAL = process.argv.includes("--real");
 const SHOTS = path.resolve(option("--shots") ?? path.join(os.tmpdir(), "nivaran-journey"));
 const LANGUAGES = option("--only")?.split(",") ?? Object.keys(WORDS);
 const PHOTO = option("--photo");
-const WAYS = option("--ways")?.split(",") ?? (REAL ? ["text", "question", ...(PHOTO ? ["photo"] : []), "voice", "talk"] : ["text", "question"]);
+const WAYS = option("--ways")?.split(",") ?? (REAL ? ["text", "tile", "question", ...(PHOTO ? ["photo"] : []), "voice", "talk"] : ["text", "tile", "question"]);
 
 /** Taps and types like a person, and knows from the server's answer which question is open. */
 class Person {
@@ -183,7 +186,8 @@ async function start(page, language, way) {
   person.token = () =>
     page.evaluate(() => JSON.parse(localStorage.getItem("nivaran.session") || sessionStorage.getItem("nivaran.session")).token);
   await page.goto(WEB);
-  await page.getByRole("radio", { name: words.language }).click();
+  await page.getByRole("button", { name: words.language, exact: true }).click();
+  await page.locator(".ld-hero .ld-go").click(); // The form waits behind the one button of the front page.
   await page.getByLabel(words.name).fill("Asha");
   await page.getByLabel(words.phone).fill("9876543210");
   await person.fits("The start screen");
@@ -216,7 +220,11 @@ async function tell(person, way) {
     if (person.ids().includes("yes")) await person.tap("yes");
     else await person.write(words.problem);
   } else if (way === "voice") await speakOnce(person);
-  else await person.write(words.problem);
+  else if (way === "tile") {
+    await page.getByRole("button", { name: words.tile, exact: true }).click(); // One of the six common problems.
+    await person.answered(undefined);
+    check(!(await page.getByRole("button", { name: words.tile, exact: true }).count()), "The tiles stay after the first message");
+  } else await person.write(words.problem);
   for (let i = 0; i < 8 && !person.last.draft; i++) {
     if (i === 0) await person.shot("3-question");
     if (way === "voice") await speakOnce(person);
@@ -307,6 +315,8 @@ async function followAndClose(person) {
   const token = await person.token();
   const mine = await call("/api/grievances/my", { token });
   check(mine.length === 1, `Filed ${mine.length} times`);
+  check(REAL || mine[0].category_id === "C009", `Filed as ${mine[0].category_id}`);
+  await page.getByText(words.daysLeft, { exact: true }).last().waitFor(); // The milestone.
 
   await person.write(words.status);
   check(person.last.case?.grievance_id === filed.grievance_id, `Not followed: ${JSON.stringify(person.last)}`);

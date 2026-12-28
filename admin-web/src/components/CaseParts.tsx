@@ -1,9 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type AuditLogEntry, type CaseBrief, type Detail, type FieldWorker, type FullTicketDossier, type Grievance } from "../lib/api";
-import { AI_LABEL, formatDelivery, isDone } from "../lib/plainEnglish";
+import { AI_LABEL, formatDelivery, isDone, formatTime } from "../lib/plainEnglish";
 
-const when = (iso: string) =>
-  new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 const FIXED_RULES = "fixed rules";
 
 /** The whole case in short answers, so that nobody has to read a long text first. */
@@ -11,19 +9,25 @@ export function InShort({
   brief,
   mapLink,
   asked,
+  onAsk,
 }: {
   brief: CaseBrief;
   mapLink: string | null;
   asked: Array<{ question: string; answer: string }>;
+  /** Absent when nobody may ask this citizen. */
+  onAsk?: () => void;
 }) {
-  const rows: Array<[string, string]> = [
+  const all: Array<[string, string]> = [
     ["What happened", brief.what],
     ["Where", brief.where],
     ["Since when", brief.since],
     ["Who is affected", brief.affected],
     ["Danger", brief.danger],
-    ["Still missing", brief.missing.length ? brief.missing.join(", ") : "Nothing"],
   ];
+  // What nobody told is one line, not a row of its own.
+  const told = ([, value]: [string, string]) => !/^not told/i.test(value);
+  const rows = all.filter(told);
+  const unknown = [...new Set([...all.filter((row) => !told(row)).map(([name]) => name.toLowerCase()), ...brief.missing])];
   return (
     <section className="panel p-6" aria-labelledby="short-title">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4">
@@ -45,7 +49,7 @@ export function InShort({
                   href={mapLink}
                   target="_blank"
                   rel="noreferrer"
-                  className="block w-fit font-semibold text-brand-600 underline underline-offset-4"
+                  className="block w-fit font-semibold underline underline-offset-4"
                 >
                   Open in Google Maps
                 </a>
@@ -54,6 +58,16 @@ export function InShort({
           </div>
         ))}
       </dl>
+      {unknown.length > 0 && (
+        <p className="mt-3 text-sm text-slate-600">
+          Not told: {unknown.join(", ")}.
+          {onAsk && (
+            <button type="button" className="ml-2 min-h-8 font-semibold text-slate-900 underline underline-offset-4" onClick={onAsk}>
+              Ask the citizen
+            </button>
+          )}
+        </p>
+      )}
       <p className="mt-4 rounded-lg bg-brand-50 p-4 text-sm">
         <strong className="font-semibold">First step: </strong>
         {brief.first_step}
@@ -78,14 +92,18 @@ function workedWith({ model_name: model, confidence_score: sure, decision_summar
 export function AgentTalk({ entries }: { entries: AuditLogEntry[] }) {
   if (entries.length === 0) return <p className="text-slate-600">No AI step is recorded for this case.</p>;
   return (
-    <ol className="space-y-4">
-      {entries.map((entry) => (
-        <li key={entry.id} className="border-l-2 border-brand-200 pl-4">
-          <p className="font-semibold">{entry.agent_or_user_name}</p>
-          <p className="prose-line">{entry.decision_summary}</p>
-          <p className="mt-0.5 text-xs text-slate-600">
-            {[workedWith(entry), when(entry.created_at)].join(" · ")}
-          </p>
+    <ol>
+      {entries.map((entry, i) => (
+        <li key={entry.id} className="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-4">
+          <span className="flex flex-col items-center" aria-hidden="true">
+            <span className="grid size-7 place-items-center rounded-full bg-brand-100 text-xs font-semibold tabular-nums text-brand-800">{i + 1}</span>
+            {i < entries.length - 1 && <span className="w-px flex-1 bg-brand-200" />}
+          </span>
+          <div className="pb-5">
+            <p className="font-semibold leading-7">{entry.agent_or_user_name}</p>
+            <p className="prose-line">{entry.decision_summary}</p>
+            <p className="mt-0.5 text-xs text-slate-600">{[workedWith(entry), formatTime(entry.created_at)].join(" · ")}</p>
+          </div>
         </li>
       ))}
     </ol>
@@ -147,8 +165,7 @@ export function WriteOutside({
   };
 
   return (
-    <div className="space-y-3 p-6">
-      <h3 className="font-semibold">Write a message</h3>
+    <div className="space-y-3">
       {mayOrder && (
         <>
           <select aria-label="Kind of email" className="field" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
@@ -190,7 +207,7 @@ export function WriteOutside({
       {blocked && (
         <p className="text-sm">
           Your browser blocked the new tab.{" "}
-          <a href={blocked.url} target="_blank" rel="noreferrer" className="font-semibold text-brand-600 underline underline-offset-4">
+          <a href={blocked.url} target="_blank" rel="noreferrer" className="font-semibold underline underline-offset-4">
             Open {blocked.program}
           </a>
         </p>
@@ -368,6 +385,7 @@ export function FieldWork({
   }, [token, department_id, open]);
 
   if (!open && !field) return null;
+  if (!field && team.length === 0) return <p className="px-5 py-4 text-sm text-slate-600 sm:px-6">This department has no field worker with a login yet.</p>;
   return (
     <div className="space-y-3 p-6 text-sm">
       <h3 className="text-base font-semibold">Field worker</h3>
@@ -376,9 +394,9 @@ export function FieldWork({
           <p>
             <strong className="font-semibold">{field.name}</strong>{" "}
             {field.state === "done"
-              ? `says that the work is done${field.done_at ? `, ${when(field.done_at)}` : ""}.`
+              ? `says that the work is done${field.done_at ? `, ${formatTime(field.done_at)}` : ""}.`
               : field.state === "started"
-                ? `started${field.started_at ? ` on ${when(field.started_at)}` : ""}.`
+                ? `started${field.started_at ? ` on ${formatTime(field.started_at)}` : ""}.`
                 : "has not started yet."}
           </p>
           {field.note && <p className="rounded-lg bg-brand-50 p-3">{field.note}</p>}
@@ -394,8 +412,6 @@ export function FieldWork({
             </button>
           )}
         </>
-      ) : team.length === 0 ? (
-        <p className="text-slate-600">This department has no field worker with a login yet.</p>
       ) : (
         <form
           className="space-y-3"

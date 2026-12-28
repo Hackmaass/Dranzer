@@ -129,7 +129,8 @@ try {
 
     await page.locator("#officer-nav").getByRole("button", { name: /^Complaints/ }).click();
     const row = page.locator("[data-case-row]").filter({ hasText: "Taroda" }).first();
-    for (const part of ["AI suggestion, not verified", "% sure", "Mood:", "Reason:"]) await row.getByText(part).first().waitFor();
+    for (const part of ["% sure", "Mood:"]) await row.getByText(part).first().waitFor();
+    for (const column of ["Why it is here", "AI suggestion, not verified"]) await page.getByText(column).first().waitFor();
     await page.getByText(/\d similar report/).first().waitFor();
     await page.shot("2-list");
 
@@ -140,6 +141,7 @@ try {
     await page.getByText("How the AI agents worked").click();
     await page.getByText("Policy Agent").first().waitFor();
     await page.shot("3-case");
+    await page.getByText("Write in Gmail or WhatsApp").click();
     const popup = page.waitForEvent("popup");
     await page.getByRole("button", { name: "Open in Gmail" }).click();
     const gmail = await popup;
@@ -156,6 +158,8 @@ try {
       check(!(await page.getByRole("button", { name: button }).count()), `"${button}" for a number that nobody checked`);
     }
 
+    await page.getByRole("button", { name: "Close" }).first().click(); // The other one closes the notice.
+    await page.getByRole("button", { name: "More pages" }).click();
     await page.locator("#officer-nav").getByRole("button", { name: "Logins" }).click();
     await page.getByRole("button", { name: "Make one login for each role" }).click();
     await page.getByText("Write these passwords down now").waitFor();
@@ -251,6 +255,7 @@ try {
     await page.signIn("sunita.light", passwords["sunita.light"]);
     await page.getByRole("button", { name: "Later" }).click();
     await page.locator("[data-case-row]").filter({ hasText: "Taroda" }).first().click();
+    await page.getByText("Write in Gmail or WhatsApp").click();
     const whatsApp = page.waitForEvent("popup");
     await page.getByRole("button", { name: "Send on WhatsApp" }).click();
     const opened = await whatsApp;
@@ -266,7 +271,7 @@ try {
 
     await page.getByRole("button", { name: "Call with the update" }).click();
     await page.getByText("Test mode: nobody was called.").waitFor();
-    await page.getByText("You are hearing a computer voice").first().waitFor();
+    await page.locator("#contact").getByText("You are hearing a computer voice").waitFor();
     await page.shot("1-asked");
 
     await call("/api/chat", {
@@ -289,6 +294,7 @@ try {
     await page.getByLabel("Message to the citizen").fill("Two lamps near the school were replaced.");
     await page.getByRole("button", { name: "Mark as fixed" }).click();
     await page.getByText("The citizen has been asked to confirm.").first().waitFor();
+    await page.getByText("Nothing else is waiting for you.").waitFor(); // It was the last one of this desk.
     await page.shot("2-fixed");
     const [mine] = await call("/api/grievances/my", { token: light.token });
     check(mine.status === "Resolved", `The citizen sees ${mine.status}`);

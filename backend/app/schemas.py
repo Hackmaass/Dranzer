@@ -284,6 +284,7 @@ class ChatCase(BaseModel):
     stage: Literal["received", "working", "fixed", "closed", "reopened"]
     service: str
     due: str
+    due_at: str = ""  # The same date for counting the days. Older messages in the chat do not have it.
     late: bool
     answered: bool = False  # It was a question, answered from the official list. Nobody was sent out.
 

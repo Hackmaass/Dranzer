@@ -14,7 +14,7 @@
 <p align="center">
   <a href="https://github.com/Atharvchaskar008/Nivaran/actions/workflows/ci-cd.yml"><img alt="CI and deploy status" src="https://github.com/Atharvchaskar008/Nivaran/actions/workflows/ci-cd.yml/badge.svg?branch=main" /></a>
   <a href="https://github.com/Atharvchaskar008/Nivaran/actions/workflows/android-eas.yml"><img alt="Android build status" src="https://github.com/Atharvchaskar008/Nivaran/actions/workflows/android-eas.yml/badge.svg?branch=main" /></a>
-  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-0b5d3b" /></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-14110D" /></a>
 </p>
 
 <p align="center">
@@ -42,7 +42,7 @@ service. Officers sign in to the live dashboard with their own name and password
 
 | For | What they get |
 |---|---|
-| **Citizens**, Android and web app | Speak, type or send a photo, with or without giving a phone number. Check the draft, follow the case, then accept the repair or reopen it |
+| **Citizens**, Android and web app | On the web, a front page that shows the road of one complaint. Speak, type or send a photo, with or without giving a phone number. Check the draft, follow the case, then accept the repair or reopen it |
 | **Department officers**, web dashboard | Their own department's complaints by urgency, the time left, the reason for every decision, similar reports and past cases |
 | **District supervisor**, web dashboard | Every department, alerts for late cases, a district map, and a decision log that shows if an entry was changed |
 
@@ -53,8 +53,8 @@ service. Officers sign in to the live dashboard with their own name and password
     <th>3. Confirm the repair, or reopen</th>
   </tr>
   <tr>
-    <td><img src="docs/images/app-tell.png" alt="Citizen app in Marathi: a button to speak and a box to type the problem" width="260" /></td>
-    <td><img src="docs/images/app-check.png" alt="Citizen app: the complaint, its type, the responsible department and the place, before sending" width="260" /></td>
+    <td><img src="docs/images/app-tell.png" alt="Citizen app in Marathi: common problems to tap, a button to speak and a box to type" width="260" /></td>
+    <td><img src="docs/images/app-check.png" alt="Citizen app: the complaint, its type, the place and how urgent it is, before sending" width="260" /></td>
     <td><img src="docs/images/app-confirm.png" alt="Citizen app: the department says the work is done; buttons for yes and no" width="260" /></td>
   </tr>
 </table>

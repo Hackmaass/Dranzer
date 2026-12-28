@@ -23,7 +23,7 @@ const cases = {
   "a fan is running, nobody speaks": [() => -42, "nothing", 8],
   "speaks next to a fan": [(now) => (during(1, 4)(now) ? -20 : -42), "finished", 5.5],
   "only a knock": [(now) => (during(2, 2.15)(now) ? -15 : QUIET), "nothing", 8],
-  "never stops": [() => -20 - 15 * Math.random(), "finished", 29],
+  "never stops": [(now) => -20 - 15 * Math.abs(Math.sin(now * 5)), "finished", 29],
 };
 for (const [name, [loudness, verdict, at]] of Object.entries(cases)) {
   const [said, when] = hear(loudness);

@@ -25,7 +25,7 @@ export function OfficersTeamsPage({
   const [selectedTicketId, setSelectedTicketId] = useState<string>("");
   const [selectedOfficerName, setSelectedOfficerName] = useState<string>("");
   const [customOfficerName, setCustomOfficerName] = useState<string>("");
-  const [reason, setReason] = useState<string>("Allocated by Command Centre Supervisor");
+  const [reason, setReason] = useState<string>("");
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
 
@@ -41,8 +41,10 @@ export function OfficersTeamsPage({
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return directory;
-    return directory.filter(
+    // The busiest first: that is where help is needed.
+    const busiest = [...directory].sort((a, b) => b.openTickets.length - a.openTickets.length);
+    if (!q) return busiest;
+    return busiest.filter(
       (entry) =>
         entry.department.department_name.toLowerCase().includes(q) ||
         entry.department.service_scope.toLowerCase().includes(q) ||
@@ -59,7 +61,7 @@ export function OfficersTeamsPage({
     setSelectedTicketId(matchingTicket?.grievance_id || "");
     setSelectedOfficerName(suggested[0] || "");
     setCustomOfficerName("");
-    setReason("Task allocated from Command Centre Officers & Teams desk");
+    setReason("");
     setFeedback(null);
   };
 
@@ -78,7 +80,7 @@ export function OfficersTeamsPage({
         reason: reason.trim() || "Allocated by Command Centre Supervisor",
       });
       onTicketUpdated(updated);
-      setFeedback(`Assigned ${selectedTicketId} to ${targetOfficer} (logged in Audit Trail).`);
+      setFeedback(`Assigned ${selectedTicketId} to ${targetOfficer} (it is in the decision log).`);
       setAllocatingDeptId(null);
     } catch (err) {
       setFeedback(err instanceof Error ? err.message : "Failed to allocate task");
@@ -100,60 +102,42 @@ export function OfficersTeamsPage({
         <div className="relative">
           <Search className="w-3.5 h-3.5 text-slate-600 absolute left-2.5 top-1/2 -translate-y-1/2" />
           <input
-            type="text"
+            type="search"
+            aria-label="Search department or problem"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search department or problem"
-            className="field pl-8 w-72"
+            className="field pl-8 sm:w-72"
           />
         </div>
       </div>
 
       {feedback && (
-        <div className="p-3 rounded border border-brand-300 bg-brand-50 text-brand-900 font-medium">
+        <div role="status" className="p-3 rounded border border-brand-300 bg-brand-50 text-brand-900 font-medium">
           {feedback}
         </div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div className="panel @container divide-y divide-slate-200">
         {filtered.map((entry) => {
           const { department: d, primaryOfficer, suggestedOfficers, handledCategories, openTickets, urgentCount } =
             entry;
           const isAllocating = allocatingDeptId === d.department_id;
 
           return (
-            <div
-              key={d.department_id}
-              className="panel p-4 space-y-3 flex flex-col justify-between"
-            >
-              <div className="space-y-2.5">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="font-semibold text-sm text-slate-900">{d.department_name}</div>
-                    <div className="text-xs text-slate-700">
-                      {d.jurisdiction_type}
-                    </div>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <span
-                      className={`tag ${
-                        openTickets.length > 0
-                          ? "bg-amber-100 text-amber-900"
-                          : "bg-slate-100 text-slate-600"
-                      }`}
-                    >
-                      {openTickets.length} open
-                    </span>
-                    {urgentCount > 0 && (
-                      <div className="text-xs font-semibold text-rose-700 mt-0.5">
-                        {urgentCount} urgent
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                <p className="text-slate-700 leading-relaxed">{d.service_scope}</p>
-
+            <details key={d.department_id} className="disclosure">
+              <summary>
+                <span className="grid min-w-0 flex-1 gap-x-6 @2xl:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_8rem]">
+                  <span>{d.department_name}</span>
+                  <span className="font-normal text-slate-600">{d.service_scope}</span>
+                  <span className={`font-normal @2xl:text-right ${openTickets.length ? "text-slate-900" : "text-slate-600"}`}>
+                    <strong className="font-semibold">{openTickets.length}</strong> open
+                    {urgentCount > 0 && <strong className="font-semibold text-rose-700">, {urgentCount} urgent</strong>}
+                  </span>
+                </span>
+              </summary>
+              <div className="space-y-4 px-6 pb-6">
+              <div className="space-y-3">
                 <div>
                   <div className="font-semibold">{primaryOfficer}</div>
                   <div className="text-slate-600">{d.contact_email_demo}</div>
@@ -186,10 +170,10 @@ export function OfficersTeamsPage({
                         key={t.grievance_id}
                         type="button"
                         onClick={() => onSelectTicket(t)}
-                        className="w-full text-left px-2 py-1.5 rounded bg-slate-50 hover:bg-slate-100 flex items-center justify-between gap-2"
+                        className="min-h-11 w-full text-left px-2 py-1.5 rounded bg-slate-50 hover:bg-slate-100 flex items-center justify-between gap-2"
                       >
                         <span className="truncate text-slate-800">
-                          <span className="font-mono font-semibold">{t.grievance_id}</span> —{" "}
+                          <span className="whitespace-nowrap font-semibold">{t.grievance_id}</span>{" "}
                           {t.ai_summary}
                         </span>
                         <span
@@ -226,19 +210,21 @@ export function OfficersTeamsPage({
                       Assign to {d.department_name}
                     </div>
                     <select
+                      aria-label="Complaint"
                       value={selectedTicketId}
                       onChange={(e) => setSelectedTicketId(e.target.value)}
                       className="field"
                     >
                       {activeAssignableTickets.map((t) => (
                         <option key={t.grievance_id} value={t.grievance_id}>
-                          {t.grievance_id} · {t.broad_location_taluka} — {t.ai_summary.slice(0, 55)}
+                          {t.grievance_id} · {t.broad_location_taluka}: {t.ai_summary.slice(0, 55)}
                         </option>
                       ))}
                     </select>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <select
+                        aria-label="Officer"
                         value={selectedOfficerName}
                         onChange={(e) => setSelectedOfficerName(e.target.value)}
                         className="field"
@@ -251,6 +237,7 @@ export function OfficersTeamsPage({
                       </select>
                       <input
                         type="text"
+                        aria-label="Or type an officer's name"
                         value={customOfficerName}
                         onChange={(e) => setCustomOfficerName(e.target.value)}
                         placeholder="Or type an officer's name"
@@ -260,6 +247,7 @@ export function OfficersTeamsPage({
 
                     <input
                       type="text"
+                      aria-label="Reason or instruction"
                       value={reason}
                       onChange={(e) => setReason(e.target.value)}
                       placeholder="Reason or instruction"
@@ -286,7 +274,8 @@ export function OfficersTeamsPage({
                   </div>
                 )}
               </div>
-            </div>
+              </div>
+            </details>
           );
         })}
       </div>

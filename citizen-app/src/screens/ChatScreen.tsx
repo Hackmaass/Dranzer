@@ -21,10 +21,11 @@ import type { Chat, Outgoing, Saying } from "../chat/useChat";
 import { useReader, useTalk } from "../chat/useTalk";
 import { Icon, type IconName } from "../components/Icon";
 import { ListenButton } from "../components/ListenButton";
+import { Stone, Way } from "../components/Milestone";
+import { Arrive, Voice } from "../components/motion";
 import { Button, Notice } from "../components/ui";
-import { errorText, stageText, TRANSLATIONS, type AppLanguage, type Strings } from "../i18n/translations";
-import { bodyFont, color, ui } from "../theme";
-import { StageTag } from "./MyTicketsScreen";
+import { errorText, PROBLEMS, stageText, TRANSLATIONS, type AppLanguage, type ProblemName, type Strings } from "../i18n/translations";
+import { bodyFont, color, headingFont, headingWeight, ui } from "../theme";
 
 const LONGEST_SECONDS = 60;
 // In a browser the text box grows with the words. The Android app does that by itself.
@@ -52,6 +53,9 @@ export function ChatScreen({
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const seen = useRef({ content: 0, view: 0, newest: 0 });
   const { messages, outgoing } = chat;
+  // What was here when the chat opened stands still. Only what comes later glides in.
+  const old = useRef<Set<string> | null>(null);
+  if (messages && !old.current) old.current = new Set(messages.map((message) => message.id));
   const talking = talk.state !== "off";
   const { stop: stopTalking } = talk;
   const { stop: stopReading } = reader;
@@ -160,10 +164,11 @@ export function ChatScreen({
         onLayout={(event) => follow({ view: event.nativeEvent.layout.height })}
         onContentSizeChange={(_, content) => follow({ content })}
       >
-        {!messages ? <ActivityIndicator accessibilityLabel={t.updating} color={color.brand} size="large" /> : null}
+        {!messages ? <ActivityIndicator accessibilityLabel={t.updating} color={color.ink} size="large" /> : null}
         {messages?.map((message, index) => (
           <View key={message.id} onLayout={follows(index)}>
             <Bubble
+              isNew={!old.current?.has(message.id)}
               message={message}
               photo={chat.photos[message.id]}
               last={isNewest(index)}
@@ -178,6 +183,28 @@ export function ChatScreen({
             />
           </View>
         ))}
+        {messages && !outgoing.length && !messages.some((message) => message.from === "me") ? (
+          <View style={styles.common}>
+            <Text style={ui.h2}>{t.common}</Text>
+            <View style={styles.tiles}>
+              {(Object.keys(PROBLEMS) as ProblemName[]).map((name) => {
+                const [label, sentence] = PROBLEMS[name][language];
+                return (
+                  <Pressable
+                    key={name}
+                    accessibilityRole="button"
+                    accessibilityLabel={label}
+                    onPress={() => say({ text: sentence })}
+                    style={({ pressed }) => [styles.tile, pressed && styles.pressed]}
+                  >
+                    <Icon name={name} size={34} tint={color.ink} />
+                    <Text style={styles.tileText}>{label}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        ) : null}
         {outgoing.map((item, index) => (
           <View key={item.id} onLayout={follows((messages?.length ?? 0) + index)} style={styles.pending}>
             <Pending
@@ -191,103 +218,104 @@ export function ChatScreen({
         ))}
       </ScrollView>
 
-      <View style={styles.bottom}>
-        {problem ? <Notice tone="attention">{problem}</Notice> : null}
-        {talking ? (
-          <>
-            <Text accessibilityLiveRegion="polite" style={styles.talkState}>
-              {talk.state === "off" ? "" : t[talk.state]}
-            </Text>
-            <Button kind="primary" label={t.talkStop} onPress={stopTalking} style={styles.talkStop} />
-          </>
-        ) : isRecording ? (
-          <>
-            <View style={styles.recording}>
-              <View style={styles.dot} />
-              <Text style={ui.strong}>
-                {t.recording} 0:{String(Math.min(seconds, 59)).padStart(2, "0")}
-              </Text>
-            </View>
+      <View style={[styles.dock, talking && styles.dockTalking]}>
+        <View style={styles.bottom}>
+          {problem ? <Notice tone="attention">{problem}</Notice> : null}
+          {talking ? (
+            <>
+              <View style={styles.talkRow}>
+                <View style={styles.round}>
+                  <Icon name={talk.state === "speaking" ? "speaker" : "mic"} size={32} tint={color.ink} />
+                </View>
+                <Text accessibilityLiveRegion="polite" style={styles.talkState}>
+                  {talk.state === "off" ? "" : t[talk.state]}
+                </Text>
+                {talk.state === "listening" ? <Voice level={talk.level} tint={color.yellow} /> : null}
+              </View>
+              <Button label={t.talkStop} onPress={stopTalking} style={styles.talkStop} />
+            </>
+          ) : isRecording ? (
+            <>
+              <View style={styles.recording}>
+                <View style={styles.dot} />
+                <Text style={[ui.strong, styles.shrink]}>{t.recording}</Text>
+                <Voice level={() => recording.current?.level() ?? -160} tint={color.ink} />
+                <Text style={styles.time}>0:{String(Math.min(seconds, 59)).padStart(2, "0")}</Text>
+              </View>
+              <View style={styles.row}>
+                <Button label={t.cancel} onPress={dropRecording} style={styles.tall} />
+                <Button kind="primary" label={t.sendVoice} onPress={() => void finishRecording()} style={[styles.fill, styles.tall]} />
+              </View>
+            </>
+          ) : choosingPhoto ? (
             <View style={styles.row}>
-              <Button label={t.cancel} onPress={dropRecording} style={styles.tall} />
-              <Button kind="primary" label={t.sendVoice} onPress={() => void finishRecording()} style={[styles.fill, styles.tall]} />
+              <Button label={t.takePhoto} onPress={() => void pickPhoto(true)} style={[styles.fill, styles.tall]} />
+              <Button label={t.choosePhoto} onPress={() => void pickPhoto(false)} style={[styles.fill, styles.tall]} />
+              <Button kind="quiet" label={t.cancel} onPress={() => setChoosingPhoto(false)} style={styles.tall} />
             </View>
-          </>
-        ) : choosingPhoto ? (
-          <View style={styles.row}>
-            <Button label={t.takePhoto} onPress={() => void pickPhoto(true)} style={[styles.fill, styles.tall]} />
-            <Button label={t.choosePhoto} onPress={() => void pickPhoto(false)} style={[styles.fill, styles.tall]} />
-            <Button kind="quiet" label={t.cancel} onPress={() => setChoosingPhoto(false)} style={styles.tall} />
-          </View>
-        ) : (
-          <>
-            <View style={styles.row}>
-              <TextInput
-                accessibilityLabel={t.typeHere}
-                value={text}
-                onChangeText={setText}
-                placeholder={t.typeHere}
-                placeholderTextColor={color.muted}
-                multiline
-                rows={Platform.OS === "web" ? 1 : undefined}
-                maxLength={2000}
-                submitBehavior="submit"
-                onSubmitEditing={sendText}
-                style={[ui.input, styles.input, GROWS]}
-              />
-              {text.trim() ? (
-                <Pressable accessibilityRole="button" accessibilityLabel={t.sendVoice} onPress={sendText} style={styles.send}>
-                  <Icon name="send" size={24} tint="#FFFFFF" />
-                </Pressable>
-              ) : null}
-            </View>
-            <View style={styles.actions}>
-              {/* A phone's browser offers the camera itself. */}
-              <Action
-                icon="camera"
-                label={t.photo}
-                onPress={() => (Platform.OS === "web" ? void pickPhoto(false) : setChoosingPhoto(true))}
-              />
-              <Action icon="mic" label={t.speak} size="main" onPress={() => void record()} />
-              <Action
-                icon="talk"
-                label={t.talk}
-                size="big"
-                onPress={() => {
-                  reader.stop();
-                  talk.start();
-                }}
-              />
-            </View>
-          </>
-        )}
+          ) : (
+            <>
+              <View style={styles.row}>
+                <TextInput
+                  accessibilityLabel={t.typeHere}
+                  value={text}
+                  onChangeText={setText}
+                  placeholder={t.typeHere}
+                  placeholderTextColor={color.muted}
+                  multiline
+                  rows={Platform.OS === "web" ? 1 : undefined}
+                  maxLength={2000}
+                  submitBehavior="submit"
+                  onSubmitEditing={sendText}
+                  style={[ui.input, styles.input, GROWS]}
+                />
+                {text.trim() ? (
+                  <Pressable accessibilityRole="button" accessibilityLabel={t.sendVoice} onPress={sendText} style={styles.send}>
+                    <Icon name="send" size={24} tint={color.ink} />
+                  </Pressable>
+                ) : null}
+              </View>
+              <View style={styles.actions}>
+                {/* A phone's browser offers the camera itself. */}
+                <Action
+                  icon="camera"
+                  label={t.photo}
+                  onPress={() => (Platform.OS === "web" ? void pickPhoto(false) : setChoosingPhoto(true))}
+                />
+                <Action icon="mic" label={t.speak} main onPress={() => void record()} />
+                <Action
+                  icon="talk"
+                  label={t.talk}
+                  onPress={() => {
+                    reader.stop();
+                    talk.start();
+                  }}
+                />
+              </View>
+            </>
+          )}
+        </View>
       </View>
     </KeyboardAvoidingView>
   );
 }
 
-function Action({
-  icon,
-  label,
-  onPress,
-  size = "small",
-}: {
-  icon: IconName;
-  label: string;
-  onPress: () => void;
-  size?: "small" | "big" | "main";
-}) {
+function Action({ icon, label, onPress, main = false }: { icon: IconName; label: string; onPress: () => void; main?: boolean }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={styles.action}>
-      <View style={[styles.circle, size !== "small" && styles.circleBig, size === "main" && styles.circleMain]}>
-        <Icon name={icon} size={size === "small" ? 28 : 40} tint={size === "main" ? "#FFFFFF" : color.brand} />
-      </View>
-      <Text style={styles.actionText}>{label}</Text>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={({ pressed }) => [styles.action, main && styles.actionMain, pressed && (main ? styles.pressedMain : styles.pressed)]}
+    >
+      <Icon name={icon} size={main ? 34 : 28} tint={color.ink} />
+      <Text style={[styles.actionText, main && styles.actionTextMain]}>{label}</Text>
     </Pressable>
   );
 }
 
 function Bubble({
+  isNew,
   message,
   photo,
   last,
@@ -297,6 +325,7 @@ function Bubble({
   onButton,
   onOpenCase,
 }: {
+  isNew: boolean;
   message: ChatMessage;
   photo?: string;
   last: boolean;
@@ -310,15 +339,15 @@ function Bubble({
     return (
       <View style={[styles.bubble, styles.mine]}>
         {photo ? <Image accessibilityLabel={t.photoBefore} source={{ uri: photo }} style={styles.photo} /> : null}
-        {message.text ? <Text style={styles.words}>{message.text}</Text> : null}
-        {message.photo && !photo ? <Text style={ui.small}>{t.photo}</Text> : null}
-        {message.voice ? <Text style={ui.small}>{t.voiceMessage}</Text> : null}
+        {message.text ? <Text style={[styles.words, styles.onInk]}>{message.text}</Text> : null}
+        {message.photo && !photo ? <Text style={[ui.small, styles.onInk]}>{t.photo}</Text> : null}
+        {message.voice ? <Text style={[ui.small, styles.onInk]}>{t.voiceMessage}</Text> : null}
       </View>
     );
   }
   const { draft, case: item } = message;
   return (
-    <View style={styles.helper}>
+    <Arrive on={isNew} y={14} style={styles.helper}>
       <View style={[styles.bubble, styles.theirs]}>
         <Text style={styles.words}>{message.text}</Text>
         {message.help.map((help) => (
@@ -331,54 +360,61 @@ function Bubble({
             <Text style={styles.helpText}>{help.label}</Text>
           </Pressable>
         ))}
-        {draft ? (
-          <View style={styles.card}>
-            <Row label={t.cardWhat} value={draft.what} />
-            <Row label={t.cardKind} value={draft.kind ?? ""} />
-            <Row label={t.cardPlace} value={[draft.place, draft.taluka].filter(Boolean).join(", ")} />
+        <View style={styles.under}>
+          <ListenButton on={reading} onPress={onListen} t={t} />
+        </View>
+      </View>
+      {draft ? (
+        <View style={styles.card}>
+          <Row label={t.cardWhat} value={draft.what} big />
+          <Row label={t.cardKind} value={draft.kind ?? ""} />
+          <Row label={t.cardPlace} value={[draft.place, draft.taluka].filter(Boolean).join(", ")} />
+          <View style={styles.pair}>
             <Row label={t.cardSince} value={draft.since} />
             <Row label={t.cardUrgency} value={draft.urgency ? t[`urgency${draft.urgency}`] : ""} />
-            <Row label={t.cardMissing} value={(draft.missing ?? []).map((name) => t[`missing_${name}`]).join(", ")} />
+          </View>
+          <Row label={t.cardMissing} value={(draft.missing ?? []).map((name) => t[`missing_${name}`]).join(", ")} />
+          <View style={styles.pair}>
             <Row label={t.cardPhoto} value={draft.photo ? t.cardPhotoYes : ""} />
             <Row label={t.cardName} value={draft.name_hidden ? t.cardNameHidden : ""} />
           </View>
-        ) : null}
-        {item ? (
-          <View style={styles.card}>
-            <Row label={t.sentNumber} value={item.grievance_id} />
-            <Row label={t.cardWhat} value={item.service} />
-            {item.stage === "closed" || item.stage === "fixed" ? null : (
-              <Row label={t.targetDate} value={item.due} />
-            )}
-            <StageTag stage={item.stage} label={stageText(item.stage, t, item.answered).label} />
-          </View>
-        ) : null}
-        <View style={styles.under}>
-          <ListenButton on={reading} onPress={onListen} t={t} />
-          {item ? <Button kind="quiet" label={t.seeMore} onPress={() => onOpenCase(item.grievance_id)} /> : null}
         </View>
-      </View>
+      ) : null}
+      {item ? (
+        <View style={styles.card}>
+          <View style={styles.beside}>
+            {item.due_at ? <Stone stage={item.stage} due={item.due_at} t={t} /> : null}
+            <View style={styles.cardWords}>
+              <Text style={ui.h2}>{item.service}</Text>
+              <Text style={ui.small}>{item.grievance_id}</Text>
+            </View>
+          </View>
+          <Way stage={item.stage} t={t} named />
+          {item.stage === "closed" || item.stage === "fixed" ? null : <Row label={t.targetDate} value={item.due} />}
+          <Button label={t.seeMore} onPress={() => onOpenCase(item.grievance_id)} />
+        </View>
+      ) : null}
       {last && message.buttons.length ? (
         <View style={styles.choices}>
           {message.buttons.map((button) => (
             <Button
               key={button.id}
-              kind={button.id === "yes" ? "primary" : "plain"}
+              kind={/^(yes$|fixed:|helped:)/.test(button.id) ? "primary" : "plain"}
               label={button.label}
               onPress={() => onButton(button.id, button.label)}
             />
           ))}
         </View>
       ) : null}
-    </View>
+    </Arrive>
   );
 }
 
-function Row({ label, value }: { label: string; value: string }) {
+function Row({ label, value, big = false }: { label: string; value: string; big?: boolean }) {
   return value ? (
-    <View>
+    <View style={styles.cell}>
       <Text style={ui.small}>{label}</Text>
-      <Text style={ui.strong}>{value}</Text>
+      <Text style={big ? ui.h2 : ui.strong}>{value}</Text>
     </View>
   ) : null;
 }
@@ -403,7 +439,7 @@ function Pending({
       {words || item.photo ? (
         <View style={[styles.bubble, styles.mine]}>
           {item.photo ? <Image accessibilityLabel={t.photoBefore} source={{ uri: item.photo.uri }} style={styles.photo} /> : null}
-          {words ? <Text style={styles.words}>{words}</Text> : null}
+          {words ? <Text style={[styles.words, styles.onInk]}>{words}</Text> : null}
         </View>
       ) : null}
       {item.state === "failed" ? (
@@ -416,7 +452,7 @@ function Pending({
         </View>
       ) : (
         <View accessibilityLiveRegion="polite" style={styles.waiting}>
-          {busy ? <ActivityIndicator color={color.brand} /> : null}
+          {busy ? <ActivityIndicator color={color.ink} /> : null}
           <Text style={ui.small}>{item.state === "waiting" ? t.waiting : item.state === "locating" ? t.locating : t.thinking}</Text>
         </View>
       )}
@@ -427,33 +463,49 @@ function Pending({
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   messages: { width: "100%", maxWidth: 720, alignSelf: "center", padding: 16, gap: 16 },
-  bubble: { maxWidth: "88%", borderRadius: 16, paddingHorizontal: 16, paddingVertical: 12, gap: 8 },
-  mine: { alignSelf: "flex-end", backgroundColor: color.brandTint, borderBottomRightRadius: 4 },
-  theirs: { alignSelf: "flex-start", backgroundColor: color.surface, borderWidth: 1, borderColor: color.line, borderBottomLeftRadius: 4, paddingBottom: 0 },
+  bubble: { maxWidth: "88%", borderRadius: 4, paddingHorizontal: 16, paddingVertical: 12, gap: 8 },
+  mine: { alignSelf: "flex-end", backgroundColor: color.ink },
+  onInk: { color: color.lime },
+  theirs: { alignSelf: "flex-start", backgroundColor: color.surface, paddingBottom: 0 },
   helper: { gap: 12 },
   under: { flexDirection: "row", alignItems: "center", gap: 16 },
   words: { fontFamily: bodyFont, fontSize: 18, lineHeight: 29, color: color.ink },
   photo: { width: 200, height: 150, borderRadius: 8, backgroundColor: color.line },
-  card: { borderTopWidth: 1, borderTopColor: color.line, paddingTop: 12, gap: 8 },
+  card: { borderRadius: 4, borderWidth: 2, borderColor: color.ink, backgroundColor: color.surface, padding: 16, gap: 12 },
+  cell: { flexGrow: 1, flexShrink: 1 },
+  pair: { flexDirection: "row", gap: 16 },
+  beside: { flexDirection: "row", alignItems: "center", gap: 14 },
+  cardWords: { flex: 1, gap: 2 },
+  common: { gap: 10 },
+  tiles: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  tile: { flexGrow: 1, flexBasis: "47%", minHeight: 72, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 4, backgroundColor: color.surface },
+  tileText: { flex: 1, fontFamily: headingFont, fontSize: 20, lineHeight: 27, fontWeight: headingWeight, color: color.ink },
+  pressed: { backgroundColor: color.tint, transform: [{ scale: 0.98 }] },
+  pressedMain: { backgroundColor: color.yellowPressed, transform: [{ scale: 0.98 }] },
   choices: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   help: { minHeight: 56, borderRadius: 8, backgroundColor: color.red, justifyContent: "center", alignItems: "center", paddingHorizontal: 16, paddingVertical: 8 },
-  helpText: { fontFamily: bodyFont, fontSize: 18, lineHeight: 28, fontWeight: "600", color: "#FFFFFF", textAlign: "center" },
+  helpText: { fontFamily: bodyFont, fontSize: 18, lineHeight: 28, fontWeight: "600", color: color.surface, textAlign: "center" },
   pending: { gap: 16 },
   waiting: { flexDirection: "row", alignItems: "center", gap: 8 },
   failed: { gap: 8 },
-  bottom: { width: "100%", maxWidth: 720, alignSelf: "center", paddingHorizontal: 16, paddingTop: 12, paddingBottom: 12, gap: 12, borderTopWidth: 1, borderTopColor: color.line, backgroundColor: color.surface },
+  dock: { borderTopWidth: 1, borderTopColor: color.line, backgroundColor: color.surface },
+  dockTalking: { backgroundColor: color.ink, borderTopColor: color.ink },
+  bottom: { width: "100%", maxWidth: 720, alignSelf: "center", padding: 12, gap: 12 },
   row: { flexDirection: "row", alignItems: "center", gap: 8 },
-  input: { flex: 1, maxHeight: 120, fontSize: 18, lineHeight: 26, borderRadius: 24, paddingVertical: 10 },
-  send: { width: 48, height: 48, borderRadius: 24, backgroundColor: color.brand, alignItems: "center", justifyContent: "center" },
-  actions: { flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between" },
-  action: { flex: 1, alignItems: "center", gap: 4 },
-  circle: { width: 56, height: 56, borderRadius: 28, alignItems: "center", justifyContent: "center", backgroundColor: color.brandTint },
-  circleBig: { width: 80, height: 80, borderRadius: 40, borderWidth: 2, borderColor: color.brand },
-  circleMain: { backgroundColor: color.brand },
-  actionText: { fontFamily: bodyFont, fontSize: 14, lineHeight: 22, fontWeight: "600", color: color.ink, textAlign: "center" },
-  recording: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
-  dot: { width: 12, height: 12, borderRadius: 6, backgroundColor: color.red },
+  input: { flex: 1, maxHeight: 120, fontSize: 18, lineHeight: 26, paddingVertical: 12 },
+  send: { width: 52, height: 52, borderRadius: 4, backgroundColor: color.yellow, alignItems: "center", justifyContent: "center" },
+  actions: { flexDirection: "row", gap: 8 },
+  action: { flex: 1, minHeight: 80, alignItems: "center", justifyContent: "center", gap: 4, paddingHorizontal: 4, borderRadius: 4, borderWidth: 2, borderColor: color.ink },
+  actionMain: { flex: 1.5, borderColor: color.yellow, backgroundColor: color.yellow },
+  actionText: { fontFamily: bodyFont, fontSize: 15, lineHeight: 22, fontWeight: "600", color: color.ink, textAlign: "center" },
+  actionTextMain: { fontSize: 18, lineHeight: 26, fontWeight: "700" },
+  recording: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 56 },
+  shrink: { flexShrink: 1 },
+  round: { width: 56, height: 56, borderRadius: 28, alignItems: "center", justifyContent: "center", backgroundColor: color.yellow },
+  dot: { width: 14, height: 14, borderRadius: 7, backgroundColor: color.red },
+  time: { marginLeft: "auto", fontFamily: bodyFont, fontSize: 28, lineHeight: 36, fontWeight: "700", color: color.ink, fontVariant: ["tabular-nums"] },
   tall: { minHeight: 64 },
-  talkState: { fontFamily: bodyFont, fontSize: 20, lineHeight: 30, fontWeight: "600", color: color.brandDark, textAlign: "center" },
-  talkStop: { minHeight: 72 },
+  talkRow: { flexDirection: "row", alignItems: "center", gap: 16, padding: 4 },
+  talkState: { flex: 1, fontFamily: bodyFont, fontSize: 22, lineHeight: 32, fontWeight: "700", color: color.lime },
+  talkStop: { minHeight: 64, borderColor: color.yellow, backgroundColor: color.yellow },
 });

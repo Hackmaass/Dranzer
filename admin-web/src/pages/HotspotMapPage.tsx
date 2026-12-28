@@ -1,7 +1,7 @@
 import { useDistrict } from "../lib/district";
 import { useEffect, useState } from "react";
 import { CircleMarker, MapContainer, Popup, TileLayer } from "react-leaflet";
-import { LoadFailed } from "../components/ui";
+import { LoadFailed, PageSkeleton } from "../components/ui";
 import { api, type HotspotTaluka } from "../lib/api";
 
 interface HotspotMapPageProps {
@@ -35,9 +35,9 @@ export function HotspotMapPage({ token }: HotspotMapPageProps) {
     };
   }, [token, attempt]);
 
-  if (failed && !loading) return <LoadFailed what="The map" onRetry={() => setAttempt((n) => n + 1)} />;
+  if (failed && !loading) return <LoadFailed title="District map" what="The map" onRetry={() => setAttempt((n) => n + 1)} />;
   if (loading || !district) {
-    return <div className="text-xs text-slate-700">Loading the map…</div>;
+    return <PageSkeleton />;
   }
 
   return (
@@ -72,8 +72,8 @@ export function HotspotMapPage({ token }: HotspotMapPageProps) {
                   center={[t.lat, t.lng]}
                   radius={radius}
                   pathOptions={{
-                    color: hasAlert ? "#A61B1B" : "#0B5D3B",
-                    fillColor: hasAlert ? "#E9AFAB" : "#7DB395",
+                    color: hasAlert ? "#B3201E" : "#14110D",
+                    fillColor: hasAlert ? "#EEAAA5" : "#9A8D6F",
                     fillOpacity: 0.45,
                   }}
                 >
@@ -97,14 +97,14 @@ export function HotspotMapPage({ token }: HotspotMapPageProps) {
                   center={[pin.lat, pin.lng]}
                   radius={5}
                   pathOptions={{
-                    color: "#14211B",
-                    fillColor: "#8A4B08",
+                    color: "#14110D",
+                    fillColor: "#FFB400",
                     fillOpacity: 0.9,
                   }}
                 >
                   <Popup>
                     <div className="text-xs space-y-1">
-                      <div className="font-mono font-semibold">{pin.grievance_id}</div>
+                      <div className="whitespace-nowrap font-semibold">{pin.grievance_id}</div>
                       <div>
                         {pin.category_id} · {pin.locality}
                       </div>
@@ -117,8 +117,8 @@ export function HotspotMapPage({ token }: HotspotMapPageProps) {
           </MapContainer>
         </div>
 
-        <div className="bg-white border border-brand-200 rounded-xl px-6 py-4 overflow-y-auto max-h-[min(60vh,560px)]">
-          <h3 className="font-semibold text-slate-900 mb-2">By taluka</h3>
+        <div className="panel px-6 py-4 overflow-y-auto max-h-[min(60vh,560px)]">
+          <h2 className="mb-2 font-semibold">By taluka</h2>
           <div className="divide-y divide-slate-200">
             {talukas.map((t) => (
               <div key={t.taluka} className="py-2 flex items-center justify-between">

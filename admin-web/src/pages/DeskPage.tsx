@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { CaseRow, CaseRowsSkeleton } from "../components/ui";
+import { CaseRow, CaseRowsSkeleton, Road } from "../components/ui";
 import { api, type Category, type Department, type FieldWorker, type Grievance, type Officer, type Role } from "../lib/api";
 import { isDone, isLate, maybeNoComplaint, needsOfficerDecision } from "../lib/plainEnglish";
 
@@ -50,7 +50,7 @@ const PILES: Partial<Record<Role, Pile[]>> = {
       test: (g) => needsOfficerDecision(g) && has(g, "DUPLICATE_CLUSTER_ALERT"),
     },
     LATE,
-    { title: "Other complaints that wait", help: "Check them and start the work.", test: needsOfficerDecision },
+    { title: "Other complaints that wait", help: "Check them and start the work.", test: (g) => needsOfficerDecision(g) && g.status !== "In Progress" },
   ],
   tahsildar: [
     LATE,
@@ -109,18 +109,27 @@ export function DeskPage({
         </p>
       </header>
 
-      <div className="grid items-start gap-8 xl:grid-cols-[minmax(0,1fr)_18rem]">
+      {open.length > 0 && (
+        <Road
+          cases={open}
+          nameOf={(g) => catMap.get(g.category_id)?.subcategory || g.category_id}
+          onOpen={onSelectTicket}
+          onMore={() => onOpenFilteredQueue({})}
+        />
+      )}
+
+      <div className="grid items-start gap-8 xl:grid-cols-[minmax(0,1fr)_16rem]">
         <div className="space-y-6">
           {loading ? (
-            <section className="panel overflow-hidden">
+            <section className="panel @container overflow-hidden">
               <CaseRowsSkeleton rows={3} />
             </section>
           ) : piles.length === 0 ? (
             <p className="panel px-6 py-10 text-sm text-slate-600">Nothing is open. New complaints appear here on their own.</p>
           ) : (
             piles.map((pile) => (
-              <section key={pile.title} className="panel overflow-hidden" aria-label={pile.title}>
-                <div className="border-b border-slate-200 px-6 py-4">
+              <section key={pile.title} className="panel @container overflow-hidden" aria-label={pile.title}>
+                <div className="border-b border-slate-200 px-5 py-4">
                   <h2 className="font-semibold">
                     {pile.title} ({pile.cases.length})
                   </h2>
@@ -191,7 +200,7 @@ function Counts({ title, rows }: { title: string; rows: Array<[string, number, (
             <li key={name}>
               <button
                 type="button"
-                className="flex min-h-11 w-full items-center justify-between gap-4 py-2 text-left text-sm hover:text-brand-600"
+                className="flex min-h-11 w-full items-center justify-between gap-4 py-2 text-left text-sm hover:underline"
                 onClick={open}
               >
                 <span>{name}</span>

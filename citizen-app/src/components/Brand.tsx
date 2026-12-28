@@ -1,8 +1,12 @@
 import React from "react";
 import { Image, StyleSheet, Text, View } from "react-native";
-import { bodyFont, headingFont } from "../theme";
+import type { AppLanguage } from "../i18n/translations";
+import { bodyFont, color } from "../theme";
 
-export function Brand({ place }: { place: string }) {
+/** In Marathi and Hindi the logo is the name itself: its first letter is the stone. */
+export function Brand({ language, place }: { language: AppLanguage; place: string }) {
+  if (language !== "en")
+    return <Image accessibilityRole="image" accessibilityLabel="Nivaran" source={require("../../assets/word.png")} style={styles.word} />;
   return (
     <View style={styles.brand}>
       <Image source={require("../../assets/mark.png")} style={styles.logo} />
@@ -17,7 +21,8 @@ export function Brand({ place }: { place: string }) {
 const styles = StyleSheet.create({
   brand: { flexDirection: "row", alignItems: "center", gap: 12, flexShrink: 1 },
   words: { flexShrink: 1 },
-  logo: { width: 40, height: 40, borderRadius: 8 },
-  name: { fontFamily: headingFont, fontSize: 20, lineHeight: 26, fontWeight: "600", color: "#FFFFFF" },
-  place: { fontFamily: bodyFont, fontSize: 14, lineHeight: 22, color: "#D5E5DB" },
+  logo: { width: 34, height: 40 },
+  word: { width: 112, height: 40 },
+  name: { fontFamily: bodyFont, fontSize: 20, lineHeight: 26, fontWeight: "700", color: color.lime },
+  place: { fontFamily: bodyFont, fontSize: 14, lineHeight: 22, color: color.lime },
 });

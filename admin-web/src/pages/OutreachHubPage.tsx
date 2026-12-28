@@ -231,7 +231,7 @@ export function OutreachHubPage({
         )}
 
         {banner && (
-          <div className="p-3.5 rounded-xl border border-brand-300 bg-brand-50 text-sm font-medium text-brand-950 flex items-center gap-2">
+          <div role="status" className="p-3.5 rounded-xl border border-brand-300 bg-brand-50 text-sm font-medium text-brand-950 flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-brand-700 shrink-0" />
             <span>{banner}</span>
           </div>
@@ -249,7 +249,8 @@ export function OutreachHubPage({
           <div className="relative">
             <Search className="w-4 h-4 text-slate-600 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
-              type="text"
+              type="search"
+              aria-label="Search complaints"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search complaints"
@@ -257,7 +258,7 @@ export function OutreachHubPage({
             />
           </div>
 
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap gap-2">
             {(
               [
                 { id: "all", label: "All" },
@@ -270,20 +271,17 @@ export function OutreachHubPage({
                 key={f.id}
                 type="button"
                 onClick={() => setFilter(f.id)}
-                className={`px-2.5 py-1 rounded-md border text-xs font-semibold ${
-                  filter === f.id
-                    ? "bg-brand-600 text-white border-brand-600"
-                    : "bg-brand-50/60 text-slate-800 border-brand-200 hover:bg-brand-100"
-                }`}
+                className="choice"
+                aria-pressed={filter === f.id}
               >
                 {f.label}
               </button>
             ))}
           </div>
 
-          <div className="space-y-2 max-h-[500px] overflow-y-auto pr-1">
+          <div className="-mx-4 max-h-[31rem] divide-y divide-slate-200 overflow-y-auto border-y border-slate-200">
             {filteredQueue.length === 0 ? (
-              <div className="p-4 text-xs text-slate-700 border border-dashed border-brand-200 rounded-xl text-center">
+              <div className="p-4 text-sm text-slate-600">
                 No complaints match.
               </div>
             ) : (
@@ -299,14 +297,11 @@ export function OutreachHubPage({
                       setSelectedId(g.grievance_id);
                       setAudioUrl(null);
                     }}
-                    className={`w-full text-left p-3 rounded-xl border transition-colors space-y-1.5 ${
-                      active
-                        ? "border-brand-600 bg-brand-50 ring-1 ring-brand-600"
-                        : "border-brand-200 bg-white hover:bg-brand-50/40"
-                    }`}
+                    className="case-row block space-y-1 px-4"
+                    aria-current={active}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-xs font-semibold text-brand-950">
+                      <span className="whitespace-nowrap text-xs font-semibold text-brand-950">
                         {g.grievance_id}
                       </span>
                       <span className={`tag ${badge.className}`}>
@@ -342,7 +337,7 @@ export function OutreachHubPage({
                     <h2 className="text-lg font-semibold text-slate-950">
                       {catMap.get(selectedTicket.category_id)?.subcategory || selectedTicket.category_id}
                     </h2>
-                    <span className="font-mono text-xs font-semibold text-brand-900 bg-brand-50 border border-brand-200 px-2 py-0.5 rounded">
+                    <span className="whitespace-nowrap text-xs font-semibold text-brand-900 bg-brand-50 border border-brand-200 px-2 py-0.5 rounded">
                       {selectedTicket.grievance_id}
                     </span>
                   </div>
@@ -382,7 +377,7 @@ export function OutreachHubPage({
               ) : (
                 <>
                   {/* Spoken Script Box + Play Audio */}
-                  <div className="rounded-xl border border-brand-200 bg-brand-50/40 p-4 space-y-3">
+                  <div className="space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="text-xs font-semibold text-brand-900">
                         What the citizen will hear
@@ -410,7 +405,7 @@ export function OutreachHubPage({
                       </div>
                     </div>
 
-                    <div className="p-4 rounded-lg bg-white border border-brand-200 text-base text-slate-900 leading-relaxed">
+                    <div className="prose-line rounded-lg bg-brand-50 p-4 text-base leading-relaxed">
                       &ldquo;{voicePreview.call_script}&rdquo;
                     </div>
 
@@ -447,11 +442,8 @@ export function OutreachHubPage({
                             key={id}
                             type="button"
                             onClick={() => toggleChannel(id)}
-                            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-semibold transition-colors ${
-                              active
-                                ? "bg-brand-600 text-white border-brand-600"
-                                : "bg-white text-slate-800 border-brand-200 hover:bg-brand-50"
-                            }`}
+                            className="choice"
+                            aria-pressed={active}
                           >
                             <Icon className="w-4 h-4" />
                             <span>{label}</span>
@@ -462,6 +454,7 @@ export function OutreachHubPage({
 
                     <input
                       type="text"
+                      aria-label="Note for the citizen (optional)"
                       value={customNote}
                       onChange={(e) => setCustomNote(e.target.value)}
                       placeholder="Add a note (optional)"
@@ -494,48 +487,26 @@ export function OutreachHubPage({
         {statusFailed && !statusData ? (
           <LoadFailed what="Recent messages" onRetry={() => void loadOutreachStatus()} />
         ) : !statusData || statusData.recent_notifications.length === 0 ? (
-          <div className="p-6 text-center text-sm text-slate-700 border border-dashed border-brand-200 rounded-xl">
+          <div className="text-sm text-slate-600">
             Nothing has been sent yet.
           </div>
         ) : (
-          <div className="overflow-x-auto border border-brand-200 rounded-xl">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="bg-brand-50 border-b border-brand-200 text-brand-950 font-semibold">
-                  <th className="p-3">Complaint</th>
-                  <th className="p-3">Sent by</th>
-                  <th className="p-3">To</th>
-                  <th className="p-3">Message</th>
-                  <th className="p-3">Result</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-brand-100">
-                {statusData.recent_notifications.slice(0, 20).map((n) => (
-                  <tr key={n.id} className="hover:bg-brand-50/40 align-top">
-                    <td className="p-3 whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => onOpenTicketId(n.grievance_id)}
-                        className="font-mono font-semibold text-brand-700 hover:underline"
-                      >
-                        {n.grievance_id}
-                      </button>
-                    </td>
-                    <td className="p-3 whitespace-nowrap font-semibold text-slate-950">{formatChannel(n.channel, n.message_body)}</td>
-                    <td className="p-3 whitespace-nowrap font-mono text-slate-700">
-                      {n.recipient_masked}
-                    </td>
-                    <td className="p-3 text-slate-800 min-w-64 max-w-lg leading-relaxed">{n.message_body}</td>
-                    <td className="p-3 whitespace-nowrap">
-                      <span className="px-2 py-0.5 rounded border border-brand-200 bg-brand-50 font-semibold text-brand-900">
-                        {formatDelivery(n.status)}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ul className="@container -mx-5 divide-y divide-slate-200 border-t border-slate-200">
+            {statusData.recent_notifications.slice(0, 20).map((n) => (
+              <li key={n.id} className="record">
+                <div>
+                  <button type="button" onClick={() => onOpenTicketId(n.grievance_id)} className="record-link">
+                    {n.grievance_id}
+                  </button>
+                </div>
+                <p className="prose-line">{n.message_body}</p>
+                <div className="text-xs text-slate-600">
+                  <span className="block text-sm font-semibold text-slate-900">{formatDelivery(n.status)}</span>
+                  {formatChannel(n.channel, n.message_body)}, {n.recipient_masked.replace("protected-in-app", "private")}
+                </div>
+              </li>
+            ))}
+          </ul>
         )}
       </section>
     </div>

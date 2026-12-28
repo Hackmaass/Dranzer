@@ -1,95 +1,137 @@
 @import "tailwindcss";
 @import "leaflet/dist/leaflet.css";
 
+/* Anek Devanagari by Ek Type (OFL): one family drawn for both scripts, so Marathi never looks like a fallback. */
 @font-face {
-  font-family: "Outfit";
-  src: url("/fonts/outfit-latin.woff2") format("woff2");
+  font-family: "Anek";
+  src: url("/fonts/anek-latin.woff2") format("woff2");
   font-weight: 400 800;
   font-display: swap;
+  /* Its own metrics leave far more room below than above, so words sat too high in every button. */
+  ascent-override: 100%;
+  descent-override: 36%;
+  unicode-range: U+0020-007E, U+00A0-00B6, U+00B8-00FF, U+2010-2026, U+2190-2193, U+2212;
 }
 
 @font-face {
-  font-family: "Plus Jakarta Sans";
-  src: url("/fonts/plus-jakarta-sans-latin.woff2") format("woff2");
+  font-family: "Anek";
+  src: url("/fonts/anek-devanagari.woff2") format("woff2");
   font-weight: 400 800;
   font-display: swap;
+  ascent-override: 100%;
+  descent-override: 36%;
+  unicode-range: U+0900-097F, U+200C-200D, U+20B9, U+25CC;
 }
 
+/* Yatra One: page titles and the numbers on the stones, as a sign painter would do them. One weight, never bold. */
 @font-face {
-  font-family: "Noto Sans Devanagari";
-  src: url("/fonts/noto-sans-devanagari.woff2") format("woff2");
-  font-weight: 400 700;
+  font-family: "Yatra";
+  src: url("/fonts/yatra-latin.woff2") format("woff2");
   font-display: swap;
-  unicode-range: U+0900-097F, U+1CD0-1CF9, U+200C-200D, U+20A8, U+20B9, U+25CC, U+A830-A839, U+A8E0-A8FF;
+  unicode-range: U+0020-007E, U+00A0-00FF, U+2010-2026;
+}
+@font-face {
+  font-family: "Yatra";
+  src: url("/fonts/yatra-devanagari.woff2") format("woff2");
+  font-display: swap;
+  unicode-range: U+0900-097F, U+200C-200D, U+25CC;
 }
 
-/* Green means "act" or "selected". Amber means "attention". Red means "critical" only. */
+/*
+ * The same world as the citizen app: a kilometre stone, black paint on whitewash, and the yellow of a work helmet.
+ * "brand" is the paint: ink and its lighter washes. Yellow means "your turn": the one button to press, or a near day.
+ * Red means "late" or "danger" only. Green means "fixed".
+ */
 @theme {
-  --font-sans: "Plus Jakarta Sans", "Noto Sans Devanagari", "Segoe UI", system-ui, sans-serif;
-  --font-display: "Outfit", "Noto Sans Devanagari", "Segoe UI", system-ui, sans-serif;
+  --font-sans: "Anek", "Noto Sans Devanagari", "Segoe UI", system-ui, sans-serif;
+  --font-display: "Yatra", var(--font-sans);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 
-  --text-xs: 0.8125rem;
+  --text-xs: 0.875rem;
   --text-xs--line-height: 1.25rem;
-  --text-sm: 0.875rem;
+  --text-sm: 0.9375rem;
   --text-sm--line-height: 1.375rem;
-  --text-base: 1rem;
+  --text-base: 1.0625rem;
   --text-base--line-height: 1.625rem;
   --text-lg: 1.25rem;
   --text-lg--line-height: 1.75rem;
   --text-xl: 1.25rem;
   --text-xl--line-height: 1.75rem;
-  --text-2xl: 1.75rem;
-  --text-2xl--line-height: 2.25rem;
+  --text-2xl: 2rem;
+  --text-2xl--line-height: 2.375rem;
 
-  --radius-md: 0.5rem;
-  --radius-lg: 0.5rem;
-  --radius-xl: 0.75rem;
+  --radius-md: 0.1875rem;
+  --radius-lg: 0.25rem;
+  --radius-xl: 0.25rem;
 
-  --color-brand-50: #f1f7f3;
-  --color-brand-100: #e7f1eb;
-  --color-brand-200: #cadfd2;
-  --color-brand-300: #9dc4ad;
-  --color-brand-400: #5f9d7b;
-  --color-brand-500: #2f7d57;
-  --color-brand-600: #0b5d3b;
-  --color-brand-700: #094d31;
-  --color-brand-800: #09452d;
-  --color-brand-900: #0a4029;
-  --color-brand-950: #06231a;
+  --color-white: #fcfaf3;
+  --color-brand-50: #f3ecd9;
+  --color-brand-100: #e6dcc2;
+  --color-brand-200: #d0c6ab;
+  --color-brand-300: #b3a88c;
+  --color-brand-400: #9a8d6f;
+  --color-brand-500: #6d6350;
+  --color-brand-600: #14110d;
+  --color-brand-700: #14110d;
+  --color-brand-800: #14110d;
+  --color-brand-900: #14110d;
+  --color-brand-950: #14110d;
 
-  --color-slate-50: #f6f8f6;
-  --color-slate-100: #edf1ee;
-  --color-slate-200: #dee5e0;
-  --color-slate-300: #c9d3cc;
-  --color-slate-400: #7c8c83;
-  --color-slate-500: #617168;
-  --color-slate-600: #52625a;
-  --color-slate-700: #3c4a43;
-  --color-slate-800: #26332c;
-  --color-slate-900: #14211b;
-  --color-slate-950: #14211b;
+  --color-slate-50: #ebe7db;
+  --color-slate-100: #e6e0cf;
+  --color-slate-200: #dad3c1;
+  --color-slate-300: #c2b9a3;
+  --color-slate-400: #857c69;
+  --color-slate-500: #6a6150;
+  --color-slate-600: #544d40;
+  --color-slate-700: #3d372d;
+  --color-slate-800: #28231b;
+  --color-slate-900: #14110d;
+  --color-slate-950: #14110d;
 
-  --color-amber-50: #fff6e8;
-  --color-amber-100: #fdebcd;
-  --color-amber-300: #e8c48a;
-  --color-amber-500: #c77a1b;
-  --color-amber-700: #8a4b08;
-  --color-amber-800: #7a4207;
-  --color-amber-900: #6b3a06;
-  --color-amber-950: #4d2a05;
+  --color-amber-50: #fff1c9;
+  --color-amber-100: #ffe5a0;
+  --color-amber-300: #ffd166;
+  --color-amber-400: #ffb400;
+  --color-amber-500: #ffb400;
+  --color-amber-700: #6e4300;
+  --color-amber-800: #6e4300;
+  --color-amber-900: #5a3700;
+  --color-amber-950: #432800;
 
-  --color-rose-50: #fdf1f0;
-  --color-rose-100: #fbe3e1;
-  --color-rose-300: #e9afab;
-  --color-rose-700: #a61b1b;
-  --color-rose-800: #911717;
-  --color-rose-900: #7a1414;
+  --color-rose-50: #fdeeec;
+  --color-rose-100: #fbdedb;
+  --color-rose-300: #eeaaa5;
+  --color-rose-600: #b3201e;
+  --color-rose-700: #b3201e;
+  --color-rose-800: #951a18;
+  --color-rose-900: #7a1514;
   --color-rose-950: #5c0f0f;
+
+  --color-amber-600: #e8a200; /* The yellow button under the mouse. */
+  --color-emerald-50: #e6f1e4;
+  --color-emerald-300: #5cc98a;
+  --color-emerald-600: #1e7a46;
+  --color-emerald-700: #145c34;
 }
 
 @layer base {
   html {
     scrollbar-gutter: stable;
+    accent-color: var(--color-brand-600);
+  }
+  ::selection {
+    background: var(--color-amber-400);
+    color: var(--color-slate-900);
+  }
+  /* Whoever goes through the page with the Tab key never lands behind a bar. */
+  @media (width < 64rem) {
+    html {
+      scroll-padding: 4.5rem 0 5rem;
+    }
+  }
+  html:has(.decide) {
+    scroll-padding-bottom: 11rem;
   }
 
   body {
@@ -140,14 +182,17 @@
     gap: 0.5rem;
     min-height: 2.5rem;
     padding: 0.5rem 1rem;
-    border: 1px solid var(--color-slate-400);
-    border-radius: 0.5rem;
-    background: #fff;
+    border: 1px solid var(--color-slate-900);
+    border-radius: 0.25rem;
+    background: var(--color-white);
     color: var(--color-slate-900);
-    font-size: 0.875rem;
+    font-size: 0.9375rem;
     line-height: 1.25rem;
     font-weight: 600;
-    transition: background-color 150ms ease;
+    transition: background-color 150ms ease, transform 140ms var(--ease-out);
+  }
+  .btn:active:not(:disabled) {
+    transform: scale(0.97);
   }
   .btn:hover:not(:disabled) {
     background: var(--color-slate-100);
@@ -156,18 +201,22 @@
     opacity: 0.55;
   }
   .btn-primary {
-    border-color: var(--color-brand-600);
-    background: var(--color-brand-600);
-    color: #fff;
+    border-color: var(--color-amber-400);
+    background: var(--color-amber-400);
+    color: var(--color-slate-900);
+    font-weight: 700;
   }
   .btn-primary:hover:not(:disabled) {
-    background: var(--color-brand-700);
+    border-color: var(--color-amber-600);
+    background: var(--color-amber-600);
   }
   .btn-quiet {
     border-color: transparent;
     background: transparent;
-    color: var(--color-brand-600);
+    color: var(--color-slate-900);
     padding-inline: 0.5rem;
+    text-decoration: underline;
+    text-underline-offset: 0.25rem;
   }
 
   .field {
@@ -175,82 +224,219 @@
     min-height: 2.5rem;
     padding: 0.5rem 0.75rem;
     border: 1px solid var(--color-slate-400);
-    border-radius: 0.5rem;
-    background: #fff;
+    border-radius: 0.25rem;
+    background: var(--color-white);
     color: var(--color-slate-900);
-    font-size: 0.875rem;
+    font-size: 0.9375rem;
     line-height: 1.375rem;
   }
   .label {
     display: block;
     margin-bottom: 0.25rem;
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
     line-height: 1.25rem;
     font-weight: 600;
     color: var(--color-slate-700);
   }
 
-  @media (pointer: coarse) {
-    .btn,
-    .field {
-      min-height: 2.75rem;
+  /* One line of a log: which case, what happened, who and how it ended. */
+  .record {
+    display: grid;
+    gap: 0.25rem 1.5rem;
+    padding: 0.875rem 1.25rem;
+    font-size: 0.9375rem;
+    line-height: 1.375rem;
+  }
+  @container (width >= 46rem) {
+    .record {
+      grid-template-columns: 9.5rem minmax(0, 1fr) 15rem;
     }
+  }
+  .record-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 1.5rem;
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 0.25rem;
+    white-space: nowrap;
   }
 
   .panel {
     border: 1px solid var(--color-slate-200);
-    border-radius: 0.75rem;
-    background: #fff;
+    border-radius: 0.25rem;
+    background: var(--color-white);
   }
 
   .page-title {
     font-family: var(--font-display);
-    font-size: 1.75rem;
-    line-height: 2.25rem;
-    font-weight: 650;
-    letter-spacing: -0.01em;
+    font-size: 2.125rem;
+    line-height: 2.625rem;
+    font-weight: 400;
   }
-  .section-title,
-  .district-section-title {
+  .section-title {
     font-size: 1.25rem;
     line-height: 1.75rem;
     font-weight: 600;
-  }
-  .district-panel {
-    border: 1px solid var(--color-slate-200);
-    border-radius: 0.75rem;
-    background: #fff;
   }
   .prose-line {
     max-width: 65ch;
   }
 
-  /* One case, one row. The bar and the time left carry the urgency. */
-  .case-row {
-    position: relative;
+
+  /* A painted kilometre stone. The cap says how the promise stands, the number how far it still is. */
+  .stone {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    width: 4.125rem;
+    height: 5.5rem;
+    padding: 1.875rem 0 0.25rem;
+    background: url("/stones/black.webp") center / 100% 100% no-repeat;
+    color: var(--color-slate-900);
+    text-align: center;
+  }
+  .stone[data-state="near"] {
+    background-image: url("/stones/yellow.webp");
+  }
+  .stone[data-state="late"] {
+    background-image: url("/stones/red.webp");
+  }
+  .stone[data-state="done"] {
+    background-image: url("/stones/green.webp");
+  }
+  .stone b {
+    font-family: var(--font-display);
+    font-size: 1.75rem;
+    line-height: 1.75rem;
+    font-weight: 400;
+  }
+  .stone small {
+    font-size: 0.75rem;
+    line-height: 0.9375rem;
+    font-weight: 600;
+  }
+  .stone--big {
+    width: 6rem;
+    height: 8rem;
+    padding: 2.75rem 0 0.375rem;
+  }
+  .stone--big b {
+    font-size: 2.75rem;
+    line-height: 2.75rem;
+  }
+  .stone--big small {
+    font-size: 0.875rem;
+    line-height: 1.125rem;
+  }
+
+  /* The road of due dates: the same stones, far away. */
+  .road-stone {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    column-gap: 1.5rem;
-    row-gap: 0.25rem;
+    place-items: end center;
+    width: 1.5rem;
+    height: 1.75rem;
+    transition: transform 140ms var(--ease-out);
+  }
+  .road-stone::before {
+    content: "";
+    width: 1.125rem;
+    height: 1.375rem;
+    border: 1px solid var(--color-slate-400);
+    border-radius: 0.5625rem 0.5625rem 0.125rem 0.125rem;
+    background: linear-gradient(var(--cap) 0.5rem, var(--color-white) 0.5rem);
+  }
+  .road-line {
+    height: 0.875rem;
+    border-radius: 0.125rem;
+    background:
+      repeating-linear-gradient(90deg, #fff 0 1rem, transparent 1rem 2rem) center / 100% 2px no-repeat,
+      var(--color-slate-700);
+  }
+
+  .case-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0.25rem 1.25rem;
     align-items: center;
     width: 100%;
-    padding: 1rem 1.5rem;
+    padding: 0.875rem 1.25rem;
     text-align: left;
     transition: background-color 150ms ease;
   }
-  .case-row:hover,
   .case-row:focus-visible {
     background: var(--color-brand-50);
-  }
-  .case-row:focus-visible {
     outline-offset: -2px;
   }
-  .case-row--critical::before {
-    content: "";
-    position: absolute;
-    inset: 0 auto 0 0;
-    width: 4px;
-    background: var(--color-rose-700);
+
+  .case-row[aria-current="true"] {
+    background: var(--color-white);
+    box-shadow: inset 0 0 0 2px var(--color-slate-900);
+  }
+  /* The narrow list beside an open case. */
+  .case-row--slim {
+    gap: 0.125rem 0.75rem;
+    align-items: start;
+    padding: 0.75rem 1rem;
+  }
+
+  /* The next step of a case, always in reach: under the text that has to be read first. */
+  .decide {
+    position: sticky;
+    bottom: 0;
+    z-index: 20;
+    border-top: 2px solid var(--color-slate-900);
+    background: var(--color-white);
+    padding: 1rem 1rem max(1rem, env(safe-area-inset-bottom));
+  }
+  .grows {
+    field-sizing: content;
+    min-height: 2.75rem;
+    max-height: 9rem;
+    resize: none;
+  }
+
+  /* Filters and views: one row of choices with their counts. */
+  .choice {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.5rem;
+    padding: 0.375rem 0.875rem;
+    border: 1px solid var(--color-slate-300);
+    border-radius: 0.25rem;
+    background: var(--color-white);
+    color: var(--color-slate-800);
+    font-size: 0.9375rem;
+    line-height: 1.25rem;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .choice span {
+    color: var(--color-slate-600);
+    font-variant-numeric: tabular-nums;
+  }
+  .choice[aria-pressed="true"] {
+    border-color: var(--color-brand-700);
+    background: var(--color-brand-700);
+    color: #fff;
+  }
+  .choice[aria-pressed="true"] span {
+    color: var(--color-brand-100);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .case-row:hover {
+      background: var(--color-brand-50);
+    }
+    .choice:not([aria-pressed="true"]):hover {
+      border-color: var(--color-brand-600);
+    }
+    .road-stone:hover {
+      transform: translateY(-3px);
+    }
   }
 
   .tag {
@@ -260,7 +446,7 @@
     padding: 0.125rem 0.5rem;
     border: 1px solid transparent;
     border-radius: 0.25rem;
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
     line-height: 1.125rem;
     font-weight: 500;
     max-width: 100%;
@@ -271,6 +457,10 @@
     background: var(--color-slate-200);
   }
 
+  #officer-nav {
+    position: relative;
+    isolation: isolate;
+  }
   .nav-item {
     display: flex;
     align-items: center;
@@ -278,9 +468,9 @@
     width: 100%;
     min-height: 2.5rem;
     padding: 0.5rem 0.75rem;
-    border-radius: 0.5rem;
-    color: #d5e5db;
-    font-size: 0.875rem;
+    border-radius: 0.25rem;
+    color: var(--color-brand-100);
+    font-size: 0.9375rem;
     line-height: 1.25rem;
     font-weight: 500;
     text-align: left;
@@ -291,16 +481,61 @@
     background: #ffffff14;
     color: #fff;
   }
+  .nav-now {
+    position: absolute;
+    inset: 0 0.75rem auto;
+    height: 2.5rem;
+    z-index: -1;
+    transform: translateY(var(--now, -100px));
+    transition: transform 260ms var(--ease-out);
+    border-radius: 0.25rem;
+    background: var(--color-white);
+  }
   .nav-item[aria-current="page"] {
-    background: #fff;
     color: var(--color-brand-900);
     font-weight: 600;
   }
-  .on-green {
+  /* Phone: the pages used most, under the thumb. */
+  .tab {
+    position: relative;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.125rem;
+    min-height: 3.75rem;
+    color: var(--color-brand-200);
+    font-size: 0.8125rem;
+    line-height: 1.125rem;
+    font-weight: 500;
+  }
+  .tab[aria-current="page"],
+  .tab[aria-expanded="true"] {
+    color: var(--color-white);
+    box-shadow: inset 0 3px 0 var(--color-white);
+    font-weight: 600;
+  }
+  .on-plate {
     scrollbar-color: #ffffff38 transparent;
   }
-  .on-green :focus-visible {
-    outline-color: #fff;
+  .on-plate :focus-visible {
+    outline-color: var(--color-amber-400);
+  }
+
+  /* Fingers need more room than a mouse. */
+  @media (pointer: coarse) {
+    .btn,
+    .field,
+    .choice,
+    .nav-item,
+    .nav-now,
+    .record-link {
+      min-height: 2.75rem;
+    }
+    .road-stone {
+      height: 2.75rem;
+    }
   }
 
   .disclosure > summary {
@@ -337,13 +572,54 @@
     padding-inline: 0.375rem;
     border: 1px solid var(--color-slate-300);
     border-radius: 0.25rem;
-    background: #fff;
+    background: var(--color-white);
     font-family: inherit;
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
     color: var(--color-slate-700);
   }
 }
 
+/* Going from one page to the next. The list stays usable while the pictures move. */
+::view-transition {
+  pointer-events: none;
+}
+::view-transition-group(*) {
+  animation-duration: 280ms;
+  animation-timing-function: var(--ease-out);
+}
+::view-transition-old(.page-old) {
+  animation: 90ms ease both page-out;
+}
+::view-transition-new(.page-new) {
+  animation: 240ms var(--ease-out) both page-in;
+}
+::view-transition-group(.stone-grows) {
+  z-index: 10;
+  animation-duration: 360ms;
+}
+::view-transition-old(.stone-grows),
+::view-transition-new(.stone-grows) {
+  width: 100%;
+  height: 100%;
+}
+::view-transition-new(.row-new) {
+  animation: 420ms var(--ease-out) both row-in;
+}
+::view-transition-old(.row-old) {
+  animation: 160ms ease both page-out;
+}
+
+@keyframes page-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes row-in {
+  from {
+    opacity: 0;
+    translate: -2rem 0;
+  }
+}
 @keyframes page-in {
   from {
     opacity: 0;
@@ -359,18 +635,40 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .page-in {
-    animation: page-in 180ms ease-out;
+    animation: page-in 180ms var(--ease-out);
   }
   .skeleton {
     animation: breathe 1.4s ease-in-out infinite;
   }
 }
 
+/* Less motion: nothing moves or grows, but a colour still changes softly. */
 @media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
   *,
   *::before,
   *::after {
     animation: none !important;
-    transition: none !important;
+    transition-property: color, background-color, border-color, opacity !important;
+  }
+  .btn:active:not(:disabled),
+  .road-stone:hover {
+    transform: none;
+  }
+}
+
+/* On a case the notice stands above the decision, never on it. */
+body:has(.decide) .notice { bottom: 9rem; }
+
+/* The map brings its own styles, so its buttons are made larger here. */
+@media (pointer: coarse) {
+  .leaflet-touch .leaflet-bar a {
+    width: 2.75rem;
+    height: 2.75rem;
+    line-height: 2.75rem;
   }
 }

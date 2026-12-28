@@ -14,15 +14,13 @@ export function formatLanguagePlain(code: string | null | undefined): string {
 export function formatActorPlain(actor: string | null | undefined): string {
   switch (actor) {
     case "AI_SYSTEM":
-      return "Handled automatically by AI Assistant";
+      return "AI agent";
     case "HUMAN_OFFICER":
-      return "Handled by Duty Officer";
+      return "Officer";
     case "CITIZEN":
-      return "Updated by Citizen";
-    case "NOT_RESOLVED":
-    case "PENDING":
+      return "Citizen";
     default:
-      return "Awaiting Officer Review";
+      return "System";
   }
 }
 
@@ -43,9 +41,9 @@ export function formatStatusBadge(status: string): { label: string; className: s
     case "In Progress":
       return { label: "Work started", className: "bg-brand-100 text-brand-700" };
     case "Auto-Resolved":
-      return { label: "Question answered, citizen to accept", className: "bg-brand-100 text-brand-700" };
+      return { label: "Question answered, citizen to accept", className: "bg-emerald-50 text-emerald-700" };
     case "Resolved":
-      return { label: "Fixed, citizen to confirm", className: "bg-brand-100 text-brand-700" };
+      return { label: "Fixed, citizen to confirm", className: "bg-emerald-50 text-emerald-700" };
     case "Closed":
       return { label: "Closed", className: "bg-slate-100 text-slate-600" };
     case "Disputed":
@@ -57,23 +55,45 @@ export function formatStatusBadge(status: string): { label: string; className: s
   }
 }
 
-/** Short deadline for lists. Red once missed, amber in the last day. */
-export function formatTimeLeft(g: Grievance): { text: string; className: string; open: boolean } {
+export interface TimeLeft {
+  text: string;
+  className: string;
+  open: boolean;
+  /** For the milestone: the big number, the small words below it, and the colour of its cap. */
+  big: string;
+  unit: string;
+  state: "ok" | "near" | "late" | "done";
+}
+
+/** Short deadline for lists. Red once missed, yellow in the last day. */
+export function formatTimeLeft(g: Grievance): TimeLeft {
   if (["Resolved", "Closed", "Auto-Resolved"].includes(g.status)) {
-    return { text: "Done", className: "text-slate-600", open: false };
+    return { text: "Done", className: "text-slate-600", open: false, big: "", unit: g.status === "Closed" ? "closed" : g.status === "Resolved" ? "fixed" : "answered", state: "done" };
   }
   const hours = (new Date(g.due_at).getTime() - Date.now()) / 3_600_000;
   const size = Math.abs(hours);
-  const amount =
-    size < 48
-      ? `${Math.max(1, Math.round(size))} hour${Math.round(size) > 1 ? "s" : ""}`
-      : `${Math.round(size / 24)} days`;
-  if (hours < 0) return { text: `${amount} overdue`, className: "text-rose-700", open: true };
+  const big = size < 48 ? Math.max(1, Math.round(size)) : Math.round(size / 24);
+  const word = size < 48 ? (big > 1 ? "hours" : "hour") : "days";
+  const short = word.replace("hour", "hr");
+  if (hours < 0)
+    return { text: `${big} ${word} overdue`, className: "text-rose-700", open: true, big: `${big}`, unit: `${short} late`, state: "late" };
+  const near = hours <= 24;
   return {
-    text: `${amount} left`,
-    className: hours <= 24 ? "text-amber-700" : "text-slate-900",
+    text: `${big} ${word} left`,
+    className: near ? "text-amber-700" : "text-slate-900",
     open: true,
+    big: `${big}`,
+    unit: `${short} left`,
+    state: near ? "near" : "ok",
   };
+}
+
+/** Where the case is on its way: received, being fixed, fixed, confirmed by the citizen. */
+export const JOURNEY = ["Received", "Being fixed", "Fixed", "Citizen confirms"];
+export function journeyStep(status: string): number {
+  if (status === "Closed") return 3;
+  if (status === "Resolved" || status === "Auto-Resolved") return 2;
+  return status === "In Progress" || status === "Disputed" ? 1 : 0;
 }
 
 /** What the AI wrote is a help for the officer, never a fact. The same words everywhere. */
@@ -120,72 +140,6 @@ export function lateAlert(g: Grievance): { label: string; className: string } | 
 }
 
 export const maybeNoComplaint = (g: Grievance): boolean => g.case_notes?.suggestion === "NOT_A_COMPLAINT";
-
-export function formatLocationPlain(g: Grievance): {
-  headline: string;
-  privacyNote: string;
-} {
-  const area = `${g.broad_location_locality}, ${g.broad_location_taluka} Taluka`;
-  if (g.identity_hiding || g.sensitive || g.location_precision === "TALUKA_CENTROID") {
-    return {
-      headline: area,
-      privacyNote: "Identity Protected · Exact street pin hidden (Taluka center only)",
-    };
-  }
-  return {
-    headline: area,
-    privacyNote: "Verified Civic Street Location",
-  };
-}
-
-export function formatSlaPlain(g: Grievance): {
-  headline: string;
-  detail: string;
-  toneClass: string;
-} {
-  const due = new Date(g.due_at);
-  const diffHours = Math.round((due.getTime() - Date.now()) / (1000 * 60 * 60));
-  const diffDays = Math.ceil(diffHours / 24);
-  const dueStr = due.toLocaleDateString(undefined, { month: "short", day: "numeric" });
-
-  let timeText = `Due ${dueStr} (${g.sla_days}-day rule)`;
-  if (diffHours < 0) {
-    timeText = `Overdue since ${dueStr}`;
-  } else if (diffHours <= 24) {
-    timeText = `Due within 24 hrs (${dueStr})`;
-  } else {
-    timeText = `Due in ${diffDays} days (${dueStr})`;
-  }
-
-  const riskPct = `${Math.round(g.sla_risk_score * 100)}%`;
-
-  if (g.sla_alert_status === "BREACHED") {
-    return {
-      headline: "Deadline Missed — Immediate Action",
-      detail: `${timeText} · Breach recorded`,
-      toneClass: "bg-rose-700 text-white",
-    };
-  }
-  if (g.sla_alert_status === "ESCALATED") {
-    return {
-      headline: "Urgent Escalation Active",
-      detail: `${timeText} · ${riskPct} delay risk based on history`,
-      toneClass: "bg-rose-100 text-rose-900 border border-rose-300",
-    };
-  }
-  if (g.sla_alert_status === "AT_RISK") {
-    return {
-      headline: "Likely to Miss Deadline Soon",
-      detail: `${timeText} · ${riskPct} historical delay risk`,
-      toneClass: "bg-amber-100 text-amber-900 border border-amber-300",
-    };
-  }
-  return {
-    headline: "On Track",
-    detail: `${timeText} · Low delay risk (${riskPct})`,
-    toneClass: "bg-brand-50 text-brand-800 border border-brand-200",
-  };
-}
 
 export function explainPolicyInPlainEnglish(g: Grievance, category?: Category): string {
   const reason = g.policy_gate_reason || "";
@@ -317,6 +271,12 @@ export function buildTeamDirectory(
   });
 }
 
+/** One way to write a day and a time on every page: 28 Dec, 3:57 pm. */
+export const formatDay = (iso: string, more: Intl.DateTimeFormatOptions = {}) =>
+  new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", ...more });
+export const formatTime = (iso: string) =>
+  new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+
 /** The department has finished. The citizen may still have to confirm. */
 export function isDone(g: Grievance): boolean {
   return ["Resolved", "Closed", "Auto-Resolved"].includes(g.status);
@@ -333,7 +293,8 @@ export function needsOfficerDecision(g: Grievance): boolean {
     g.status === "In Review" ||
     g.status === "Disputed" ||
     g.status === "Escalated" ||
-    g.status === "Submitted"
+    g.status === "Submitted" ||
+    (g.status === "In Progress" && g.field?.state === "done") // The work is finished, and somebody has to check it.
   );
 }
 

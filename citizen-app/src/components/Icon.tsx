@@ -1,6 +1,7 @@
 import React from "react";
 import { Image, type ImageSourcePropType } from "react-native";
 
+// Lucide (ISC licence), drawn once as pictures so that the app needs no drawing library.
 const ICONS = {
   mic: require("../../assets/icons/mic.png"),
   camera: require("../../assets/icons/camera.png"),
@@ -9,6 +10,14 @@ const ICONS = {
   send: require("../../assets/icons/send.png"),
   menu: require("../../assets/icons/menu.png"),
   talk: require("../../assets/icons/talk.png"),
+  water: require("../../assets/icons/water.png"),
+  light: require("../../assets/icons/light.png"),
+  road: require("../../assets/icons/road.png"),
+  garbage: require("../../assets/icons/garbage.png"),
+  drain: require("../../assets/icons/drain.png"),
+  power: require("../../assets/icons/power.png"),
+  check: require("../../assets/icons/check.png"),
+  next: require("../../assets/icons/next.png"),
 } satisfies Record<string, ImageSourcePropType>;
 
 export type IconName = keyof typeof ICONS;

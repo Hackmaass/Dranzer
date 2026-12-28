@@ -1,26 +1,26 @@
 import { StatusBar } from "expo-status-bar";
 import React, { useEffect, useState } from "react";
-import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Platform, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { ApiError } from "../api/client";
-import { Brand } from "../components/Brand";
+import { ApiError, type CategoryItem } from "../api/client";
 import { LanguageSelector } from "../components/LanguageSelector";
 import { Button, Notice } from "../components/ui";
 import { useCitizenAuth } from "../context/CitizenAuthContext";
-import { districtName, errorText, TRANSLATIONS, type AppLanguage } from "../i18n/translations";
-import { bodyFont, color, headingFont, ui } from "../theme";
+import { errorText, TRANSLATIONS, type AppLanguage } from "../i18n/translations";
+import { Landing } from "../landing/Landing";
+import { color, ui } from "../theme";
 
 /** Language, name and number, or no number at all. A code is asked only when the server has sent one. */
 export function StartScreen({
   language,
   onChangeLanguage,
   offline,
-  wide,
+  categories,
 }: {
   language: AppLanguage;
   onChangeLanguage: (language: AppLanguage) => void;
   offline: boolean;
-  wide: boolean;
+  categories: CategoryItem[];
 }) {
   const auth = useCitizenAuth();
   const t = TRANSLATIONS[language];
@@ -45,23 +45,11 @@ export function StartScreen({
   };
 
   return (
-    <SafeAreaView style={styles.green}>
+    <SafeAreaView style={styles.blue}>
       <StatusBar style="light" />
-      <ScrollView
-        style={styles.canvas}
-        contentContainerStyle={[styles.page, wide && styles.pageWide]}
-        keyboardShouldPersistTaps="handled"
-        automaticallyAdjustKeyboardInsets
-      >
-        <View style={[styles.welcome, wide && styles.welcomeWide]}>
-          <Brand place={districtName(language)} />
-          {wide ? <Text style={styles.tagline}>{t.tagline}</Text> : null}
-        </View>
-        <View style={[styles.form, wide && styles.formWide]}>
-          <LanguageSelector value={language} onChange={onChangeLanguage} />
-          <Text accessibilityRole="header" style={ui.h1}>
-            {t.signInTitle}
-          </Text>
+      <Landing language={language} onChangeLanguage={onChangeLanguage} categories={categories}>
+        <View style={styles.form}>
+          {Platform.OS === "web" ? null : <LanguageSelector value={language} onChange={onChangeLanguage} />}
           {offline ? <Notice tone="attention">{t.offlineBanner}</Notice> : null}
           {pending ? (
             <View>
@@ -142,21 +130,14 @@ export function StartScreen({
             </View>
           ) : null}
         </View>
-      </ScrollView>
+      </Landing>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  green: { flex: 1, backgroundColor: color.brandDark },
-  canvas: { flex: 1, backgroundColor: color.canvas },
-  page: { flexGrow: 1 },
-  pageWide: { flexDirection: "row" },
-  welcome: { backgroundColor: color.brandDark, padding: 16, gap: 16 },
-  welcomeWide: { flex: 1, justifyContent: "center", padding: 64, gap: 32 },
-  tagline: { fontFamily: headingFont ?? bodyFont, fontSize: 28, lineHeight: 42, color: "#FFFFFF", maxWidth: 480 },
-  form: { width: "100%", maxWidth: 512, alignSelf: "center", padding: 24, gap: 24 },
-  formWide: { flex: 1, justifyContent: "center", maxWidth: 560 },
+  blue: { flex: 1, backgroundColor: color.ink },
+  form: { width: "100%", maxWidth: 512, alignSelf: "center", padding: 20, gap: 18 },
   code: { fontSize: 20, letterSpacing: 4 },
   links: { flexDirection: "row", justifyContent: "space-between", marginTop: 8 },
   or: { gap: 8 },

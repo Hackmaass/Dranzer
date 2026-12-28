@@ -29,7 +29,7 @@ export function LanguageSelector({
             onPress={() => onChange(opt.code)}
             style={[styles.option, active && styles.active]}
           >
-            <Text style={[styles.text, active && styles.textActive]}>{opt.label}</Text>
+            <Text {...{ lang: opt.code }} style={[styles.text, active && styles.textActive]}>{opt.label}</Text>
           </Pressable>
         );
       })}
@@ -38,9 +38,9 @@ export function LanguageSelector({
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: "row", alignSelf: "stretch", borderRadius: 8, borderWidth: 1, borderColor: color.control, backgroundColor: color.surface, overflow: "hidden" },
-  option: { flex: 1, minHeight: 46, paddingHorizontal: 12, alignItems: "center", justifyContent: "center" },
-  active: { backgroundColor: color.brand },
-  text: { fontFamily: bodyFont, fontSize: 16, lineHeight: 26, color: color.ink, fontWeight: "500" },
-  textActive: { color: "#FFFFFF", fontWeight: "600" },
+  row: { flexDirection: "row", alignSelf: "stretch", gap: 8 },
+  option: { flex: 1, minHeight: 52, paddingHorizontal: 8, alignItems: "center", justifyContent: "center", borderRadius: 4, borderWidth: 2, borderColor: color.ink },
+  active: { backgroundColor: color.ink },
+  text: { fontFamily: bodyFont, fontSize: 18, lineHeight: 28, color: color.ink, fontWeight: "500" },
+  textActive: { color: color.lime, fontWeight: "600" },
 });

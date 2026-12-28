@@ -98,7 +98,7 @@ export function CommandGuidePage({ categoriesCount, departmentsCount, onNavigate
           {RULES.map(([title, text]) => (
             <div key={title}>
               <dt className="font-semibold">{title}</dt>
-              <dd className="mt-1 text-sm text-slate-700">{text}</dd>
+              <dd className="prose-line mt-1 text-sm text-slate-700">{text}</dd>
             </div>
           ))}
         </dl>

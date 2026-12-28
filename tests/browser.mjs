@@ -55,7 +55,7 @@ export async function startServer({ api, web, real = false, settings = {} }) {
 
 const KINDS = {
   ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".woff2": "font/woff2",
-  ".ico": "image/x-icon", ".json": "application/json",
+  ".ico": "image/x-icon", ".svg": "image/svg+xml", ".webp": "image/webp", ".json": "application/json",
 };
 /** The built pages, like Vercel serves them: every unknown address opens the app. */
 export function serve(folder, web) {

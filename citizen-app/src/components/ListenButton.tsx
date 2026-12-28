@@ -10,15 +10,15 @@ export function ListenButton({ on, onPress, t }: { on: boolean; onPress: () => v
       accessibilityRole="button"
       accessibilityLabel={on ? t.stopPlay : t.listen}
       onPress={onPress}
-      style={({ pressed }) => [styles.button, pressed && { backgroundColor: color.brandTint }]}
+      style={({ pressed }) => [styles.button, pressed && { backgroundColor: color.tint }]}
     >
-      <Icon name={on ? "stop" : "speaker"} size={20} tint={color.brand} />
+      <Icon name={on ? "stop" : "speaker"} size={20} tint={color.ink} />
       <Text style={[ui.small, styles.text]}>{on ? t.stopPlay : t.listen}</Text>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  button: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: 6, minHeight: 48, paddingHorizontal: 8, marginLeft: -8, borderRadius: 8 },
-  text: { color: color.brand, fontWeight: "600" },
+  button: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: 6, minHeight: 48, paddingHorizontal: 8, marginLeft: -8, borderRadius: 4 },
+  text: { color: color.ink, fontWeight: "600" },
 });

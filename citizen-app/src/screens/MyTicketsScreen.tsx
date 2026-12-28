@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { BackHandler, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { citizenApi, type CategoryItem, type CitizenGrievance } from "../api/client";
+import { Icon } from "../components/Icon";
+import { Stone, Way } from "../components/Milestone";
 import { Button, Notice, Skeleton } from "../components/ui";
 import { useCitizenAuth } from "../context/CitizenAuthContext";
 import {
@@ -21,13 +23,20 @@ interface MyTicketsScreenProps {
   active: boolean;
   language: AppLanguage;
   categories: CategoryItem[];
+  /** Changes when the chat has news, so the list beside it is never behind. */
+  news?: number;
   /** The number of the complaint that is open. */
   selected: string | null;
   onSelect: (id: string | null) => void;
-  onNew: () => void;
+  /** Absent when the chat stands beside the list. */
+  onNew?: () => void;
 }
 
-export function StageTag({ stage, label }: { stage: Stage; label: string }) {
+/** What waits for the person's own answer comes first, what is over comes last. */
+const TURN: Partial<Record<Stage, number>> = { fixed: 0, closed: 2 };
+const byTurn = (a: CitizenGrievance, b: CitizenGrievance) => (TURN[stageOf(a.status)] ?? 1) - (TURN[stageOf(b.status)] ?? 1);
+
+function StageTag({ stage, label }: { stage: Stage; label: string }) {
   const attention = stage === "fixed" || stage === "reopened";
   const working = stage === "working";
   return (
@@ -35,7 +44,8 @@ export function StageTag({ stage, label }: { stage: Stage; label: string }) {
       style={[
         styles.tag,
         attention && { backgroundColor: color.amberTint, color: color.amber },
-        working && { backgroundColor: color.brandTint, color: color.brandDark },
+        working && { backgroundColor: color.ink, color: color.lime },
+        stage === "closed" && { backgroundColor: color.greenTint, color: color.green },
       ]}
     >
       {label}
@@ -43,7 +53,7 @@ export function StageTag({ stage, label }: { stage: Stage; label: string }) {
   );
 }
 
-export function MyTicketsScreen({ active, language, categories, selected, onSelect, onNew }: MyTicketsScreenProps) {
+export function MyTicketsScreen({ active, language, categories, news, selected, onSelect, onNew }: MyTicketsScreenProps) {
   const { baseUrl, getSessionId, isSessionCurrent, getActiveToken } = useCitizenAuth();
   const t = TRANSLATIONS[language];
   const [tickets, setTickets] = useState<CitizenGrievance[] | null>(null);
@@ -69,7 +79,7 @@ export function MyTicketsScreen({ active, language, categories, selected, onSele
     void load();
     const timer = setInterval(() => void load(), 15000);
     return () => clearInterval(timer);
-  }, [active, load]);
+  }, [active, load, news]);
 
   useEffect(() => {
     if (!active || !selected) return;
@@ -102,7 +112,7 @@ export function MyTicketsScreen({ active, language, categories, selected, onSele
       refreshControl={
         <RefreshControl
           refreshing={pulling}
-          tintColor={color.brand}
+          tintColor={color.ink}
           onRefresh={() => {
             setPulling(true);
             void load().finally(() => setPulling(false));
@@ -139,13 +149,13 @@ export function MyTicketsScreen({ active, language, categories, selected, onSele
             <Text style={ui.h2}>{t.emptyTitle}</Text>
             <Text style={ui.body}>{t.emptyText}</Text>
           </View>
-          <Button kind="primary" label={t.newComplaint} onPress={onNew} />
+          {onNew ? <Button kind="primary" label={t.newComplaint} onPress={onNew} /> : null}
         </View>
       ) : null}
 
       {tickets && tickets.length > 0 ? (
         <View style={styles.list}>
-          {tickets.map((item, index) => {
+          {[...tickets].sort(byTurn).map((item, index) => {
             const stage = stageOf(item.status);
             const name = categoryName(
               item.category_id,
@@ -157,20 +167,26 @@ export function MyTicketsScreen({ active, language, categories, selected, onSele
               <Pressable
                 key={item.grievance_id}
                 accessibilityRole="button"
-                accessibilityLabel={`${name}, ${label}`}
                 onPress={() => onSelect(item.grievance_id)}
                 style={({ pressed }) => [
                   styles.row,
                   index > 0 && styles.rowLine,
-                  pressed && { backgroundColor: color.brandTint },
+                  pressed && { backgroundColor: color.tint },
                 ]}
               >
-                <Text style={ui.strong}>{name}</Text>
-                <Text style={ui.small}>
-                  {item.broad_location_locality}, {talukaName(item.broad_location_taluka, language)} ·{" "}
-                  {formatDate(item.created_at, language)}
-                </Text>
-                <StageTag stage={stage} label={label} />
+                <View style={styles.beside}>
+                  <Stone stage={stage} due={item.due_at} t={t} />
+                  <View style={styles.words}>
+                    <Text style={ui.h2}>{name}</Text>
+                    <Text style={ui.small}>
+                      {item.broad_location_locality}, {talukaName(item.broad_location_taluka, language)} ·{" "}
+                      {formatDate(item.created_at, language)}
+                    </Text>
+                    <StageTag stage={stage} label={label} />
+                  </View>
+                  <Icon name="next" size={20} tint={color.muted} />
+                </View>
+                <Way stage={stage} t={t} />
               </Pressable>
             );
           })}
@@ -181,21 +197,23 @@ export function MyTicketsScreen({ active, language, categories, selected, onSele
 }
 
 const styles = StyleSheet.create({
-  list: { borderWidth: 1, borderColor: color.line, borderRadius: 12, backgroundColor: color.surface, overflow: "hidden" },
-  row: { padding: 16, gap: 6 },
+  list: { borderRadius: 4, backgroundColor: color.surface, overflow: "hidden" },
+  row: { padding: 16, gap: 14 },
+  beside: { flexDirection: "row", alignItems: "center", gap: 14 },
+  words: { flex: 1, gap: 2 },
   rowLine: { borderTopWidth: 1, borderTopColor: color.line },
   tag: {
     alignSelf: "flex-start",
     marginTop: 4,
     paddingHorizontal: 8,
     paddingVertical: 2,
-    borderRadius: 4,
+    borderRadius: 2,
     overflow: "hidden",
     fontFamily: bodyFont,
     fontSize: 14,
     lineHeight: 22,
     fontWeight: "600",
-    backgroundColor: "#EDF1EE",
+    backgroundColor: color.tint,
     color: color.ink,
   },
 });

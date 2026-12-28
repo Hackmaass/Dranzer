@@ -3,6 +3,7 @@ import { Linking, ScrollView, StyleSheet, Text, TextInput, View } from "react-na
 import { citizenApi, type CategoryItem, type CitizenGrievance } from "../api/client";
 import { AuthenticatedTicketImage } from "../components/AuthenticatedTicketImage";
 import { ListenButton } from "../components/ListenButton";
+import { Stone, stoneWords, Way } from "../components/Milestone";
 import { Button, Notice } from "../components/ui";
 import { useReader } from "../chat/useTalk";
 import { useCitizenAuth } from "../context/CitizenAuthContext";
@@ -17,7 +18,7 @@ import {
   TRANSLATIONS,
   type AppLanguage,
 } from "../i18n/translations";
-import { color, ui } from "../theme";
+import { ui } from "../theme";
 
 interface TicketDetailScreenProps {
   ticket: CitizenGrievance;
@@ -49,7 +50,8 @@ export function TicketDetailScreen({ ticket, language, categories, onBack, onCha
   );
   const open = stage !== "closed" && stage !== "fixed";
   const late = open && new Date(ticket.due_at).getTime() < Date.now();
-  const reached = stage === "closed" ? 4 : stage === "fixed" ? 3 : stage === "working" ? 2 : 1;
+
+  const spoken = stoneWords(ticket.due_at, t);
 
   const answer = async (action: "confirm" | "dispute") => {
     const session = getSessionId();
@@ -82,12 +84,17 @@ export function TicketDetailScreen({ ticket, language, categories, onBack, onCha
     <ScrollView contentContainerStyle={ui.page} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
       <View>
         <Button kind="quiet" label={t.back} onPress={onBack} style={styles.back} />
-        <Text accessibilityRole="header" style={ui.h1}>
-          {name}
-        </Text>
-        <Text style={ui.small}>
-          {ticket.broad_location_locality}, {talukaName(ticket.broad_location_taluka, language)} · {ticket.grievance_id}
-        </Text>
+        <View style={styles.title}>
+          <Stone stage={stage} due={ticket.due_at} t={t} />
+          <View style={styles.fill}>
+            <Text accessibilityRole="header" style={ui.h1}>
+              {name}
+            </Text>
+            <Text style={ui.small}>
+              {ticket.broad_location_locality}, {talukaName(ticket.broad_location_taluka, language)} · {ticket.grievance_id}
+            </Text>
+          </View>
+        </View>
       </View>
 
       <View style={[ui.card, { gap: 16 }]}>
@@ -95,10 +102,10 @@ export function TicketDetailScreen({ ticket, language, categories, onBack, onCha
           <Text style={ui.h2}>{status.label}</Text>
           <Text style={ui.body}>{status.sentence}</Text>
         </View>
-        <View style={styles.bars} accessible accessibilityLabel={status.label}>
-          {[1, 2, 3, 4].map((n) => (
-            <View key={n} style={[styles.bar, n <= reached && { backgroundColor: color.brand }]} />
-          ))}
+        <Way stage={stage} t={t} named />
+        <View style={styles.pair}>
+          <Fact label={t.department} value={department} />
+          {open ? <Fact label={t.targetDate} value={formatDate(ticket.due_at, language)} /> : null}
         </View>
         {(done === "thanks" && stage === "closed") || (done === "reopened" && stage === "reopened") ? <Notice tone="info">{t[done]}</Notice> : null}
         {late ? <Notice tone="attention">{t.late}</Notice> : null}
@@ -146,7 +153,7 @@ export function TicketDetailScreen({ ticket, language, categories, onBack, onCha
           onPress={() =>
             void reader.read(
               ticket.grievance_id,
-              `${name}. ${status.label}. ${status.sentence} ${open ? `${t.targetDate}: ${formatDate(ticket.due_at, language)}.` : ""}`
+              `${name}. ${status.label}. ${status.sentence} ${open ? `${t.targetDate}: ${formatDate(ticket.due_at, language)}. ${spoken.big} ${spoken.small}.` : ""}`
             )
           }
         />
@@ -170,9 +177,7 @@ export function TicketDetailScreen({ ticket, language, categories, onBack, onCha
       ) : null}
 
       <View style={styles.facts}>
-        <Fact label={t.department} value={department} />
         <Fact label={t.sentOn} value={formatDate(ticket.created_at, language)} />
-        {open ? <Fact label={t.targetDate} value={formatDate(ticket.due_at, language)} /> : null}
         {ticket.identity_hiding ? <Text style={ui.small}>{t.privacy}</Text> : null}
       </View>
 
@@ -200,18 +205,20 @@ export function TicketDetailScreen({ ticket, language, categories, onBack, onCha
 
 function Fact({ label, value }: { label: string; value: string }) {
   return (
-    <View>
+    <View style={styles.fact}>
       <Text style={ui.small}>{label}</Text>
-      <Text style={ui.body}>{value}</Text>
+      <Text style={ui.strong}>{value}</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   back: { alignSelf: "flex-start", marginLeft: -8 },
-  bars: { flexDirection: "row", gap: 8 },
-  bar: { flex: 1, height: 8, borderRadius: 4, backgroundColor: color.line },
+  title: { flexDirection: "row", alignItems: "center", gap: 16 },
+  fill: { flex: 1 },
   textarea: { minHeight: 96, lineHeight: 26, textAlignVertical: "top" },
   row: { flexDirection: "row", gap: 8 },
   facts: { gap: 12 },
+  pair: { flexDirection: "row", flexWrap: "wrap", gap: 16 },
+  fact: { flexGrow: 1, flexBasis: 130 },
 });

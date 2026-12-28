@@ -1,12 +1,13 @@
 import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useEffect, useState } from "react";
-import { BackHandler, Modal, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { BackHandler, Modal, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { citizenApi, watchConnection, type CategoryItem } from "./src/api/client";
 import { useChat } from "./src/chat/useChat";
 import { Brand } from "./src/components/Brand";
 import { Icon } from "./src/components/Icon";
 import { LanguageSelector } from "./src/components/LanguageSelector";
+import { Arrive } from "./src/components/motion";
 import { Button, Notice } from "./src/components/ui";
 import { CitizenAuthProvider, useCitizenAuth } from "./src/context/CitizenAuthContext";
 import { readLanguage, writeLanguage } from "./src/context/sessionStore";
@@ -18,7 +19,6 @@ import { bodyFont, color, ui } from "./src/theme";
 
 function CitizenShell() {
   const { ready, baseUrl, token, sessionId } = useCitizenAuth();
-  const wide = useWindowDimensions().width >= 900;
   const [language, setLanguage] = useState<AppLanguage>(deviceLanguage);
   const [languageReady, setLanguageReady] = useState(false);
   const [categories, setCategories] = useState<CategoryItem[]>([]);
@@ -63,12 +63,12 @@ function CitizenShell() {
     return () => clearInterval(timer);
   }, [offline, connect]);
 
-  if (!ready || !languageReady) return <View style={styles.green} />;
-  const shared = { language, onChangeLanguage: chooseLanguage, offline };
+  if (!ready || !languageReady) return <View style={styles.app} />;
+  const shared = { language, onChangeLanguage: chooseLanguage, offline, categories };
   return token ? (
-    <Home key={sessionId} {...shared} categories={categories} />
+    <Home key={sessionId} {...shared} />
   ) : (
-    <StartScreen {...shared} wide={wide} />
+    <StartScreen {...shared} />
   );
 }
 
@@ -88,8 +88,14 @@ function Home({
   const [list, setList] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [menu, setMenu] = useState(false);
-  const roomy = useWindowDimensions().width >= 420;
-  const chat = useChat(language, !list, offline);
+  const { width } = useWindowDimensions();
+  const roomy = width >= 420;
+  const wide = width >= 1000; // The list stands beside the chat.
+  const chatOpen = wide || !list;
+  const chat = useChat(language, chatOpen, offline);
+  // Work that is done waits for the person's yes. The newest card of each complaint knows it.
+  const stages = new Map(chat.messages?.flatMap((m) => (m.case ? [[m.case.grievance_id, m.case.stage] as const] : [])));
+  const turns = [...stages.values()].filter((stage) => stage === "fixed").length;
 
   useEffect(() => {
     if (!list || selected) return;
@@ -101,53 +107,70 @@ function Home({
   }, [list, selected]);
 
   return (
-    <SafeAreaView style={styles.green}>
+    <SafeAreaView style={styles.app}>
       <StatusBar style="light" />
       <View style={styles.header}>
-        <Brand place={roomy || language !== "en" ? districtName(language) : ""} />
-        <View style={styles.headerRight}>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => {
-              setSelected(null);
-              setList(!list);
-            }}
-            style={styles.listButton}
-          >
-            <Text style={styles.listText}>{list ? t.backToChat : t.listTab}</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel={t.more} onPress={() => setMenu(true)} style={styles.menuButton}>
-            <Icon name="menu" tint="#FFFFFF" />
-          </Pressable>
+        <View style={styles.plate}>
+          {/* The chat has no title of its own, so the name is the title. */}
+          <View {...(!list && !wide ? { role: "heading" as const, "aria-level": 1 } : null)}>
+            <Brand language={language} place={roomy ? districtName(language) : ""} />
+          </View>
+          <View style={styles.headerRight}>
+            {wide ? null : (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  setSelected(null);
+                  setList(!list);
+                }}
+                style={styles.listButton}
+              >
+                <Text style={styles.listText}>{list ? t.backToChat : t.listTab}</Text>
+                {turns && !list ? (
+                  <Text accessibilityLabel={t.stFixed} style={styles.turns}>
+                    {turns}
+                  </Text>
+                ) : null}
+              </Pressable>
+            )}
+            <Pressable accessibilityRole="button" accessibilityLabel={t.more} onPress={() => setMenu(true)} style={styles.menuButton}>
+              <Icon name="menu" tint={color.lime} />
+            </Pressable>
+          </View>
         </View>
       </View>
-      <View style={styles.canvas}>
+      <View role="main" style={[styles.canvas, WALL]}>
         {offline ? (
           <View style={styles.banner}>
             <Notice tone="attention">{t.offlineBanner}</Notice>
           </View>
         ) : null}
-        <View style={[styles.fill, list && styles.hidden]}>
-          <ChatScreen
-            chat={chat}
-            active={!list && !menu}
-            language={language}
-            onOpenCase={(id) => {
-              setSelected(id);
-              setList(true);
-            }}
-          />
+        <View style={[styles.fill, wide && styles.beside]}>
+          <View style={[styles.fill, !chatOpen && styles.hidden]}>
+            <ChatScreen
+              chat={chat}
+              active={chatOpen && !menu}
+              language={language}
+              onOpenCase={(id) => {
+                setSelected(id);
+                setList(true);
+              }}
+            />
+          </View>
+          {wide || list ? (
+            <Arrive on={!wide} x={28} style={wide ? styles.side : styles.fill}>
+              <MyTicketsScreen
+                active
+                language={language}
+                categories={categories}
+                news={chat.messages?.length}
+                selected={selected}
+                onSelect={setSelected}
+                onNew={wide ? undefined : () => setList(false)}
+              />
+            </Arrive>
+          ) : null}
         </View>
-        {list ? (
-          <MyTicketsScreen
-            active
-            language={language}
-            categories={categories}
-            selected={selected}
-            onSelect={setSelected}
-            onNew={() => setList(false)}
-          />
-        ) : null}
       </View>
       {menu ? (
         <Menu language={language} onChangeLanguage={onChangeLanguage} onErase={chat.erase} onClose={() => setMenu(false)} />
@@ -180,7 +203,7 @@ function Menu({
   return (
     <Modal transparent animationType="fade" onRequestClose={onClose}>
       <Pressable accessibilityLabel={t.cancel} onPress={onClose} style={styles.shade} />
-      <View style={styles.sheet}>
+      <Arrive y={320} style={styles.sheet}>
         {asking ? (
           <>
             <Text style={ui.body}>{asking === "erase" ? t.eraseNote : t.logOutNote}</Text>
@@ -194,22 +217,30 @@ function Menu({
           </>
         )}
         <Button kind="quiet" label={t.cancel} onPress={onClose} />
-      </View>
+      </Arrive>
     </Modal>
   );
 }
 
-const WEB_FONTS: Array<[string, string, string]> = [
-  ["Outfit", "outfit-latin.woff2", "U+0000-00FF"],
-  ["Plus Jakarta Sans", "plus-jakarta-sans-latin.woff2", "U+0000-00FF, U+2010-2026"],
-  ["Noto Sans Devanagari", "noto-sans-devanagari.woff2", "U+0900-097F, U+200C-200D, U+25CC, U+A8E0-A8FF"],
+/** Anek for reading, Yatra for what a sign painter would paint. */
+const WEB_FONTS: Array<[file: string, range: string, family?: string]> = [
+  ["yatra-latin.woff2", "U+0020-007E, U+00A0-00FF, U+2010-2026", "Yatra"],
+  ["yatra-devanagari.woff2", "U+0900-097F, U+200C-200D, U+25CC", "Yatra"],
+  ["anek-latin.woff2", "U+0020-007E, U+00A0-00B6, U+00B8-00FF, U+2010-2026, U+2212"],
+  ["anek-devanagari.woff2", "U+0900-097F, U+200C-200D, U+20B9, U+25CC"],
 ];
 
 export default function App() {
   useEffect(() => {
     if (Platform.OS !== "web" || typeof FontFace === "undefined") return;
-    for (const [family, file, unicodeRange] of WEB_FONTS) {
-      const face = new FontFace(family, `url(/fonts/${file})`, { weight: "400 800", unicodeRange });
+    for (const [file, unicodeRange, family] of WEB_FONTS) {
+      const face = new FontFace(family ?? "Anek", `url(/fonts/${file})`, family ? { unicodeRange } : {
+        weight: "400 800",
+        unicodeRange,
+        // Its own metrics leave far more room below than above, so words sat too high in every button.
+        ascentOverride: "100%",
+        descentOverride: "36%",
+      });
       document.fonts.add(face);
       void face.load().catch(() => {});
     }
@@ -224,17 +255,25 @@ export default function App() {
   );
 }
 
+/** Whitewash. The Android app keeps the plain colour. */
+const WALL = Platform.OS === "web" ? ({ backgroundImage: "url(/landing/wall.webp)", backgroundSize: "768px" } as unknown as ViewStyle) : undefined;
+
 const styles = StyleSheet.create({
-  green: { flex: 1, backgroundColor: color.brandDark },
-  canvas: { flex: 1, backgroundColor: color.canvas },
+  app: { flex: 1, backgroundColor: color.ink },
+  beside: { flexDirection: "row-reverse" },
+  side: { width: "38%", maxWidth: 560, borderRightWidth: 2, borderRightColor: color.ink },
+  canvas: { flex: 1, backgroundColor: color.canvas, overflow: "hidden" },
   fill: { flex: 1 },
   hidden: { display: "none" },
-  header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, paddingLeft: 16, paddingRight: 8, paddingVertical: 12 },
+  /* The black cap of the stone. The wall below it is whitewashed. */
+  header: { backgroundColor: color.ink },
+  plate: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, paddingLeft: 16, paddingRight: 8, paddingVertical: 8 },
   headerRight: { flexDirection: "row", alignItems: "center", gap: 4 },
-  listButton: { minHeight: 48, paddingHorizontal: 12, justifyContent: "center", borderRadius: 8, borderWidth: 1, borderColor: color.brandLine },
-  listText: { fontFamily: bodyFont, fontSize: 16, lineHeight: 26, fontWeight: "600", color: "#FFFFFF" },
+  listButton: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 48, paddingHorizontal: 12, justifyContent: "center", borderRadius: 4, backgroundColor: color.lime },
+  listText: { fontFamily: bodyFont, fontSize: 16, lineHeight: 26, fontWeight: "700", color: color.ink },
+  turns: { minWidth: 24, borderRadius: 4, overflow: "hidden", textAlign: "center", backgroundColor: color.yellow, fontFamily: bodyFont, fontSize: 15, lineHeight: 24, fontWeight: "700", color: color.ink },
   menuButton: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
   banner: { width: "100%", maxWidth: 720, alignSelf: "center", paddingHorizontal: 16, paddingTop: 16 },
-  shade: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(10, 64, 41, 0.5)" },
-  sheet: { position: "absolute", left: 0, right: 0, bottom: 0, width: "100%", maxWidth: 720, marginHorizontal: "auto", backgroundColor: color.surface, borderTopLeftRadius: 16, borderTopRightRadius: 16, padding: 16, paddingBottom: 32, gap: 12 },
+  shade: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(8, 7, 5, 0.62)" },
+  sheet: { position: "absolute", left: 0, right: 0, bottom: 0, width: "100%", maxWidth: 720, marginHorizontal: "auto", backgroundColor: color.surface, borderTopLeftRadius: 4, borderTopRightRadius: 4, padding: 16, paddingBottom: 32, gap: 12 },
 });

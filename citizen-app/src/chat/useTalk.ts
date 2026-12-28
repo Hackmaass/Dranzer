@@ -166,5 +166,7 @@ export function useTalk(chat: Chat, language: AppLanguage) {
     stopSound();
   };
 
-  return { state, problem, setProblem, start: () => void start(), stop, say };
+  const level = () => recording.current?.level() ?? -160;
+
+  return { state, problem, setProblem, start: () => void start(), stop, say, level };
 }

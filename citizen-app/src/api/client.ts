@@ -95,6 +95,8 @@ export interface ChatMessage {
     service: string;
     /** A date in words, in the person's language. */
     due: string;
+    /** The same date for counting the days. An older server leaves it out. */
+    due_at?: string;
     late: boolean;
     /** It was a question, answered from the official list. */
     answered: boolean;

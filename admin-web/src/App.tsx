@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, startTransition, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, ViewTransition } from "react";
 
 import { Layout } from "./components/Layout";
 import { PasswordDialog } from "./components/PasswordForm";
@@ -18,7 +18,7 @@ import { exportQueueBriefCsv, isLate, needsOfficerDecision } from "./lib/plainEn
 import { CommandOverviewPage } from "./pages/CommandOverviewPage";
 import { DeskPage } from "./pages/DeskPage";
 import { MyWorkPage } from "./pages/MyWorkPage";
-import { QueuePage } from "./pages/QueuePage";
+import { inOrder, QueuePage } from "./pages/QueuePage";
 import { FirstPasswordPage, SignInPage } from "./pages/SignInPage";
 
 const AuditLogsPage = lazy(() => import("./pages/AuditLogsPage").then((m) => ({ default: m.AuditLogsPage })));
@@ -51,6 +51,8 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
   const { token, sessionId, signOut, getSessionId, isSessionCurrent, getActiveToken } = useAuth();
   const departmentId = officer.department_id;
   const [route, setRoute] = useState(readRoute);
+  const top = useRef(0); // Where the page that is coming begins.
+  const byKey = useRef(false); // Keys are for speed, so they move nothing on the screen.
   const { ticketId: activeTicketId } = route;
   const activeTab: AdminTab = pagesOf(officer).includes(route.tab) ? route.tab : "overview";
   const goTo = useCallback((path: string) => {
@@ -67,7 +69,9 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
   const [loadFailed, setLoadFailed] = useState(false);
   const [queueDeptFilter, setQueueDeptFilter] = useState("");
   const [queueSearchFilter, setQueueSearchFilter] = useState("");
-  const [queue, setQueue] = useState<Grievance[]>([]);
+  const [cases, setQueue] = useState<Grievance[]>([]);
+  const queue = useMemo(() => inOrder(cases), [cases]);
+  const [shownIds, setShownIds] = useState<string[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [refreshing, setRefreshing] = useState(false);
@@ -106,7 +110,9 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
           : api.getDepartments(activeToken),
       ]);
       if (!isSessionCurrent(reqSession)) return;
-      setQueue(qData);
+      // A list that changes by itself shows what came in and what moved.
+      if (silent) startTransition(() => setQueue(qData));
+      else setQueue(qData);
       setLoaded(true);
       setLoadFailed(false);
       if (!categoriesRef.current.length) setCategories(catData);
@@ -254,14 +260,17 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
     const places = new Map<string, number>();
     const onHashChange = (event: HashChangeEvent) => {
       places.set(new URL(event.oldURL).hash, window.scrollY);
-      setRoute(readRoute());
-      const isCase = window.location.hash.startsWith("#/case/");
-      const top = isCase ? 0 : (places.get(window.location.hash) ?? 0);
-      requestAnimationFrame(() => window.scrollTo({ top }));
+      top.current = window.location.hash.startsWith("#/case/") ? 0 : (places.get(window.location.hash) ?? 0);
+      if (byKey.current) setRoute(readRoute());
+      else startTransition(() => setRoute(readRoute()));
+      byKey.current = false;
     };
     window.addEventListener("hashchange", onHashChange);
     return () => window.removeEventListener("hashchange", onHashChange);
   }, []);
+  useLayoutEffect(() => {
+    window.scrollTo({ top: top.current });
+  }, [route]);
 
   useEffect(() => {
     if (!token) return;
@@ -273,20 +282,47 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
       if (key === "?") setShowShortcuts(true);
       else if (key === "/") {
         event.preventDefault();
+        byKey.current = readRoute().tab !== "queue" || !!readRoute().ticketId;
         goTo("queue");
         setTimeout(() => document.getElementById("queue-search")?.focus(), 60);
       } else if (key === "j" || key === "k") {
+        const step = key === "j" ? 1 : -1;
+        const { ticketId } = readRoute();
+        if (ticketId) {
+          const next = neighbour.current(ticketId, step);
+          if (next) {
+            byKey.current = true;
+            openCase(next);
+          }
+          return;
+        }
         const rows = [...document.querySelectorAll<HTMLElement>("[data-case-row]")];
         const at = rows.indexOf(document.activeElement as HTMLElement);
-        rows[at < 0 ? 0 : Math.min(rows.length - 1, Math.max(0, at + (key === "j" ? 1 : -1)))]?.focus();
-      } else if (key === "escape" && readRoute().ticketId) goTo("queue");
-      else if (key === "a") document.getElementById("case-department")?.focus();
+        rows[at < 0 ? 0 : Math.min(rows.length - 1, Math.max(0, at + step))]?.focus();
+      } else if (key === "escape" && document.querySelector('.tab[aria-expanded="true"], .on-plate details[open]')) {
+        return; // Escape closes the open menu first.
+      } else if (key === "escape" && readRoute().ticketId) {
+        byKey.current = true;
+        goTo("queue");
+      } else if (key === "a") {
+        const field = document.getElementById("case-department");
+        field?.closest("details")?.setAttribute("open", "");
+        field?.focus();
+      }
       else return;
       event.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [token, goTo]);
+  }, [token, goTo, openCase]);
+
+  /** The case before or after this one, in the list as it is filtered now. */
+  const neighbour = useRef((_id: string, _step: number): string | undefined => undefined);
+  neighbour.current = (id, step) => {
+    const ids = shownIds.includes(id) ? shownIds : queue.map((g) => g.grievance_id);
+    const at = ids.indexOf(id);
+    return at < 0 ? undefined : ids[at + step];
+  };
 
   if (!token) return null;
 
@@ -296,9 +332,24 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
     clusters: new Set(queue.map((g) => g.duplicate_group_id).filter(Boolean)).size,
   };
 
+  const list = (
+    <QueuePage
+      queue={queue}
+      loading={!loaded}
+      categories={categories}
+      departments={departments}
+      initialDeptFilter={queueDeptFilter}
+      initialSearch={queueSearchFilter}
+      openId={activeTicketId ?? undefined}
+      onSelectTicket={(g) => openCase(g.grievance_id)}
+      onShown={setShownIds}
+    />
+  );
+
   return (
     <Layout
       activeTab={activeTab}
+      caseOpen={!!activeTicketId}
       onSelectTab={handleSelectTab}
       officer={officer}
       stats={stats}
@@ -316,8 +367,16 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
         setQueue([]);
       }}
     >
+      <div className={activeTicketId ? "xl:grid xl:grid-cols-[20rem_minmax(0,1fr)]" : ""}>
+      {/* On a wide screen the list stays beside the case, so the next one is one click away. */}
+      {activeTicketId && (
+        <div className="hidden border-r border-slate-300 xl:sticky xl:top-0 xl:block xl:h-dvh xl:overflow-y-auto">
+          {list}
+        </div>
+      )}
       <Suspense fallback={<PageSkeleton />}>
-      <div key={activeTicketId ?? activeTab} className="page-in">
+      <ViewTransition key={activeTicketId ?? activeTab} default="none" enter="page-new" exit="page-old">
+      <div>
       {activeTicketId ? (
         <CaseDetailPage
           grievanceId={activeTicketId}
@@ -327,7 +386,10 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
           departments={departments}
           key={activeTicketId}
           notify={notify}
-          listedAt={queue.find((g) => g.grievance_id === activeTicketId)?.updated_at}
+          listed={queue.find((g) => g.grievance_id === activeTicketId)}
+          previousId={neighbour.current(activeTicketId, -1)}
+          nextId={neighbour.current(activeTicketId, 1)}
+          waiting={queue.find((g) => needsOfficerDecision(g) && g.grievance_id !== activeTicketId)}
           onBack={() => goTo("queue")}
           onTicketUpdated={handleTicketUpdated}
           onSelectTicketId={(id) => openCase(id)}
@@ -335,7 +397,7 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
       ) : (
         <>
           {!loaded && loadFailed && ["overview", "queue", "teams", "outreach"].includes(activeTab) ? (
-            <LoadFailed what="Complaints" onRetry={() => void loadCore(false)} />
+            <LoadFailed title={TAB_TITLES[activeTab]} what="Complaints" onRetry={() => void loadCore(false)} />
           ) : null}
           {activeTab === "overview" && officer.role !== "district_head" && (loaded || !loadFailed) && (
             <DeskPage
@@ -383,17 +445,7 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
               onOpenTicketId={(id) => openCase(id)}
             />
           )}
-          {activeTab === "queue" && (loaded || !loadFailed) && (
-            <QueuePage
-              queue={queue}
-              loading={!loaded}
-              categories={categories}
-              departments={departments}
-              initialDeptFilter={queueDeptFilter}
-              initialSearch={queueSearchFilter}
-              onSelectTicket={(g) => openCase(g.grievance_id)}
-            />
-          )}
+          {activeTab === "queue" && (loaded || !loadFailed) && list}
           {activeTab === "teams" && (loaded || !loadFailed) && (
             <OfficersTeamsPage
               token={token}
@@ -445,7 +497,9 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
         </>
       )}
       </div>
+      </ViewTransition>
       </Suspense>
+      </div>
       <ShortcutHelp open={showShortcuts} onClose={() => setShowShortcuts(false)} />
       <Toast toast={toast} onClose={() => setToast(null)} />
     </Layout>

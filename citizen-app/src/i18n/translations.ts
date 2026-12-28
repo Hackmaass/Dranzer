@@ -86,6 +86,15 @@ const en = {
   errPhoto: "This photo cannot be used. Choose a JPG, PNG or WebP photo smaller than 10 MB, or remove it.",
   errChanged: "This complaint has just changed. Go back and open it again.",
 
+  common: "Is it one of these?",
+  today: "Today",
+  lastDay: "last day",
+  dayLeft: "day left",
+  daysLeft: "days left",
+  dayLate: "day late",
+  daysLate: "days late",
+  stepFixed: "Fixed",
+  stepConfirm: "You confirm",
   signInTitle: "Tell us about a problem",
   startHint: "An officer can call this number if something is not clear.",
   anonymousNote: "Your name and number are not asked. You can follow your complaint on this phone until you log out. On a computer: until you close the page.",
@@ -216,6 +225,15 @@ const mr: Strings = {
   errPhoto: "हा फोटो वापरता येत नाही. 10 MB पेक्षा लहान JPG, PNG किंवा WebP फोटो निवडा किंवा फोटो काढून टाका.",
   errChanged: "ही तक्रार नुकतीच बदलली आहे. मागे जाऊन ती पुन्हा उघडा.",
 
+  common: "यापैकी काही आहे का?",
+  today: "आज",
+  lastDay: "शेवटचा दिवस",
+  dayLeft: "दिवस बाकी",
+  daysLeft: "दिवस बाकी",
+  dayLate: "दिवस उशीर",
+  daysLate: "दिवस उशीर",
+  stepFixed: "काम झालं",
+  stepConfirm: "तुमचा होकार",
   signInTitle: "तुमची समस्या सांगा",
   startHint: "काही कळलं नाही तर अधिकारी या नंबरवर फोन करू शकतात.",
   anonymousNote: "तुमचं नाव किंवा नंबर विचारला जात नाही. लॉग आउट करेपर्यंत तुम्ही या फोनवर तक्रार पाहू शकता. संगणकावर: पान बंद करेपर्यंत.",
@@ -344,6 +362,15 @@ const hi: Strings = {
   errPhoto: "यह फ़ोटो इस्तेमाल नहीं हो सकती. 10 MB से छोटी JPG, PNG या WebP फ़ोटो चुनें या फ़ोटो हटाएं.",
   errChanged: "यह शिकायत अभी-अभी बदली है. पीछे जाकर इसे फिर से खोलें.",
 
+  common: "क्या इनमें से कुछ है?",
+  today: "आज",
+  lastDay: "आख़िरी दिन",
+  dayLeft: "दिन बाकी",
+  daysLeft: "दिन बाकी",
+  dayLate: "दिन की देरी",
+  daysLate: "दिन की देरी",
+  stepFixed: "काम हुआ",
+  stepConfirm: "आपकी हाँ",
   signInTitle: "अपनी समस्या बताइए",
   startHint: "कुछ साफ़ न हो तो अधिकारी इस नंबर पर फ़ोन कर सकते हैं।",
   anonymousNote: "आपका नाम या नंबर नहीं पूछा जाता। लॉग आउट करने तक आप इस फ़ोन पर शिकायत देख सकते हैं। कंप्यूटर पर: पेज बंद करने तक।",
@@ -389,6 +416,42 @@ const hi: Strings = {
 };
 
 export const TRANSLATIONS: Record<AppLanguage, Strings> = { en, mr, hi };
+
+export type ProblemName = "water" | "light" | "road" | "garbage" | "drain" | "power";
+
+/** The problems people report most: [the words on the button, the sentence it says]. The free word rules know every sentence. */
+export const PROBLEMS: Record<ProblemName, Record<AppLanguage, [string, string]>> = {
+  water: {
+    en: ["No water", "There is no water in the tap"],
+    mr: ["पाणी येत नाही", "नळाला पाणी येत नाही"],
+    hi: ["पानी नहीं आ रहा", "नल में पानी नहीं आ रहा है"],
+  },
+  light: {
+    en: ["Street light off", "The street light is off"],
+    mr: ["रस्त्यावरचा दिवा बंद", "रस्त्यावरचा दिवा बंद आहे"],
+    hi: ["सड़क की लाइट बंद", "सड़क की लाइट बंद है"],
+  },
+  road: {
+    en: ["Potholes", "There are potholes in the road"],
+    mr: ["रस्त्यावर खड्डे", "रस्त्यावर खड्डे पडले आहेत"],
+    hi: ["सड़क पर गड्ढे", "सड़क पर गड्ढे हैं"],
+  },
+  garbage: {
+    en: ["Garbage", "The garbage is not collected"],
+    mr: ["कचरा उचलला नाही", "कचरा उचलला जात नाही"],
+    hi: ["कचरा नहीं उठा", "कचरा नहीं उठाया जा रहा है"],
+  },
+  drain: {
+    en: ["Blocked drain", "The drain is blocked"],
+    mr: ["तुंबलेली गटार", "गटार तुंबली आहे"],
+    hi: ["जाम नाली", "नाली जाम है"],
+  },
+  power: {
+    en: ["Open electric wire", "An electric wire is hanging open"],
+    mr: ["उघडी वीजतार", "विजेची तार उघडी लोंबकळत आहे"],
+    hi: ["खुला बिजली का तार", "बिजली का तार खुला लटक रहा है"],
+  },
+};
 
 /** [Marathi, Hindi]. English comes from the server. */
 const CATEGORY: Record<string, [string, string]> = {
@@ -473,8 +536,14 @@ export const departmentName = (id: string, language: AppLanguage, english?: stri
 export const talukaName = (name: string, language: AppLanguage) =>
   language === "en" ? name : district?.talukas.find((t) => t.name === name)?.local_name || name;
 
+/** With the same digits as on the stone, in every language. */
 export function formatDate(value: string, language: AppLanguage): string {
-  return new Date(value).toLocaleDateString(`${language}-IN`, { day: "numeric", month: "long" });
+  return new Date(value).toLocaleDateString(`${language}-IN-u-nu-latn`, { day: "numeric", month: "long" });
+}
+
+/** Whole days on the calendar: 0 is today, below 0 is late. */
+export function daysUntil(value: string): number {
+  return Math.round((new Date(value).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 86_400_000);
 }
 
 export function fill(template: string, values: Record<string, string | number>): string {

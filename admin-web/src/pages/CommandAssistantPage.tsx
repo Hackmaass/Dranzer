@@ -115,7 +115,7 @@ export function CommandAssistantPage({
       </header>
       <section className="panel flex flex-col min-h-[460px] max-h-[600px] overflow-hidden">
         {/* Spacious Chat Thread */}
-        <div className="flex-1 overflow-y-auto px-5 py-5 space-y-4">
+        <div role="log" aria-label="Answers" className="flex-1 overflow-y-auto px-5 py-5 space-y-4">
           {messages.length === 0 ? (
             <div className="max-w-2xl mx-auto pt-4 space-y-5 text-center">
               <h2 className="section-title">Try one of these questions</h2>
@@ -167,7 +167,7 @@ export function CommandAssistantPage({
                             <button
                               type="button"
                               onClick={() => onNavigateTab(m.suggestedTab as AdminTab)}
-                              className="inline-flex items-center gap-1 text-xs font-semibold text-brand-700 hover:underline"
+                              className="btn btn-quiet"
                             >
                               <span>{TAB_TITLES[m.suggestedTab as AdminTab]}</span>
                               <ArrowUpRight className="w-3.5 h-3.5" />
@@ -189,7 +189,7 @@ export function CommandAssistantPage({
               )}
 
               {error && (
-                <div className="p-3 rounded-xl border border-rose-300 bg-rose-50 text-xs font-medium text-rose-900">
+                <div role="alert" className="p-3 rounded-xl border border-rose-300 bg-rose-50 text-xs font-medium text-rose-900">
                   {error}
                 </div>
               )}
@@ -200,14 +200,15 @@ export function CommandAssistantPage({
 
         {/* Clean Bottom Pill Composer */}
         <form onSubmit={handleSubmit} className="px-5 py-3 border-t border-brand-100 bg-white shrink-0">
-          <div className="max-w-3xl mx-auto flex items-center gap-2 border border-slate-400 rounded-xl pl-4 pr-1.5 py-1.5 bg-white focus-within:ring-2 focus-within:ring-brand-600/20 focus-within:border-brand-600">
+          <div className="max-w-3xl mx-auto flex items-center gap-2 border border-slate-400 rounded-xl pl-4 pr-1.5 py-1.5 bg-white has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-offset-2 has-[textarea:focus-visible]:outline-brand-600">
             <textarea
+              aria-label="Your question"
               rows={1}
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
               placeholder="Ask about complaints, departments or delays"
-              className="flex-1 resize-none bg-transparent py-1.5 text-sm text-slate-900 focus:outline-none"
+              className="flex-1 resize-none bg-transparent min-h-11 py-2.5 text-sm text-slate-900 focus:outline-none"
             />
             <button
               type="submit"
@@ -215,7 +216,7 @@ export function CommandAssistantPage({
               className="btn btn-primary shrink-0"
               aria-label="Send message"
             >
-              <Send className="w-4 h-4" />
+              <Send className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
         </form>

@@ -1,26 +1,25 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { PasswordForm } from "../components/PasswordForm";
 import { useAuth } from "../lib/auth";
-import { useDistrict } from "../lib/district";
 
 function Frame({ children }: { children: ReactNode }) {
-  const district = useDistrict();
   return (
     <main className="grid min-h-dvh lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-      <section className="flex flex-col justify-between gap-10 bg-brand-900 px-6 py-8 text-white lg:px-12 lg:py-12">
-        <div className="flex items-center gap-3">
-          <img src="/logo.png" alt="" width={40} height={40} className="rounded-lg" />
-          <span className="font-display text-lg font-semibold">Nivaran</span>
-        </div>
-        <div>
-          <p className="max-w-[16ch] font-display text-[2.5rem] font-semibold leading-[3rem]" lang="mr">
+      {/* The stone at night from the citizens' front page: the promise that this office keeps. */}
+      <section className="relative overflow-hidden bg-[#05060d] px-6 py-6 text-white max-lg:min-h-72 max-lg:bg-[url(/night.webp)] max-lg:bg-cover max-lg:bg-[62%_40%] lg:px-12 lg:py-10">
+        <img
+          src="/night-tall.webp"
+          alt=""
+          className="absolute bottom-0 right-0 h-[82%] w-auto max-w-none [mask-composite:intersect] [mask-image:linear-gradient(90deg,transparent,#000_20%),linear-gradient(transparent,#000_30%)] max-lg:hidden"
+        />
+        <div className="relative">
+          <img src="/word.svg" alt="Nivaran" width={140} height={46} className="h-11 w-auto lg:h-14" />
+          <p className="mt-8 max-w-[7ch] font-display text-[1.625rem] leading-[1.4] lg:mt-10 lg:max-w-[12ch] lg:text-[3rem]" lang="mr">
             प्रत्येक तक्रारीला उत्तर मिळते.
           </p>
-          <p className="mt-4 text-brand-200">Every complaint gets an answer.</p>
         </div>
-        <p className="text-sm text-brand-200">{district && `Grievance redressal for ${district.name.en} district`}</p>
       </section>
-      <section className="grid place-items-center px-6 py-12">
+      <section className="grid place-items-center px-6 py-8">
         <div className="w-full max-w-sm">{children}</div>
       </section>
     </main>

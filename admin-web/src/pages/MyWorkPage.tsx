@@ -75,8 +75,8 @@ export function MyWorkPage({ token, officer, onSignOut, onChangePassword }: MyWo
 
   return (
     <div className="mx-auto min-h-dvh max-w-xl" lang={language}>
-      <header className="on-green flex items-center gap-3 bg-brand-900 px-4 py-4 text-white">
-        <img src="/logo.png" alt="" width={36} height={36} className="rounded-lg" />
+      <header className="on-plate sticky top-0 z-10 flex items-center gap-3 bg-brand-900 px-4 py-3 text-white">
+        <img src="/logo.svg" alt="" width={32} height={38} />
         <div className="min-w-0 flex-1">
           <h1 className="font-display text-lg font-semibold leading-6">{words.title}</h1>
           <p className="truncate text-xs text-brand-200">{officer.full_name}</p>
@@ -174,7 +174,7 @@ function Work({
     <article className="panel overflow-hidden" aria-label={work.service}>
       <div className="space-y-3 p-4">
         <div className="flex flex-wrap items-start justify-between gap-2">
-          <h2 className="section-title">{work.service}</h2>
+          <h2 className="text-[1.375rem] font-bold leading-8">{work.service}</h2>
           <span className="text-xs text-slate-600">{work.grievance_id}</span>
         </div>
         <p className="flex flex-wrap gap-2 empty:hidden">
@@ -203,7 +203,7 @@ function Work({
       <div className="space-y-3 border-t border-slate-200 p-4">
         {work.state === "done" ? (
           <>
-            <p className="font-semibold text-brand-700">{words.waiting}</p>
+            <p className="font-semibold text-emerald-700">{words.waiting}</p>
             {work.note && <p>{work.note}</p>}
           </>
         ) : reporting ? (

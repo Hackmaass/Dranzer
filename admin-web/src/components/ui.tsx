@@ -1,80 +1,208 @@
-import { useEffect, useRef } from "react";
+import { Check, Lock, TriangleAlert } from "lucide-react";
+import { useEffect, useRef, ViewTransition, type CSSProperties } from "react";
 import type { Category, Department, Grievance } from "../lib/api";
-import { AI_LABEL, formatStatusBadge, formatTimeLeft, lateAlert, maybeNoComplaint, moodOf, whyHeld } from "../lib/plainEnglish";
+import { AI_LABEL, formatStatusBadge, formatTimeLeft, isAutoRouted, isDone, isLate, JOURNEY, journeyStep, maybeNoComplaint, moodOf, whyHeld } from "../lib/plainEnglish";
 
 const FIELD_WORDS = { given: "Given to", started: "At work:", done: "Says it is done:" };
 
-/** The shared row for every list of cases. */
+/** The promise as a kilometre stone: how far it still is, or how long it is late. */
+export function Stone({ ticket, big = false }: { ticket: Grievance; big?: boolean }) {
+  const time = formatTimeLeft(ticket);
+  return (
+    <span className={`stone ${big ? "stone--big" : ""}`} data-state={time.state}>
+      {time.big ? <b>{time.big}</b> : <Check className={big ? "size-9" : "size-6"} strokeWidth={3} aria-hidden="true" />}
+      <small>{time.unit}</small>
+    </span>
+  );
+}
+
+const DAY = 86_400_000;
+const CAPS = { ok: "var(--color-brand-600)", near: "var(--color-amber-400)", late: "var(--color-rose-600)", done: "" };
+const ON_ROAD = 4;
+
+/** Every open case at the day when its promise ends. A pile of stones is a day that needs people. */
+export function Road({
+  cases,
+  nameOf,
+  onOpen,
+  onMore,
+}: {
+  cases: Grievance[];
+  nameOf: (g: Grievance) => string;
+  onOpen: (g: Grievance) => void;
+  onMore: () => void;
+}) {
+  const midnight = new Date().setHours(0, 0, 0, 0);
+  const days = Array.from({ length: 9 }, () => [] as Grievance[]); // late, today and the next six days, later
+  for (const g of cases) {
+    const due = new Date(g.due_at).getTime();
+    days[due < Date.now() ? 0 : Math.min(8, 1 + Math.max(0, Math.floor((due - midnight) / DAY)))].push(g);
+  }
+  const label = (i: number) =>
+    i === 0 ? "Late" : i === 1 ? "Today" : i === 8 ? "Later" : new Date(midnight + (i - 1) * DAY + DAY / 2).toLocaleDateString("en-IN", { weekday: "short" });
+  return (
+    <section aria-labelledby="road-title">
+      <h2 id="road-title" className="section-title">
+        Deadlines, day by day
+      </h2>
+      <div className="mt-3 grid grid-cols-9 items-end">
+        {days.map((day, i) => (
+          <div key={i} className="flex min-h-9 flex-wrap-reverse content-start justify-center">
+            {day.slice(0, day.length > ON_ROAD ? ON_ROAD - 1 : ON_ROAD).map((g) => {
+              const time = formatTimeLeft(g);
+              const text = `${nameOf(g)}, ${g.broad_location_locality}: ${time.text}`;
+              return (
+                <button
+                  key={g.grievance_id}
+                  type="button"
+                  className="road-stone"
+                  style={{ "--cap": CAPS[time.state] } as CSSProperties}
+                  title={text}
+                  aria-label={text}
+                  onClick={() => onOpen(g)}
+                />
+              );
+            })}
+            {day.length > ON_ROAD && (
+              <button type="button" className="h-7 min-w-6 text-xs font-semibold underline underline-offset-2" aria-label={`+${day.length - ON_ROAD + 1} more`} onClick={onMore}>
+                +{day.length - ON_ROAD + 1}
+              </button>
+            )}
+          </div>
+        ))}
+        <div className="road-line col-span-9" aria-hidden="true" />
+        {days.map((day, i) => (
+          <p key={i} className="mt-2 text-center text-xs text-slate-600">
+            {label(i)}
+            <span className={`block text-base font-semibold tabular-nums ${i === 0 && day.length ? "text-rose-700" : "text-slate-900"}`}>{day.length}</span>
+          </p>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/** The four steps of every case. */
+export function Journey({ status }: { status: string }) {
+  const at = journeyStep(status);
+  return (
+    <ol className="grid grid-cols-4 gap-1.5" aria-label="How far the case is">
+      {JOURNEY.map((name, i) => (
+        <li key={name} aria-current={i === at ? "step" : undefined} className="min-w-0 text-xs">
+          <span className={`block h-1.5 rounded-full ${i > at ? "bg-slate-200" : at === 3 ? "bg-emerald-600" : "bg-brand-600"}`} />
+          <span className={`mt-1.5 block ${i === at ? "font-semibold text-slate-900" : "text-slate-600"}`}>{name}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** Why the case stands where it stands, in one sentence. */
+function standing(g: Grievance): string {
+  if (isDone(g)) return `${formatStatusBadge(g.status).label}.`;
+  if (g.field) return `${FIELD_WORDS[g.field.state]} ${g.field.name}.`;
+  if (g.status !== "In Progress") return whyHeld(g);
+  return isAutoRouted(g) ? "Sent to the department automatically." : "Work started.";
+}
+
+/** The names of the columns, said once, so that no row has to repeat them. */
+export function CaseColumns() {
+  return (
+    <div className="hidden grid-cols-[4.125rem_minmax(0,1fr)_14.5rem_10.75rem] gap-x-5 border-b border-slate-200 px-5 py-2 text-xs text-slate-600 @3xl:grid">
+      <span>Time</span>
+      <span>Complaint</span>
+      <span>Why it is here</span>
+      <span>{AI_LABEL}</span>
+    </div>
+  );
+}
+
+/** The shared row for every list of cases. "slim" is the list beside an open case. */
 export function CaseRow({
   ticket,
   category,
   department,
-  hideStatus = false,
+  slim = false,
+  current = false,
   onOpen,
 }: {
   ticket: Grievance;
   category?: Category;
   department?: Department;
-  /** For lists where every row has the same status. */
-  hideStatus?: boolean;
+  slim?: boolean;
+  current?: boolean;
   onOpen: () => void;
 }) {
   const time = formatTimeLeft(ticket);
-  const status = formatStatusBadge(ticket.status);
-  const late = lateAlert(ticket);
   const similar = ticket.linked_reports ?? 0;
-  const critical = time.open && ticket.priority === "CRITICAL";
+  const hidden = ticket.identity_hiding || ticket.sensitive;
+  const name = category?.subcategory || ticket.category_id;
+  const critical = time.open && ticket.priority === "CRITICAL" && (
+    <span className="tag gap-1 bg-rose-50 font-semibold text-rose-700">
+      <TriangleAlert className="size-3.5" aria-hidden="true" />
+      Critical
+    </span>
+  );
+  const place = `${ticket.broad_location_locality}, ${ticket.broad_location_taluka}`;
+
+  if (slim)
+    return (
+      <button type="button" data-case-row aria-current={current || undefined} onClick={onOpen} className="case-row case-row--slim">
+        <span className={`row-span-2 min-w-13 text-center text-sm font-semibold leading-5 ${time.className}`}>
+          {time.big ? <span className="block font-display text-2xl font-normal leading-7">{time.big}</span> : <Check className="mx-auto size-6 text-emerald-600" aria-hidden="true" />}
+          <span className="block text-xs">{time.unit}</span>
+        </span>
+        <span className="min-w-0">
+          <span className="block text-sm font-semibold leading-5">{name}</span>
+          <span className="block text-xs text-slate-600">{place}</span>
+          {critical}
+        </span>
+      </button>
+    );
+
   return (
-    <button
-      type="button"
-      data-case-row
-      onClick={onOpen}
-      className={`case-row ${critical ? "case-row--critical" : ""}`}
-    >
-      <span className="min-w-0">
-        <span className="block text-base font-semibold leading-6 text-slate-900">
-          {category?.subcategory || ticket.category_id}
-        </span>
-        <span className="block truncate text-sm leading-5 text-slate-600">
-          {ticket.broad_location_locality}, {ticket.broad_location_taluka} ·{" "}
-          {department?.department_name || ticket.department_id}
-        </span>
-        <span className="mt-2 line-clamp-2 max-w-[80ch] text-sm leading-5 text-slate-900">{ticket.ai_summary}</span>
-        <span className="mt-0.5 block text-xs leading-5 text-slate-600">
-          {AI_LABEL}
-          {!ticket.ai_auto_closed && ` · ${Math.round(ticket.confidence_score * 100)}% sure`} · Mood: {moodOf(ticket)}
-        </span>
-        <span className="block text-xs leading-5 text-slate-600">Reason: {whyHeld(ticket)}</span>
-        <span className="mt-2 flex flex-wrap items-center gap-2 empty:hidden">
-          {(!hideStatus || ticket.status !== "In Review") && (
-            <span className={`tag ${status.className}`}>{status.label}</span>
-          )}
-          {late && <span className={`tag ${late.className}`}>{late.label}</span>}
-          {(similar > 0 || ticket.duplicate_group_id) && (
-            <span className="tag border-slate-300 bg-white text-slate-700">
-              {similar > 0 ? `${similar} similar ${similar === 1 ? "report" : "reports"}` : "Similar reports"}
-            </span>
-          )}
-          {ticket.identity_hiding && (
-            <span className="tag border-slate-300 bg-white text-slate-700">
-              {ticket.sensitive ? "Identity protected" : "Anonymous"}
-            </span>
-          )}
-          {maybeNoComplaint(ticket) && <span className="tag bg-amber-50 text-amber-700">Not a complaint?</span>}
-          {ticket.field && time.open && (
-            <span className={`tag ${ticket.field.state === "done" ? "bg-brand-100 text-brand-700" : "border-slate-300 bg-white text-slate-700"}`}>
-              {FIELD_WORDS[ticket.field.state]} {ticket.field.name}
-            </span>
-          )}
-        </span>
+    <ViewTransition default="none" enter="row-new" exit="row-old" update="row-moves">
+    <button type="button" data-case-row onClick={onOpen} className="case-row @3xl:grid-cols-[4.125rem_minmax(0,1fr)_14.5rem_10.75rem]">
+      <span className="row-span-2 self-start @3xl:row-span-1">
+        <ViewTransition name={`stone-${ticket.grievance_id}`} default="none" share="stone-grows">
+          <Stone ticket={ticket} />
+        </ViewTransition>
       </span>
-      <span className="text-right">
-        <span className={`block text-sm font-semibold tabular-nums ${time.className}`}>{time.text}</span>
-        <span className={`block text-xs ${critical ? "text-rose-700" : "text-slate-600"}`}>
-          {priorityLabel(ticket.priority)}
+      <span className="min-w-0">
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="text-lg font-semibold leading-6 text-slate-900">{name}</span>
+          {critical}
+          {maybeNoComplaint(ticket) && <span className="tag bg-amber-50 text-amber-700">Not a complaint?</span>}
         </span>
+        <span className="mt-0.5 block text-sm leading-5 text-slate-600">
+          {[
+            place,
+            department?.department_name || ticket.department_id,
+            similar > 0 ? `${similar} similar ${similar === 1 ? "report" : "reports"}` : ticket.duplicate_group_id && "similar reports",
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </span>
+        {hidden ? (
+          <span className="mt-1 flex items-center gap-1.5 text-sm leading-5 text-slate-600">
+            <Lock className="size-3.5 shrink-0" aria-hidden="true" />
+            {ticket.sensitive ? "Private. Read it on its own page." : "Anonymous"}
+          </span>
+        ) : (
+          <span className="mt-1 line-clamp-1 max-w-[80ch] text-sm leading-5 text-slate-900">“{ticket.english_complaint_text}”</span>
+        )}
+      </span>
+      <span className="block text-sm leading-5 text-slate-900">
+        {standing(ticket)}
+        {/* A near or missed day is already on the stone; a warning ahead of time is not. */}
+        {isLate(ticket) && time.state === "ok" && <strong className="block font-semibold text-amber-700">May run late</strong>}
+      </span>
+      <span className="hidden text-sm leading-5 text-slate-600 @3xl:block">
+        {!ticket.ai_auto_closed && <span className="block">{Math.round(ticket.confidence_score * 100)}% sure of the type</span>}
+        Mood: {moodOf(ticket)}
       </span>
     </button>
+    </ViewTransition>
   );
 }
 
@@ -82,19 +210,18 @@ export function priorityLabel(priority: string): string {
   return `${priority.charAt(0)}${priority.slice(1).toLowerCase()} priority`;
 }
 
-/** Same height as a CaseRow, so nothing moves when the real rows arrive. */
+/** The shape of a CaseRow, so little moves when the real rows arrive. */
 export function CaseRowsSkeleton({ rows = 5 }: { rows?: number }) {
   return (
     <div role="status" aria-label="Loading complaints" className="divide-y divide-slate-200">
       {Array.from({ length: rows }, (_, i) => (
-        <div key={i} className="flex h-[188px] items-center justify-between px-6">
-          <div className="space-y-3">
-            <div className="skeleton h-4 w-56" />
+        <div key={i} className="flex items-center gap-5 px-5 py-3.5">
+          <div className="skeleton h-19 w-17 rounded-t-full" />
+          <div className="flex-1 space-y-3">
+            <div className="skeleton h-4 w-56 max-w-full" />
             <div className="skeleton h-3 w-72 max-w-full" />
             <div className="skeleton h-3 w-96 max-w-full" />
-            <div className="skeleton h-5 w-28" />
           </div>
-          <div className="skeleton h-4 w-20" />
         </div>
       ))}
     </div>
@@ -115,15 +242,19 @@ export function PageSkeleton() {
 }
 
 /** For a page or list that did not load. Always offers another try. */
-export function LoadFailed({ what, onRetry }: { what: string; onRetry: () => void }) {
+/** Give the page's title when nothing else of the page is there. */
+export function LoadFailed({ what, onRetry, title }: { what: string; onRetry: () => void; title?: string }) {
   return (
-    <div role="alert" className="panel p-6 text-sm">
-      <p className="font-semibold">{what} could not be loaded.</p>
-      <p className="mt-1 text-slate-600">Check your connection and try again.</p>
-      <button type="button" className="btn mt-4" onClick={onRetry}>
-        Try again
-      </button>
-    </div>
+    <>
+      {title && <h1 className="page-title mb-6">{title}</h1>}
+      <div role="alert" className="panel p-6 text-sm">
+        <p className="font-semibold">{what} could not be loaded.</p>
+        <p className="mt-1 text-slate-600">Check your connection and try again.</p>
+        <button type="button" className="btn mt-4" onClick={onRetry}>
+          Try again
+        </button>
+      </div>
+    </>
   );
 }
 
@@ -142,7 +273,7 @@ export function Toast({ toast, onClose }: { toast: ToastState | null; onClose: (
     return () => clearTimeout(timer);
   }, [toast]);
   return (
-    <div aria-live="polite" className="pointer-events-none fixed inset-x-4 bottom-6 z-[1100] flex justify-center">
+    <div aria-live="polite" className="pointer-events-none notice fixed inset-x-4 bottom-20 z-[1100] lg:bottom-6 flex justify-center">
       {toast && (
         <div
           key={toast.id}
@@ -191,7 +322,7 @@ export function ShortcutHelp({ open, onClose }: { open: boolean; onClose: () => 
       ref={ref}
       onClose={onClose}
       aria-labelledby="shortcut-title"
-      className="m-auto w-[min(26rem,calc(100%-2rem))] rounded-xl p-6 backdrop:bg-brand-950/50"
+      className="m-auto w-[min(26rem,calc(100%-2rem))] rounded-xl p-6 backdrop:bg-brand-950/60"
     >
       <h2 id="shortcut-title" className="section-title">
         Keyboard shortcuts

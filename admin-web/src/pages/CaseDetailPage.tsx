@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, ViewTransition, type ChangeEvent, type ReactNode } from "react";
 import { AuthenticatedMediaImage } from "../components/AuthenticatedMediaImage";
 import { AgentTalk, ContactCitizen, FieldWork, InShort, WriteOutside } from "../components/CaseParts";
-import { PageSkeleton, priorityLabel } from "../components/ui";
+import { Journey, PageSkeleton, priorityLabel, Stone } from "../components/ui";
 import { api, type Category, type Department, type FullTicketDossier, type Grievance, type May, type Officer } from "../lib/api";
-import { AI_LABEL, buildTeamDirectory, explainPolicyInPlainEnglish, formatChannel, formatDelivery, formatLanguagePlain, formatStatusBadge, formatTimeLeft, isDone, lateAlert, maybeNoComplaint, moodOf, whyHeld } from "../lib/plainEnglish";
+import { AI_LABEL, buildTeamDirectory, explainPolicyInPlainEnglish, formatChannel, formatDelivery, formatLanguagePlain, formatStatusBadge, formatTimeLeft, isDone, lateAlert, maybeNoComplaint, moodOf, whyHeld, formatTime } from "../lib/plainEnglish";
 
 interface CaseDetailPageProps {
   grievanceId: string;
@@ -11,8 +11,13 @@ interface CaseDetailPageProps {
   officer: Officer;
   categories: Category[];
   departments: Department[];
-  /** When the complaints list last saw this case change. */
-  listedAt?: string;
+  /** The case as the complaints list last saw it. */
+  listed?: Grievance;
+  /** The cases before and after this one in the list. */
+  previousId?: string;
+  nextId?: string;
+  /** The most urgent other case that waits for this officer. */
+  waiting?: Grievance;
   notify: (text: string, undo?: () => void) => void;
   onBack: () => void;
   onTicketUpdated: (updated: Grievance) => void;
@@ -32,8 +37,6 @@ const DELIVERY: Record<string, string> = {
   SKIPPED_NO_EMAIL: "Not sent, no email address",
 };
 const delivery = (status: string) => DELIVERY[status] ?? formatDelivery(status);
-const when = (iso: string) =>
-  new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
 /** What the role has to be allowed to do for each new status. The server has the same list. */
 const NEEDS: Record<string, May> = { "In Progress": "start", Escalated: "start", Resolved: "resolve", "In Review": "sort" };
@@ -54,16 +57,30 @@ function nextStep(status: string): { label: string; status: string; needsAnswer:
   }
 }
 
-function Disclosure({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
+/** The same stone as in the list: it grows out of the row that was opened. */
+const BigStone = ({ ticket }: { ticket: Grievance }) => (
+  <ViewTransition name={`stone-${ticket.grievance_id}`} default="none" share="stone-grows">
+    <Stone ticket={ticket} big />
+  </ViewTransition>
+);
+
+/** Opens a closed part of the page and brings it into sight. */
+function reveal(id: string) {
+  const part = document.getElementById(id);
+  part?.setAttribute("open", "");
+  part?.scrollIntoView({ block: "center" });
+}
+
+function Disclosure({ id, title, note, children }: { id?: string; title: string; note?: string; children: ReactNode }) {
   return (
-    <details className="disclosure">
+    <details id={id} className="disclosure">
       <summary>
         <span>
           {title}
           {note && <span className="ml-2 text-sm font-normal text-slate-600">{note}</span>}
         </span>
       </summary>
-      <div className="px-6 pb-6 text-sm">{children}</div>
+      <div className="px-5 pb-6 text-sm sm:px-6">{children}</div>
     </details>
   );
 }
@@ -74,7 +91,10 @@ export function CaseDetailPage({
   officer: me,
   categories,
   departments,
-  listedAt,
+  listed,
+  previousId,
+  nextId,
+  waiting,
   notify,
   onBack,
   onTicketUpdated,
@@ -86,6 +106,7 @@ export function CaseDetailPage({
   const [formError, setFormError] = useState<string | null>(null);
 
   const [answer, setAnswer] = useState("");
+  const [writing, setWriting] = useState(false);
   const [otherStatus, setOtherStatus] = useState("");
   const [photoId, setPhotoId] = useState<string | null>(null);
   const [deptId, setDeptId] = useState("");
@@ -110,6 +131,7 @@ export function CaseDetailPage({
   }, [load]);
 
   // Somebody else changed the case, for example the citizen reopened it. Anything half-written stays.
+  const listedAt = listed?.updated_at;
   const shown = useRef<Grievance | null>(null);
   shown.current = dossier?.grievance ?? null;
   useEffect(() => {
@@ -138,7 +160,7 @@ export function CaseDetailPage({
 
   if (loadError) {
     return (
-      <div className="space-y-4">
+      <div className="space-y-4 p-4 lg:p-8">
         <h1 className="page-title">Case not available</h1>
         <p className="text-sm text-slate-600">{loadError}</p>
         <div className="flex gap-3">
@@ -152,7 +174,20 @@ export function CaseDetailPage({
       </div>
     );
   }
-  if (!dossier) return <PageSkeleton />;
+  if (!dossier) {
+    // The list already knows what this is, so its stone and name are here at once.
+    if (!listed) return <div className="p-4 lg:p-8"><PageSkeleton /></div>;
+    return (
+      <div className="space-y-6 px-4 py-4 lg:px-8 lg:py-6">
+        <div className="min-h-10" />
+        <header className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-6">
+          <BigStone ticket={listed} />
+          <h1 className="page-title">{categories.find((c) => c.category_id === listed.category_id)?.subcategory || listed.category_id}</h1>
+        </header>
+        <PageSkeleton />
+      </div>
+    );
+  }
 
   const { grievance: g, category: cat, department: dept, vault_summary: vault, category_historical_stats: stats } = dossier;
   const badge = formatStatusBadge(g.status);
@@ -160,6 +195,7 @@ export function CaseDetailPage({
   const may = (word: May) => me.may.includes(word);
   const next = nextStep(g.status);
   const step = next && may(NEEDS[next.status]) ? next : null;
+  const showAnswer = !!step && (step.needsAnswer || writing || !!answer);
   const late = lateAlert(g);
   const otherStatuses = ["In Review", "In Progress", "Escalated", "Resolved"].filter((s) => s !== g.status && may(NEEDS[s]));
   const critical = time.open && g.priority === "CRITICAL";
@@ -211,6 +247,7 @@ export function CaseDetailPage({
     );
     if (saved) {
       setAnswer("");
+      setWriting(false);
       setPhotoId(null);
       setOtherStatus("");
     }
@@ -264,50 +301,83 @@ export function CaseDetailPage({
     }
   };
 
-  return (
-    <div className="space-y-6">
-      <button type="button" className="btn btn-quiet -ml-2" onClick={onBack}>
-        Back to complaints
-      </button>
+  const field = g.field;
+  /** What the officer has to know before pressing the button. */
+  const situation =
+    g.status === "Closed"
+      ? "This case is closed."
+      : isDone(g)
+        ? "Marked as fixed. The citizen has been asked to confirm."
+        : field?.state === "done"
+          ? `${field.name} says that the work is done. Check the note and the photo${step ? ", then tell the citizen" : ""}.`
+          : g.status === "In Progress"
+            ? `${dept?.department_name || "The department"} is working on it.${step ? "" : " The department marks it as fixed."}`
+            : whyHeld(g);
+  const mayAsk = may("contact") && !isProtected && !isDone(g) && !!g.vault_id;
+  const waitingName = waiting && (categories.find((c) => c.category_id === waiting.category_id)?.subcategory || waiting.category_id);
 
-      <header className="flex flex-wrap items-start justify-between gap-x-8 gap-y-3">
+  return (
+    <div className="@container flex min-h-dvh flex-col max-lg:min-h-[calc(100dvh-3.5rem)]">
+      <div className="flex-1 space-y-6 px-4 py-4 lg:px-8 lg:py-6">
+      <div className="flex items-center justify-between gap-2">
+        <button type="button" className="btn btn-quiet -ml-2" onClick={onBack}>
+          <span className="xl:hidden">Back to complaints</span>
+          <span className="max-xl:hidden">Close</span>
+        </button>
+        <div className="flex gap-2">
+          <button type="button" className="btn" title="Key K" disabled={!previousId} onClick={() => previousId && onSelectTicketId(previousId)}>
+            Previous
+          </button>
+          <button type="button" className="btn" title="Key J" disabled={!nextId} onClick={() => nextId && onSelectTicketId(nextId)}>
+            Next
+          </button>
+        </div>
+      </div>
+
+      <header className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-5 sm:gap-x-6">
+        <BigStone ticket={g} />
         <div className="min-w-0">
-          <h1 className="page-title">{cat?.subcategory || g.category_id}</h1>
+          <h1 className="page-title max-sm:text-[1.75rem] max-sm:leading-9">{cat?.subcategory || g.category_id}</h1>
           <p className="mt-1 text-sm text-slate-600">
-            {g.broad_location_locality}, {g.broad_location_taluka} · {g.grievance_id} · filed {when(g.created_at)}
+            {g.broad_location_locality}, {g.broad_location_taluka} · {g.grievance_id} · filed {formatTime(g.created_at)}
           </p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <span className={`tag ${badge.className}`}>{badge.label}</span>
-            {late && <span className={`tag ${late.className}`}>{late.label}</span>}
-            {maybeNoComplaint(g) && <span className="tag bg-amber-50 text-amber-700">Not a complaint?</span>}
+          {/* Only what is out of the ordinary. The state itself stands in the four steps below. */}
+          <div className="mt-2 flex flex-wrap gap-2 empty:hidden">
+            {critical && <span className="tag bg-rose-50 font-semibold text-rose-700">{priorityLabel(g.priority)}</span>}
+            {["Disputed", "Escalated"].includes(g.status) && <span className={`tag ${badge.className}`}>{badge.label}</span>}
+            {late && time.state === "ok" && <span className={`tag ${late.className}`}>{late.label}</span>}
             {isProtected && (
-              <span className="tag border-slate-300 bg-white text-slate-700">Identity and exact place hidden</span>
+              <span className="tag border-slate-400 bg-white text-slate-700">Identity and exact place hidden</span>
             )}
           </div>
         </div>
-        <div className="sm:text-right">
-          <div className={`text-lg font-semibold tabular-nums ${time.className}`}>{time.text}</div>
-          <div className={`text-sm ${critical ? "text-rose-700" : "text-slate-600"}`}>{priorityLabel(g.priority)}</div>
+        <div className="col-span-2">
+          <Journey status={g.status} />
         </div>
       </header>
 
-      <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_22rem]">
-        <div className="space-y-6">
+      <div className="grid items-start gap-6 @5xl:grid-cols-[minmax(0,1fr)_22rem]">
+        <div className="min-w-0 space-y-6">
           {maybeNoComplaint(g) && (
-            <p className="rounded-xl bg-amber-50 p-6 text-sm text-amber-900">
+            <p className="rounded-xl bg-amber-50 p-5 text-sm text-amber-900">
               <strong className="font-semibold">Not a complaint? </strong>
               The AI thinks that this may be a joke or a test. It never closes such a message by itself. Please read it and decide.
             </p>
           )}
           {g.case_notes?.brief && (
-            <InShort brief={g.case_notes.brief} mapLink={dossier.map_link} asked={g.case_notes.asked ?? []} />
+            <InShort
+              brief={g.case_notes.brief}
+              mapLink={dossier.map_link}
+              asked={g.case_notes.asked ?? []}
+              onAsk={mayAsk && !g.case_notes.question ? () => reveal("contact") : undefined}
+            />
           )}
 
-          <section className="panel p-6" aria-labelledby="complaint-title">
+          <section className="panel p-5 sm:p-6" aria-labelledby="complaint-title">
             <h2 id="complaint-title" className="section-title">
               What the citizen said
             </h2>
-            <blockquote lang={g.original_language} className="prose-line mt-3 text-base">
+            <blockquote lang={g.original_language} className="prose-line mt-3 text-lg">
               {g.raw_complaint_text}
             </blockquote>
             {g.english_complaint_text !== g.raw_complaint_text && (
@@ -316,19 +386,6 @@ export function CaseDetailPage({
                   English, translated from {formatLanguagePlain(g.original_language)}
                 </h3>
                 <p className="prose-line mt-1">{g.english_complaint_text}</p>
-              </div>
-            )}
-            {dossier?.priority_explained && (
-              <div className="mt-4 border-t border-slate-200 pt-4">
-                <h3 className="text-sm font-semibold text-slate-600">Why this is {priorityLabel(g.priority)}</h3>
-                <ul className="mt-1 list-disc space-y-1 pl-5">
-                  {dossier.priority_explained.safety_rule && <li>A safety rule keeps this case at high priority or above.</li>}
-                  {dossier.priority_explained.factors.map((f) => (
-                    <li key={f.name}>
-                      {f.name === "vulnerable_people" ? `Vulnerable people: ${f.reason.charAt(0).toLowerCase()}${f.reason.slice(1)}` : f.reason}
-                    </li>
-                  ))}
-                </ul>
               </div>
             )}
             {g.dispute_reason && (
@@ -368,27 +425,6 @@ export function CaseDetailPage({
           </section>
 
           <section className="panel divide-y divide-slate-200" aria-label="More about this case">
-            <Disclosure title="How the AI agents worked" note={`${agentSteps.length} steps`}>
-              <AgentTalk entries={agentSteps} />
-              {g.langfuse_trace_url && (
-                <a
-                  href={g.langfuse_trace_url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="mt-4 inline-block font-semibold text-brand-600 underline underline-offset-4"
-                >
-                  Open the public trace in Langfuse
-                </a>
-              )}
-            </Disclosure>
-
-            <Disclosure title="AI notes" note={AI_LABEL}>
-              <p className="prose-line whitespace-pre-wrap">{g.ai_explanation}</p>
-              <p className="mt-3 text-slate-600">
-                {Math.round(g.confidence_score * 100)}% sure of the type. Mood: {moodOf(g)}.
-              </p>
-            </Disclosure>
-
             {dossier.duplicate_cluster && (
               <Disclosure title="Similar reports nearby" note={`${Math.max(0, dossier.duplicate_cluster.tickets.length - 1)} more`}>
                 <ul className="divide-y divide-slate-200">
@@ -436,7 +472,7 @@ export function CaseDetailPage({
                           className="btn btn-quiet -ml-2 mt-1"
                           onClick={() => {
                             setAnswer(p.resolution_text || "");
-                            document.getElementById("case-answer")?.focus();
+                            setTimeout(() => document.getElementById("case-answer")?.focus());
                           }}
                         >
                           Use as a draft answer
@@ -448,24 +484,45 @@ export function CaseDetailPage({
               )}
             </Disclosure>
 
-            <Disclosure
-              title="Contact the citizen"
-              note={
-                isProtected
-                  ? "Kept private"
-                  : dossier.contact.masked_phone
-                    ? `${dossier.contact.masked_phone}, ${dossier.contact.checked ? "checked by SMS" : "not checked"}`
-                    : "No phone"
-              }
-            >
-              <ContactCitizen
-                key={g.grievance_id}
-                token={token}
-                dossier={dossier}
-                mayContact={may("contact")}
-                notify={notify}
-                onDone={load}
-              />
+            <Disclosure title={`Why ${priorityLabel(g.priority).toLowerCase()}, and why this deadline`}>
+              {dossier.priority_explained && (
+                <ul className="mb-3 list-disc space-y-1 pl-5">
+                  {dossier.priority_explained.safety_rule && <li>A safety rule keeps this case at high priority or above.</li>}
+                  {dossier.priority_explained.factors.map((f) => (
+                    <li key={f.name}>
+                      {f.name === "vulnerable_people" ? `Vulnerable people: ${f.reason.charAt(0).toLowerCase()}${f.reason.slice(1)}` : f.reason}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <p className="prose-line">{explainPolicyInPlainEnglish(g, cat || undefined)}</p>
+              {cat && (
+                <p className="mt-3 text-slate-600">
+                  {cat.category_id}, {cat.sla_days} day limit, alias {vault.anonymized_alias}
+                </p>
+              )}
+            </Disclosure>
+
+            <Disclosure title="How the AI agents worked" note={`${agentSteps.length} steps`}>
+              <div className="mb-5 rounded-lg bg-brand-50 p-4">
+                <p className="text-xs text-slate-600">{AI_LABEL}</p>
+                <p className="prose-line mt-1 whitespace-pre-wrap">{g.ai_explanation}</p>
+                <p className="mt-2 text-slate-600">
+                  {Math.round(g.confidence_score * 100)}% sure of the type. Mood: {moodOf(g)}.
+                </p>
+              </div>
+              <AgentTalk entries={agentSteps} />
+              {g.langfuse_trace_url && (
+                <a
+                  href={g.langfuse_trace_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="mt-4 inline-block font-semibold underline underline-offset-4"
+                >
+                  Open the public trace in Langfuse
+                </a>
+              )}
+              <p className="mt-3 text-slate-600">Trace {g.langfuse_trace_id || "not recorded"}</p>
             </Disclosure>
 
             <Disclosure title="History" note={`${dossier.audit_logs.length} ${dossier.audit_logs.length === 1 ? "entry" : "entries"}`}>
@@ -473,7 +530,7 @@ export function CaseDetailPage({
                 {dossier.audit_logs.map((entry) => (
                   <li key={entry.id}>
                     <p className="text-slate-600">
-                      {when(entry.created_at)} · {entry.agent_or_user_name}
+                      {formatTime(entry.created_at)} · {entry.agent_or_user_name}
                     </p>
                     <p className="prose-line">{entry.decision_summary}</p>
                   </li>
@@ -483,7 +540,7 @@ export function CaseDetailPage({
               <ul className="mt-2 space-y-2">
                 {dossier.work_orders.map((w) => (
                   <li key={w.work_order_id}>
-                    {when(w.created_at)} ·{" "}
+                    {formatTime(w.created_at)} ·{" "}
                     {w.webhook_payload?.sent_by === "email" && w.dispatch_status === "DELIVERED"
                       ? "Emailed to the department"
                       : delivery(w.dispatch_status)}
@@ -505,106 +562,27 @@ export function CaseDetailPage({
               )}
             </Disclosure>
 
-            <Disclosure title="Rule and trace">
-              <p className="prose-line">{explainPolicyInPlainEnglish(g, cat || undefined)}</p>
-              {cat && (
-                <p className="mt-3 text-slate-600">
-                  {cat.category_id}, {cat.sla_days} day limit, AI confidence {Math.round(g.confidence_score * 100)}%, alias{" "}
-                  {vault.anonymized_alias}
-                </p>
-              )}
-              <p className="mt-3 text-slate-600">Trace {g.langfuse_trace_id || "not recorded"}</p>
-            </Disclosure>
           </section>
         </div>
 
-        <aside className="panel divide-y divide-slate-200 lg:sticky lg:top-6" aria-label="Decide">
-          <div className="space-y-4 p-6">
-            <h2 className="section-title">{step ? "Your decision" : "Status"}</h2>
-            <p className="text-sm">
-              {g.status === "Closed"
-                ? "This case is closed."
-                : isDone(g)
-                  ? "Marked as fixed. The citizen has been asked to confirm."
-                  : g.status === "In Progress"
-                    ? `${dept?.department_name || "The department"} is working on it.${step ? "" : " The department marks it as fixed."}`
-                    : whyHeld(g)}
-            </p>
-            {step && (
-              <>
-                <div>
-                  <label htmlFor="case-answer" className="label">
-                    Message to the citizen{step.needsAnswer ? "" : " (optional)"}
-                  </label>
-                  <textarea
-                    id="case-answer"
-                    rows={3}
-                    className="field"
-                    value={answer}
-                    onChange={(e) => setAnswer(e.target.value)}
-                    aria-describedby={formError ? "case-error" : undefined}
-                  />
-                </div>
-                {step.needsAnswer && !g.identity_hiding && (
-                  <label className="btn relative w-full focus-within:outline-2 focus-within:outline-brand-600">
-                    {photoId ? "Photo added. Replace it" : "Add a photo of the repair"}
-                    <input type="file" accept="image/*" className="absolute inset-0 opacity-0" onChange={(e) => void uploadPhoto(e)} />
-                  </label>
-                )}
-              </>
-            )}
-            {formError && (
-              <p id="case-error" role="alert" className="text-sm text-rose-700">
-                {formError}
-              </p>
-            )}
-            {step && (
-              <button
-                type="button"
-                className="btn btn-primary w-full"
-                disabled={busy}
-                onClick={() =>
-                  void changeStatus(
-                    step.status,
-                    step.status === "Resolved" ? "Marked as fixed. The citizen will confirm." : "Work started. The department has the order."
-                  )
-                }
-              >
-                {busy ? "Saving" : step.label}
-              </button>
-            )}
+        <aside className="panel min-w-0 divide-y divide-slate-200" aria-label="Who does the work">
+          <div className="p-5 text-sm sm:px-6">
+            <h2 className="section-title">Who does the work</h2>
+            <p className="mt-2">{dept?.department_name || g.department_id}</p>
+            <p className="text-slate-600">{g.assigned_officer}</p>
           </div>
 
           {may("field") && <FieldWork token={token} grievance={g} open={!isDone(g)} busy={busy} run={run} />}
 
-          <WriteOutside
-            key={g.grievance_id}
-            token={token}
-            grievance={g}
-            dossier={dossier}
-            mayOrder={may("order")}
-            mayContact={may("contact")}
-            notify={notify}
-            onOpened={() => void load()}
-          />
-
-          {!may("move") && (
-            <div className="p-6 text-sm">
-              <h3 className="text-base font-semibold">Assigned to</h3>
-              <p className="mt-1">{dept?.department_name || g.department_id}</p>
-              <p className="text-slate-600">{g.assigned_officer}</p>
-            </div>
-          )}
-
           {may("move") && (
+          <Disclosure title="Give it to another office">
           <form
-            className="space-y-3 p-6"
+            className="space-y-3"
             onSubmit={(e) => {
               e.preventDefault();
               void assign(deptId, officer);
             }}
           >
-            <h3 className="font-semibold">Assigned to</h3>
             <select
               id="case-department"
               aria-label="Department"
@@ -635,6 +613,44 @@ export function CaseDetailPage({
               Save assignment
             </button>
           </form>
+          </Disclosure>
+          )}
+
+            <Disclosure
+              id="contact"
+              title="Contact the citizen"
+              note={
+                isProtected
+                  ? "Kept private"
+                  : dossier.contact.masked_phone
+                    ? `${dossier.contact.masked_phone}, ${dossier.contact.checked ? "checked by SMS" : "not checked"}`
+                    : "No phone"
+              }
+            >
+              <ContactCitizen
+                key={g.grievance_id}
+                token={token}
+                dossier={dossier}
+                mayContact={may("contact")}
+                notify={notify}
+                onDone={load}
+              />
+            </Disclosure>
+
+
+          {(may("order") || (may("contact") && dossier.contact.whatsapp)) && (
+            <Disclosure title="Write in Gmail or WhatsApp">
+              <WriteOutside
+                key={g.grievance_id}
+                token={token}
+                grievance={g}
+                dossier={dossier}
+                mayOrder={may("order")}
+                mayContact={may("contact")}
+                notify={notify}
+                onOpened={() => void load()}
+              />
+            </Disclosure>
           )}
 
           {g.status !== "Closed" && may("sort") && (
@@ -731,6 +747,75 @@ export function CaseDetailPage({
           )}
         </aside>
       </div>
+      </div>
+
+      <section className="decide lg:px-8" aria-label="Your decision">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+          <p className="prose-line flex items-baseline gap-2 text-sm">
+            {step && <span className="size-2.5 shrink-0 rounded-xs bg-amber-400" aria-hidden="true" />}
+            <span>{situation}</span>
+          </p>
+        </div>
+        {formError && (
+          <p id="case-error" role="alert" className="mt-1 text-sm text-rose-700">
+            {formError}
+          </p>
+        )}
+        {step ? (
+          <div className={`mt-2 grid items-end gap-x-3 gap-y-2 ${showAnswer ? "@xl:grid-cols-[minmax(0,1fr)_auto]" : ""}`}>
+            {showAnswer && (
+              <div>
+                <label htmlFor="case-answer" className="label">
+                  Message to the citizen{step.needsAnswer ? "" : " (optional)"}
+                </label>
+                <textarea
+                  id="case-answer"
+                  rows={1}
+                  className="field grows"
+                  autoFocus={writing}
+                  value={answer}
+                  onChange={(e) => setAnswer(e.target.value)}
+                  aria-describedby={formError ? "case-error" : undefined}
+                />
+              </div>
+            )}
+            <div className="flex gap-2">
+              {!showAnswer && (
+                <button type="button" className="btn min-h-11 flex-1 whitespace-nowrap sm:flex-none" onClick={() => setWriting(true)}>
+                  Add a message
+                </button>
+              )}
+              {step.needsAnswer && !g.identity_hiding && (
+                <label className="btn relative min-h-11 flex-1 whitespace-nowrap focus-within:outline-2 focus-within:outline-brand-600">
+                  {photoId ? "Photo added" : "Add a photo"}
+                  <input type="file" accept="image/*" aria-label="Photo of the repair" className="absolute inset-0 opacity-0" onChange={(e) => void uploadPhoto(e)} />
+                </label>
+              )}
+              <button
+                type="button"
+                className="btn btn-primary min-h-11 min-w-36 flex-1 whitespace-nowrap sm:flex-none"
+                disabled={busy}
+                onClick={() =>
+                  void changeStatus(
+                    step.status,
+                    step.status === "Resolved" ? "Marked as fixed. The citizen will confirm." : "Work started. The department has the order."
+                  )
+                }
+              >
+                {busy ? "Saving" : step.label}
+              </button>
+            </div>
+          </div>
+        ) : (
+          waiting ? (
+            <button type="button" className="btn btn-primary mt-3 min-h-11 max-w-full text-left" onClick={() => onSelectTicketId(waiting.grievance_id)}>
+              Next for you: {waitingName}, {waiting.broad_location_locality}
+            </button>
+          ) : (
+            <p className="mt-1 text-sm text-slate-600">Nothing else is waiting for you.</p>
+          )
+        )}
+      </section>
     </div>
   );
 }

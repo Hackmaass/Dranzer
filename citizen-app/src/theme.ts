@@ -1,54 +1,57 @@
 import { Platform, StyleSheet } from "react-native";
 
 const web = Platform.OS === "web";
-export const headingFont = web ? "Outfit, Noto Sans Devanagari, system-ui" : undefined;
-export const bodyFont = web ? "Plus Jakarta Sans, Noto Sans Devanagari, system-ui" : undefined;
+/** One family for both scripts. The Android app keeps the phone's own letters. */
+export const bodyFont = web ? "Anek, 'Noto Sans Devanagari', system-ui, sans-serif" : undefined;
+/** What a sign painter would paint: headings and the numbers on the stones. It has one weight, so it is never made bold. */
+export const headingFont = web ? "Yatra, Anek, 'Noto Sans Devanagari', sans-serif" : undefined;
+export const headingWeight = web ? "400" : "700";
 
-/** The same colours as the officer dashboard. Amber is for attention, red for danger only. */
+/**
+ * A district road's kilometre stone: black paint on whitewash, and the yellow of a work helmet.
+ * Yellow means "your turn": the button to press, a question, a day that is near. Red is for danger and missed days only,
+ * green for "you said it is fixed".
+ */
 export const color = {
-  canvas: "#F6F8F6",
-  surface: "#FFFFFF",
-  brand: "#0B5D3B",
-  brandDark: "#0A4029",
-  brandTint: "#E7F1EB",
-  brandLine: "#9DC4AD",
-  ink: "#14211B",
-  muted: "#52625A",
-  line: "#DEE5E0",
-  control: "#7C8C83",
-  amber: "#8A4B08",
-  amberTint: "#FFF6E8",
-  red: "#A61B1B",
-  redTint: "#FDF1F0",
+  canvas: "#E9E5D8",
+  surface: "#FCFAF3",
+  lime: "#F1ECDD",
+  tint: "#DFD8C3",
+  ink: "#14110D",
+  muted: "#544D40",
+  line: "#CFC8B5",
+  control: "#7C7462",
+  yellow: "#FFB400",
+  yellowPressed: "#E8A200",
+  amber: "#6E4300",
+  amberTint: "#FFF1C9",
+  red: "#B3201E",
+  redTint: "#FDEEEC",
+  green: "#1E7A46",
+  greenTint: "#E6F4EB",
 } as const;
 
-/** Spacing follows 8, type follows 14 / 16 / 20 / 28, every control is at least 48 high. */
+/** Spacing follows 8, type follows 14 / 16 / 20 / 30, every control is at least 48 high. */
 export const ui = StyleSheet.create({
-  h1: { fontFamily: headingFont, fontSize: 28, lineHeight: 38, fontWeight: "600", color: color.ink },
-  h2: { fontFamily: bodyFont, fontSize: 20, lineHeight: 30, fontWeight: "600", color: color.ink },
-  body: { fontFamily: bodyFont, fontSize: 16, lineHeight: 26, color: color.ink },
-  strong: { fontFamily: bodyFont, fontSize: 16, lineHeight: 26, fontWeight: "600", color: color.ink },
-  small: { fontFamily: bodyFont, fontSize: 14, lineHeight: 22, color: color.muted },
-  label: { fontFamily: bodyFont, fontSize: 16, lineHeight: 26, fontWeight: "600", color: color.ink, marginBottom: 8 },
-  card: {
-    backgroundColor: color.surface,
-    borderColor: color.line,
-    borderWidth: 1,
-    borderRadius: 12,
-    padding: 16,
-  },
+  h1: { fontFamily: headingFont, fontSize: 34, lineHeight: 44, fontWeight: headingWeight, color: color.ink },
+  h2: { fontFamily: headingFont, fontSize: 23, lineHeight: 33, fontWeight: headingWeight, color: color.ink },
+  body: { fontFamily: bodyFont, fontSize: 17, lineHeight: 27, color: color.ink },
+  strong: { fontFamily: bodyFont, fontSize: 17, lineHeight: 26, fontWeight: "600", color: color.ink },
+  small: { fontFamily: bodyFont, fontSize: 15, lineHeight: 23, color: color.muted },
+  label: { fontFamily: bodyFont, fontSize: 16, lineHeight: 26, fontWeight: "600", color: color.ink, marginBottom: 6 },
+  card: { backgroundColor: color.surface, borderRadius: 4, padding: 20 },
   input: {
-    minHeight: 48,
+    minHeight: 52,
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderColor: color.control,
     borderWidth: 1,
-    borderRadius: 8,
+    borderRadius: 4,
     backgroundColor: color.surface,
     fontFamily: bodyFont,
-    fontSize: 16,
+    fontSize: 17,
     color: color.ink,
-    outlineColor: color.brand,
+    outlineColor: color.ink,
   },
-  page: { width: "100%", maxWidth: 640, alignSelf: "center", padding: 16, paddingBottom: 40, gap: 24 },
+  page: { width: "100%", maxWidth: 640, alignSelf: "center", padding: 16, paddingBottom: 40, gap: 20 },
 });

@@ -2,7 +2,7 @@ import { CheckCircle2, ShieldAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { LoadFailed } from "../components/ui";
 import { api, type AuditLogEntry } from "../lib/api";
-import { formatActorPlain } from "../lib/plainEnglish";
+import { formatActorPlain, formatTime } from "../lib/plainEnglish";
 
 interface AuditLogsPageProps {
   token: string;
@@ -57,12 +57,12 @@ export function AuditLogsPage({ token }: AuditLogsPageProps) {
             <span className="px-2.5 py-1 text-slate-600">{failed ? "Not checked" : "Checking"}</span>
           ) : chainValid ? (
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-brand-50 text-brand-800 font-semibold">
-              <CheckCircle2 className="w-4 h-4" />
+              <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
               No entry has been changed
             </span>
           ) : (
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-rose-100 text-rose-800 font-semibold">
-              <ShieldAlert className="w-4 h-4" />
+              <ShieldAlert className="size-4 shrink-0" aria-hidden="true" />
               An entry was changed after it was recorded
             </span>
           )}
@@ -70,11 +70,12 @@ export function AuditLogsPage({ token }: AuditLogsPageProps) {
         </div>
 
         <input
-          type="text"
+          type="search"
+          aria-label="Filter by complaint number"
           value={filterId}
           onChange={(e) => setFilterId(e.target.value)}
           placeholder="Filter by complaint number"
-          className="field w-64"
+          className="field sm:w-64"
         />
       </div>
 
@@ -87,63 +88,31 @@ export function AuditLogsPage({ token }: AuditLogsPageProps) {
           No decisions match.
         </div>
       ) : (
-        <div className="panel overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b border-slate-300 bg-slate-50 text-slate-600 text-xs">
-                <th className="p-3">Complaint</th>
-                <th className="p-3">Who</th>
-                <th className="p-3">What happened</th>
-                <th className="p-3">Rule used</th>
-                <th className="p-3">Check code</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200">
-              {logs.map((entry) => (
-                <tr key={entry.id} className="align-top hover:bg-slate-50">
-                  <td className="p-3 whitespace-nowrap">
-                    <div className="font-mono font-semibold text-slate-900">
-                      {entry.grievance_id}
-                    </div>
-                    <div className="text-xs text-slate-600">
-                      #{entry.id} · {new Date(entry.created_at).toLocaleString()}
-                    </div>
-                  </td>
-                  <td className="p-3 whitespace-nowrap">
-                    <span
-                      className={`px-1.5 py-0.5 rounded text-xs font-semibold ${
-                        entry.actor === "AI_SYSTEM"
-                          ? "bg-brand-100 text-brand-800"
-                          : entry.actor === "HUMAN_OFFICER"
-                            ? "bg-brand-100 text-brand-800"
-                            : "bg-amber-100 text-amber-800"
-                      }`}
-                    >
-                      {formatActorPlain(entry.actor)}
-                    </span>
-                    <div className="text-slate-800 font-medium mt-1">{entry.agent_or_user_name}</div>
-                    <div className="text-xs text-slate-700">
-                      {entry.model_name || ""}
-                      {typeof entry.confidence_score === "number"
-                        ? ` · ${(entry.confidence_score * 100).toFixed(0)}%`
-                        : ""}
-                    </div>
-                  </td>
-                  <td className="p-3 min-w-56 max-w-sm text-slate-800 leading-relaxed">
-                    <div className="font-semibold text-slate-900">{entry.decision_summary}</div>
-                    <div className="text-xs font-mono text-slate-600 mt-0.5">{entry.action}</div>
-                  </td>
-                  <td className="p-3 max-w-[220px] text-xs text-slate-600 break-words">
-                    {entry.policy_rule_applied}
-                  </td>
-                  <td className="p-3 font-mono text-xs text-slate-700 whitespace-nowrap">
-                    {entry.entry_hash.slice(0, 14)}...
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ol className="@container panel divide-y divide-slate-200">
+          {logs.map((entry) => (
+            <li key={entry.id} className="record">
+              <div>
+                <a href={`#/case/${entry.grievance_id}`} className="record-link">
+                  {entry.grievance_id}
+                </a>
+                <span className="block text-xs text-slate-600">{formatTime(entry.created_at)}</span>
+              </div>
+              <div className="prose-line">
+                <p>{entry.decision_summary}</p>
+                {entry.policy_rule_applied && <p className="mt-0.5 break-words text-xs text-slate-600">Rule: {entry.policy_rule_applied}</p>}
+              </div>
+              <div className="text-xs text-slate-600">
+                <span className="block text-sm font-semibold text-slate-900">{entry.agent_or_user_name}</span>
+                {[formatActorPlain(entry.actor), entry.model_name, typeof entry.confidence_score === "number" && `${Math.round(entry.confidence_score * 100)}% sure`]
+                  .filter(Boolean)
+                  .join(", ")}
+                <span className="block">
+                  Entry {entry.id}, code {entry.entry_hash.slice(0, 10)}
+                </span>
+              </div>
+            </li>
+          ))}
+        </ol>
       )}
     </div>
   );
