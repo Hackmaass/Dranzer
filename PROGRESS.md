@@ -1,0 +1,23 @@
+# Progress: extensions 2 to 7
+
+Only the Opus lane edits this file, after every prompt and every merge. Live detail per lane:
+[opus](docs/extensions/progress/opus.md), [astra](docs/extensions/progress/astra.md), [helium](docs/extensions/progress/helium.md).
+Rules and files: [contract](docs/extensions/CONTRACT.md).
+
+**Foundation ready:** no. **Start time:** not started. **Tests at the start:** 1,314 passed, 6 skipped (in memory).
+
+| # | Extension | Lane | State | Proof of the demo check |
+|---|---|---|---|---|
+| 1 | Live policy and schema changes, with MCP | Teammate on `main` | not in this plan | |
+| 2 | Attacks and prompt injection | Opus | planned | |
+| 3 | Dependencies and hand-off loops | Opus | planned | |
+| 4 | Photo proof | Astra | planned | |
+| 5 | Silent citizens, poor internet | Helium | planned | |
+| 6 | Recurring hotspots | Astra | planned | |
+| 7 | Reopening and escalation | Opus | planned | |
+
+States: planned, building, merged, proved.
+
+## Log
+
+- Branch prepared from `continuationmain` at `ca85338`; brief and harness added.
