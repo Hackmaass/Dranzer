@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import base64
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
+from datetime import datetime, timedelta, timezone
 from io import BytesIO
 from pathlib import Path
 import re
@@ -89,6 +90,9 @@ class ProcessedImage:
     content_type: str
     extension: str
     exif_stripped: bool
+    # From a photo of a repair only: when and where it was taken. Private, see ``extensions.join``. Never in an answer or a log.
+    taken_at: datetime | None = field(default=None, repr=False)
+    place: tuple[float, float] | None = field(default=None, repr=False)
 
 
 _SIDE = 24  # The fingerprint is the photo in grey, this many points wide and high.
@@ -285,6 +289,32 @@ def extract_exif_gps(image: Image.Image) -> tuple[float | None, float | None]:
     except Exception:
         return None, None
     return None, None
+
+
+_INDIA = timezone(timedelta(hours=5, minutes=30))
+
+
+def capture_details(raw: bytes) -> tuple[datetime | None, tuple[float, float] | None]:
+    """When and where a photo was taken, if it says so. Without a time zone it is Indian time. A guess is never made."""
+    try:
+        with Image.open(BytesIO(raw)) as image:
+            details = image.getexif().get_ifd(0x8769)
+            lat, lng = extract_exif_gps(image)
+    except Exception:
+        return None, None
+    place = (lat, lng) if lat is not None and lng is not None and (lat, lng) != (0, 0) else None
+    try:
+        taken = datetime.strptime(str(details[36867]).strip("\0 "), "%Y:%m:%d %H:%M:%S")
+        zone = str(details.get(36881) or "").strip("\0 ")
+        taken = datetime.fromisoformat(f"{taken.isoformat()}{zone}") if zone else taken
+        return (taken if taken.tzinfo else taken.replace(tzinfo=_INDIA)).astimezone(timezone.utc), place
+    except (KeyError, ValueError, OverflowError):
+        return None, place
+
+
+def with_capture_details(clean: ProcessedImage, raw: bytes) -> ProcessedImage:
+    taken_at, place = capture_details(raw)
+    return replace(clean, taken_at=taken_at, place=place)
 
 
 def _check_dimensions(width: int, height: int) -> None:

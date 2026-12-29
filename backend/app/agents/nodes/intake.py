@@ -6,6 +6,7 @@ from typing import Any
 
 from app.agents.state import GrievanceAgentState
 from app.db import DatabaseRepository
+from app.extensions import policy_link
 from app.security import scrub_pii
 from app.services import ai_log
 from app.services.observability import TraceSession
@@ -31,6 +32,7 @@ def make_intake_node(repo: DatabaseRepository, tracer: TraceSession):
             category_row = repo.get_category(state["category_id"])
             if not category_row:
                 raise ValueError(f"Unknown category_id: {state['category_id']}")
+            category_row = policy_link.for_place(repo, category_row, state.get("broad_location_taluka"))
 
             dept_row = repo.get_department(category_row["responsible_department_id"])
             if not dept_row:

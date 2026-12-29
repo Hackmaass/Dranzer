@@ -25,6 +25,8 @@ from fastapi import HTTPException, status
 
 from app.config import Settings
 from app.db import DatabaseRepository
+from app.extensions import policy, policy_link
+from app.extensions.policy import words as policy_words
 from app.routers.grievances import (
     confirm_or_dispute_resolution,
     create_grievance,
@@ -547,6 +549,8 @@ class _Turn:
             meaning = "change"
         if meaning == "yes" and step == "save" and not self._clear_yes(text):
             return self._offer_to_save() if not says_but(text) else self._no()
+        if step == "officer_asks" and meaning in ("yes", "no") and self._asks_yes_or_no():
+            return self._answer_officer(text)
         if step == "officer_asks" and meaning in ("answer", "adds", "unknown", "no"):
             return self._answer_officer("" if meaning in ("unknown", "no") else text)
         if meaning in ("fixed", "not_fixed") or step == "fixed" and meaning in ("yes", "no"):
@@ -990,7 +994,7 @@ class _Turn:
             self._write_mine(answer)
             if self.open_draft and self.step == "detail":
                 return self._said(answer, "answer")
-            return self._ask_again()
+            return self._answer_officer(answer) if self.step == "officer_asks" else self._ask_again()
         names = {"taluka": "", "yes": self._yes_label(), "no": self._no_label()}
         try:
             label = taluka_name(target, self.language) if name == "taluka" else names.get(name) or chat_words.label(name, self.language)
@@ -1277,7 +1281,9 @@ class _Turn:
         gid, stage = card["grievance_id"], card["stage"]
         if card["answered"]:
             return self._show_answer(case, card, ask_only=ask_only)
-        asks = self.shown[gid].startswith("asks_")
+        if more := policy.open_question(self.repo, case, self.language):
+            return self._ask_policy(case, card, more)
+        asks = self.shown[gid] in ("asks_place", "asks_since")
         if asks:
             self.say(f"officer_{self.shown[gid]}", service=card["service"])
         elif ask_only:
@@ -1296,6 +1302,20 @@ class _Turn:
                 self.state.update(step="fixed", about=gid, question=self.parts[-1])
         elif self.open_draft:
             self.reply["buttons"] = [self._button("resume")]
+
+    def _ask_policy(self, case: dict[str, Any], card: dict[str, Any], more: dict[str, Any]) -> None:
+        """A detail that a new rule asks for. The case is filed already and goes on without it."""
+        self.parts.append(policy_words.ask(more["field_id"], {"prompt": more["question"]}, self.language, service=card["service"]))
+        self.reply["case"] = card
+        if not self.open_draft:
+            choices = [{"id": f"pick:{choice['label']}", "label": choice["label"]} for choice in more["choices"]]
+            self.reply["buttons"] = [*choices, self._button("unknown")]
+            self.state.update(step="officer_asks", about=case["grievance_id"], question=self.parts[-1])
+
+    def _asks_yes_or_no(self) -> bool:
+        case = self._own_cases().get(self.state["about"]) if self.step == "officer_asks" else None
+        more = policy.open_question(self.repo, case, self.language) if case else None
+        return bool(more and more["type"] == "boolean")
 
     def _show_answer(self, case: dict[str, Any], card: dict[str, Any], *, ask_only: bool = False) -> None:
         """A question that was answered from the official list. Only the person says whether that helped."""
@@ -1316,6 +1336,14 @@ class _Turn:
         self.state.update(step="", about="", question="")
         vault = self.repo.get_citizen_vault(str(case["vault_id"])) if case else None
         who = (vault or {}).get("anonymized_alias") or "citizen"
+        if case and policy.open_question(self.repo, case, self.language):
+            again = policy.answer_in_words(self.repo, case, text, who=who, language=self.language)
+            self.parts.append(again) if again else self.say("detail_saved")
+            now = self.repo.get_grievance(case["grievance_id"]) or case
+            if policy.open_question(self.repo, now, self.language):
+                return self._show_case(now)
+            self.reply["case"] = self._card(now)
+            return
         saved = missing_detail.save(self.repo, case, text, who=who, action="DETAIL_TOLD") if case else None
         if not saved:
             return self.say("changed_meanwhile")
@@ -1455,6 +1483,9 @@ class _Turn:
         if draft["danger"]:
             self._show_help(words=False)
         self._close_draft()
+        now = self.repo.get_grievance(case["grievance_id"]) if policy_link.active(self.repo) else None
+        if now and (more := policy.open_question(self.repo, now, self.language)):
+            self._ask_policy(now, self._card(now), more)
 
     def _ai_steps(self) -> list[dict[str, Any]]:
         """What the AI did in this conversation, for the log of the case."""

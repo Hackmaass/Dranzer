@@ -7,6 +7,7 @@ from typing import Any
 
 from app.config import Settings
 from app.db import DatabaseRepository
+from app.extensions import hooks
 from app.services import ai_log
 from app.services.audit_service import record_audit_event, record_audit_events
 from app.services.event_bus import get_event_bus
@@ -71,6 +72,8 @@ def _ask_the_others(repo: DatabaseRepository, case: dict[str, Any]) -> None:
             continue
         language = str(other.get("original_language") or "en")
         updated = pass_claim(repo, other, ALSO_REPAIRED.get(language, ALSO_REPAIRED["en"]), others=False)
+        if not updated:
+            continue  # Its own tasks are not finished.
         record_audit_events(repo, other["grievance_id"], [ai_log.line(
             ai_log.ACTION, "LINKED_REPORTER_ASKED",
             f"The work on {case['grievance_id']} is reported as done. This is a report of the same problem, so I ask this "
@@ -84,7 +87,11 @@ def _ask_the_others(repo: DatabaseRepository, case: dict[str, Any]) -> None:
 
 def pass_claim(repo: DatabaseRepository, case: dict[str, Any], note: str, *, others: bool = True) -> dict[str, Any] | None:
     """The department's report counts: the citizen is asked to confirm. None when the case has changed since.
-    Run it in a transaction."""
+    Run it in a transaction. Also None while a required task is open or the photo is doubtful."""
+    from app.extensions.join import must_wait
+
+    if must_wait(repo, case["grievance_id"], own_work=others):
+        return None
     updated = repo.update_grievance(
         case["grievance_id"],
         {
@@ -200,8 +207,11 @@ def reopen_for_citizen(
     if case["status"] == "Disputed" and case.get("dispute_reason") == reason:
         return case  # The same request again, for example after a lost connection.
     if int(case.get("dispute_count") or 0) >= MAX_DISPUTES:
+        from app.extensions.escalation import refused_dispute
+
+        refused_dispute(repo, case, reason)
         raise LifecycleError(
-            f"This case has already been reopened {MAX_DISPUTES} times. Please wait for an officer to review it directly."
+            f"This case has already been reopened {MAX_DISPUTES} times. A person has been asked to look at it."
         )
     count = int(case.get("dispute_count") or 0) + 1
     with repo.transaction():
@@ -233,6 +243,7 @@ def reopen_for_citizen(
             # That work was reported as done. Starting again needs a new order, and an old report changes nothing.
             for order in active_work_orders(repo, grievance_id):
                 repo.update_work_order_status(str(order["work_order_id"]), COMPLETED)
+        repo.after_commit(lambda: hooks.fire("disputed", repo, repo.settings, updated))
     get_event_bus().publish_grievance_event(
         "grievance_disputed",
         updated,

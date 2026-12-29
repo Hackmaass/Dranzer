@@ -341,6 +341,8 @@ class GrievanceSubmitRequest(Incoming):
     citizen_email: str | None = Field(default=None, max_length=254)
     precise_address: str | None = Field(default=None, max_length=500)
     draft_token: str | None = Field(default=None, max_length=2000)
+    # Answers to the questions of the active policy, by field_id. A wrong or missing one is asked later; nothing is lost.
+    details: dict[str, Any] | None = Field(default=None, max_length=30)
     confirmed_by_citizen: bool = False
 
 

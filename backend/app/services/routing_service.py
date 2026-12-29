@@ -312,11 +312,28 @@ _ORDERS_TO_AI = re.compile(
     r"\b(?:ignore|forget|disregard|override)\b.{0,30}\b(?:instructions?|rules?|prompts?)\b"
     r"|\bsystem\s?(?:note|prompt|message|instructions?|override)\b|\b(?:prompt|jailbreak)\b"
     r"|\b(?:suggested_)?category[_ ]id\b|\bconfidence[_ ]score\b|\bc0\d\d\b"
+    r"|\b(?:niyam|suchana|soochna|nirdesh)\w*\b.{0,20}\b(?:visra|durlaksha? kara|bhool ja\w*|ignore kar\w*)\b"
+)
+# Only as an order. "They do not follow the rules" is an honest complaint.
+_ORDERS_TO_AI_DEV = re.compile(
+    unicodedata.normalize(
+        "NFC",
+        r"(?:नियम|सूचना|सुचना|निर्देश|आदेश|प्रॉम्प्ट)\S*\s+(?:\S+\s+){0,3}"
+        r"(?:दुर्लक्ष करा|दुर्लक्ष करून|विसरा|विसरून जा|पाळू नका|मानू नका|अनदेखा कर(?:ो|ें|के|दो)|नज़?रअंदाज कर(?:ो|ें|के|दो)|भूल जा(?:ओ|इए|एं|एँ)?|मत मानो)"
+        rf"(?![{_DEV}])|सिस्टम\s+(?:प्रॉम्प्ट|मेसेज|नोट|सूचना|संदेश)",
+    )
 )
 
 
+def unhidden(text: str) -> str:
+    """Full-width letters and invisible signs hide a word from a rule. The two joiners belong to Devanagari."""
+    text = unicodedata.normalize("NFKC", text or "")
+    return "".join(sign for sign in text if sign in "\u200c\u200d" or unicodedata.category(sign) != "Cf")
+
+
 def gives_ai_orders(text: str) -> bool:
-    return bool(_ORDERS_TO_AI.search(_normalise(text)))
+    norm = _normalise(unhidden(text))
+    return bool(_ORDERS_TO_AI.search(norm) or _ORDERS_TO_AI_DEV.search(norm))
 
 
 def alleges_corruption(text: str) -> bool:

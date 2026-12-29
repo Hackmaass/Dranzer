@@ -7,6 +7,7 @@ from typing import Any
 from app.agents.state import GrievanceAgentState
 from app.config import Settings
 from app.db import DatabaseRepository
+from app.extensions.security import clean_old_cases
 from app.services import ai_log
 from app.services.embedding_service import EmbeddingService
 from app.services.incident_service import same_incident
@@ -137,7 +138,7 @@ def make_rag_duplicate_node(
             out = {
                 "ai_steps": [*(state.get("ai_steps") or []), *found],
                 "embedding": embedding,
-                "retrieved_cases": hist_matches,
+                "retrieved_cases": clean_old_cases(repo, state["grievance_id"], hist_matches),
                 "retrieved_case_ids": retrieved_refs,
                 "duplicate_group_id": duplicate_group_id,
                 "duplicate_cluster_size": cluster_size,

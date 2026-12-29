@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.db import DatabaseRepository
+from app.extensions import policy
 from app.services import case_brief
 from app.services.audit_service import record_audit_event
 from app.services.event_bus import get_event_bus
@@ -65,5 +66,6 @@ def save(repo: DatabaseRepository, case: dict[str, Any], answer: str, *, who: st
                 policy_rule_applied="MISSING_DETAIL", decision_summary=said,
             )
     if updated:
+        policy.ask_next(repo, case["grievance_id"])  # The new rules may have waited for this answer.
         get_event_bus().publish_grievance_event("grievance_updated", updated, f"The citizen answered about {case['grievance_id']}.")
     return updated

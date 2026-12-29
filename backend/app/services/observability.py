@@ -69,7 +69,7 @@ _SAFE = frozenset(
     confidence_score category_sensitive category_identity_hiding auto_resolution_allowed human_review_required
     ai_auto_closed policy_rule rules_version location_precision retrieved_case_ids duplicate_group_id
     duplicate_cluster_size duplicate_candidate_ids sla_days due_at sla_risk_score sla_alert_status
-    work_order_id work_order_status explained_by_model sorted_by says event tool allowed""".split()
+    work_order_id work_order_status explained_by_model sorted_by says event tool allowed security_rules""".split()
 )
 # What the problem is about and where. For a private case even this says too much.
 _HINTS = frozenset({"category_id", "service", "department_id", "taluka", "priority_points", "language", "says"})

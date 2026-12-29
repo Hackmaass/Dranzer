@@ -1,6 +1,6 @@
 # What the organizers ask for, and our proof
 
-Source: https://hackfusion.in/problem-statement (read again on 27 December). Filled in on 27 December, after the final test.
+Source: https://hackfusion.in/problem-statement (read again on 30 December: the same requirements and the same three data files). Filled in on 27 December, after the final test.
 State is only `works`, `partly` or `missing`. Proof is a test, a picture, a live case or a trace, never a feeling.
 
 | # | Requirement | Step | State | Proof |

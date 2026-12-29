@@ -8,6 +8,7 @@ from app.agents.nodes.policy_gate import RULES_VERSION, policy_rule
 from app.agents.state import GrievanceAgentState
 from app.config import Settings
 from app.db import DatabaseRepository
+from app.extensions import clock
 from app.services import ai_log, case_brief
 from app.services.ai_client import start
 from app.services.audit_service import record_audit_events
@@ -58,7 +59,7 @@ def write_explanation(repo: DatabaseRepository, settings: Settings, state: Griev
     lines = case_brief.read_lines(asking.result())
     changes: dict[str, Any] = {} if text == fixed else {"ai_explanation": text}
     if lines:
-        notes = state["case_notes"]
+        notes = {**state["case_notes"], **((repo.get_grievance(gid) or {}).get("case_notes") or {})}
         brief = case_brief.with_ai(notes["brief"], lines, settings.gemini_model)
         changes.update(ai_summary=brief["what"], case_notes={**notes, "brief": brief})
     if not changes:
@@ -139,6 +140,7 @@ def make_action_explain_node(
                         "ai_auto_closed": bool(state["ai_auto_closed"]),
                         "embedding": state.get("embedding"),
                         "case_notes": case_notes,
+                        "filed_at": clock.now(repo),
                     },
                     vault_payload=state.get("vault_payload"),
                     attachment_id=state.get("attachment_id"),

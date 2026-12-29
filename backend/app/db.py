@@ -137,6 +137,16 @@ class _SteadyPool(ConnectionPool):
             self.putconn(conn)
 
 
+_DEPARTMENT_COLUMNS = (
+    "department_id", "department_name", "service_scope", "jurisdiction_type", "jurisdiction_mapping", "contact_email_demo",
+    "contact_channel", "mock_webhook_id", "is_real_contact", "notes",
+)
+_CATEGORY_COLUMNS = (
+    "category_id", "category", "subcategory", "responsible_department_id", "responsible_department", "default_assignee",
+    "sla_days", "sensitive", "identity_hiding", "default_priority", "auto_resolution_allowed", "policy_note",
+)
+
+
 class DatabaseRepository:
     """Unified repository over PostgreSQL+pgvector or an in-memory CSV-seeded fallback."""
 
@@ -165,6 +175,7 @@ class DatabaseRepository:
         self._chats: dict[str, dict[str, Any]] = {}
         self._officers: dict[str, dict[str, Any]] = {}
         self._officer_sessions: dict[str, dict[str, Any]] = {}
+        self._extension_records: dict[tuple[str, str], dict[str, Any]] = {}
         self._grievance_counter = 0
 
         # Whose sessions were looked up a moment ago. Emptied whenever a login or a session changes.
@@ -234,6 +245,7 @@ class DatabaseRepository:
         names = (
             "_vault", "_duplicate_groups", "_grievances", "_work_orders", "_audit_logs", "_notifications",
             "_submission_keys", "_supervisor_alerts", "_media_attachments", "_chats", "_officers", "_officer_sessions",
+            "_extension_records", "_categories", "_departments",
         )
         copy = {}
         for name in names:
@@ -330,10 +342,37 @@ class DatabaseRepository:
     # Categories & Departments
     # ------------------------------------------------------------------
     def get_categories(self) -> list[dict[str, Any]]:
+        """The types that a new complaint can have. ``get_category`` also finds one that a later policy took back."""
         if self._pool is not None:
             with self._connection() as conn:
-                return conn.execute("SELECT * FROM categories ORDER BY category_id").fetchall()
-        return sorted(self._categories.values(), key=lambda x: x["category_id"])
+                rows = conn.execute("SELECT * FROM categories ORDER BY category_id").fetchall()
+        else:
+            rows = sorted(self._categories.values(), key=lambda x: x["category_id"])
+        return [row for row in rows if not row.get("withdrawn")]
+
+    def replace_policy(self, departments: list[dict[str, Any]], categories: list[dict[str, Any]]) -> None:
+        """Extension 1: a whole new directory and category master at once. Run it in ``transaction()``.
+
+        Nothing is deleted, because old cases point to their type and department. A type that is not in the new master is
+        only marked as withdrawn."""
+        if self._pool is not None:
+            with self._connection() as conn, conn.cursor() as cur:
+                for table, key, columns, rows in (
+                    ("departments", "department_id", _DEPARTMENT_COLUMNS, departments),
+                    ("categories", "category_id", _CATEGORY_COLUMNS, categories),
+                ):
+                    cur.executemany(
+                        f"INSERT INTO {table} ({', '.join(columns)}) VALUES ({', '.join(['%s'] * len(columns))})"
+                        f" ON CONFLICT ({key}) DO UPDATE SET {', '.join(f'{c} = EXCLUDED.{c}' for c in columns[1:])}",
+                        [[row[column] for column in columns] for row in rows],
+                    )
+                cur.execute("UPDATE categories SET withdrawn = NOT (category_id = ANY(%s))", ([c["category_id"] for c in categories],))
+            return
+        with self._lock:
+            self._departments.update({row["department_id"]: {c: row[c] for c in _DEPARTMENT_COLUMNS} for row in departments})
+            now = {row["category_id"]: {c: row[c] for c in _CATEGORY_COLUMNS} for row in categories}
+            gone = {key: {**row, "withdrawn": True} for key, row in self._categories.items() if key not in now}
+            self._categories.update({**now, **gone})
 
     def get_category(self, category_id: str) -> dict[str, Any] | None:
         if self._pool is not None:
@@ -1435,6 +1474,8 @@ class DatabaseRepository:
         normalized_att_id: str | None = None
         if attachment_id:
             normalized_att_id = str(uuid.UUID(str(attachment_id).strip()))
+        # In a demo with a moved clock, a new case starts at the moved time, like its deadline.
+        filed_at = record.get("filed_at")
 
         if self._pool is not None:
             with self._connection() as conn:
@@ -1475,7 +1516,7 @@ class DatabaseRepository:
                             sla_days, due_at, sla_risk_score, sla_alert_status,
                             langfuse_trace_id, langfuse_trace_url,
                             resolution_actor, resolution_text, ai_auto_closed,
-                            embedding, case_notes
+                            embedding, case_notes, created_at
                         ) VALUES (
                             %(grievance_id)s, %(vault_id)s, %(duplicate_group_id)s,
                             %(original_language)s, %(raw_complaint_text)s, %(english_complaint_text)s,
@@ -1489,7 +1530,7 @@ class DatabaseRepository:
                             %(sla_days)s, %(due_at)s, %(sla_risk_score)s, %(sla_alert_status)s,
                             %(langfuse_trace_id)s, %(langfuse_trace_url)s,
                             %(resolution_actor)s, %(resolution_text)s, %(ai_auto_closed)s,
-                            %(embedding)s, %(case_notes_json)s
+                            %(embedding)s, %(case_notes_json)s, COALESCE(%(filed_at)s, NOW())
                         )
                         RETURNING *
                         """,
@@ -1497,6 +1538,7 @@ class DatabaseRepository:
                             **record,
                             "retrieved_case_ids_json": Jsonb(record.get("retrieved_case_ids", [])),
                             "case_notes_json": Jsonb(record.get("case_notes") or {}),
+                            "filed_at": filed_at,
                         },
                     ).fetchone()
                     if normalized_att_id is not None:
@@ -1525,7 +1567,7 @@ class DatabaseRepository:
             return clean
 
         with self._lock:
-            now = datetime.now(timezone.utc)
+            now = filed_at or datetime.now(timezone.utc)
             att_row: dict[str, Any] | None = None
             if normalized_att_id is not None:
                 att_row = self._media_attachments.get(normalized_att_id)
@@ -1549,6 +1591,7 @@ class DatabaseRepository:
                 "updated_at": now,
                 "resolved_at": now if record.get("ai_auto_closed") else None,
             }
+            stored.pop("filed_at", None)
             self._grievances[record["grievance_id"]] = stored
             if submission_key:
                 self._submission_keys[submission_key] = record["grievance_id"]
@@ -1642,7 +1685,21 @@ class DatabaseRepository:
         after_attachment_id: str | None = None,
         only_if: dict[str, Any] | None = None,
     ) -> dict[str, Any] | None:
-        """Change a case. With ``only_if``, returns None when someone else changed those fields first."""
+        """Change a case. With ``only_if``, returns None when someone else changed those fields first.
+
+        A new status is told to the extensions when ``only_if`` names the old one, as every step of a case does."""
+        from app.extensions import hooks
+
+        before = (only_if or {}).get("status")
+        updated = self._save_changes(grievance_id, updates, after_attachment_id=after_attachment_id, only_if=only_if)
+        if before and updated and before != updated["status"]:
+            now = dict(updated)  # The caller may change its copy before this is saved.
+            self.after_commit(lambda: hooks.fire("status_changed", self, self.settings, now, before))
+        return updated
+
+    def _save_changes(
+        self, grievance_id: str, updates: dict[str, Any], *, after_attachment_id: str | None, only_if: dict[str, Any] | None
+    ) -> dict[str, Any] | None:
         if not updates and not after_attachment_id:
             return self.get_grievance(grievance_id)
         normalized_after_id: str | None = None

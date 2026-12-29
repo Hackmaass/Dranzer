@@ -23,6 +23,8 @@ from app.config import REPO_ROOT, get_settings  # noqa: E402
 MIGRATIONS_DIR = REPO_ROOT / "database" / "migrations"
 FILENAME_RE = re.compile(r"^(\d{3})_([a-z0-9_]+)\.sql$")
 ADVISORY_LOCK_KEY = 8420260401
+# Kept free for the UI teammate, who works at the same time on another branch. Every other gap is a lost file.
+RESERVED = range(9, 20)
 
 
 @dataclass(frozen=True)
@@ -61,8 +63,8 @@ def discover_migrations(migrations_dir: Path = MIGRATIONS_DIR) -> list[Migration
         parsed.append(MigrationFile(version=version, filename=path.name, path=path, checksum=checksum))
 
     parsed.sort(key=lambda item: item.version)
-    expected = list(range(1, len(parsed) + 1))
     actual = [item.version for item in parsed]
+    expected = [n for n in range(1, actual[-1] + 1) if n in seen_versions or n not in RESERVED]
     if actual != expected:
         raise ValueError(
             f"Non-contiguous migration sequence in {migrations_dir}: got {actual}, expected {expected}."

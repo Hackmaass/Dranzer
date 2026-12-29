@@ -20,6 +20,7 @@ from weakref import WeakSet
 from app.agents.nodes.policy_gate import CAUSE_REPORTS, RULES_VERSION, TOOLS, fixed_step, tool_refusal
 from app.config import Settings
 from app.db import DatabaseRepository
+from app.extensions.join import must_wait
 from app.security import scrub_pii
 from app.services import ai_log, chat_words, missing_detail
 from app.services.ai_client import time_budget
@@ -196,6 +197,7 @@ def _look(repo: DatabaseRepository, case: dict[str, Any], event: str, done: set[
         "claim_open": bool(
             report and released and case["status"] == "In Progress" and released[0]["dispatch_status"] == COMPLETED
             and str(released[0]["work_order_id"]) == str(more.get("work_order_id"))
+            and not must_wait(repo, grievance_id)
         ),
         "proof_asked": sum(row["action"] == "AGENT_ASK_FOR_PROOF" for row in log[reopened + 1 :]),
         "photos": photos,
