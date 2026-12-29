@@ -491,7 +491,8 @@ export interface WorkOrder {
   department_id: string;
   mock_webhook_id: string;
   dispatch_status: string;
-  webhook_payload?: { sent_by?: "webhook" | "email" | "simulation" };
+  /** `ask`: what is special about this order. A held one with it was proposed by the Case Officer agent. */
+  webhook_payload?: { sent_by?: "webhook" | "email" | "simulation"; ask?: string };
   created_by: string;
   created_at: string;
 }
@@ -880,6 +881,9 @@ export const api = {
 
   retryWorkOrder: (token: string, id: string) =>
     request<{ dispatch_status: string }>(`/api/admin/work-orders/${id}/retry`, token, { method: "POST" }),
+
+  releaseWorkOrder: (token: string, id: string) =>
+    request<{ dispatch_status: string }>(`/api/admin/work-orders/${id}/release`, token, { method: "POST" }),
 
   runSlaSweep: (token: string) =>
     request<SlaSweepResponse>("/api/admin/sla-sweep", token, {

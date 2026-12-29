@@ -70,6 +70,21 @@ server deploy, Android build and both websites. Calls and work-order emails are 
 | Known limits | The type shown before "yes" can differ from the filed type (an officer then checks). SMS or calls could repeat if saving fails before Twilio answers. Another person's name typed in a complaint is not always hidden. A dispute is not checked by a different officer |
 | Voice quality | Tested with computer voices only |
 
+### Case Officer agent (switched off)
+
+Built on `continuationmain`, not live. With `CASE_OFFICER=true` one agent stays with a case after filing. It wakes when a
+case is filed, the department reports work, a photo pair does not match, the deadline is close or the citizen says "not
+fixed". It picks its next step from ten allowed ones, and the fixed rules in `backend/app/agents/nodes/policy_gate.py`
+check each one. It cannot close or reject a case, and protected cases only go to a person. If the AI fails or picks a
+step that is refused twice, the fixed steps take over. Allowed and refused steps are both in the log.
+
+- Without the setting nothing changes. The deploy script does not set it, so a merge alone does not switch it on.
+- A department report counts only after the agent has read it: the case stays "In Progress" for a moment.
+- To play the department on your computer, from `backend`:
+  `python -m scripts.department_says GRV-2026-0001-ABCD "Work done."` (it needs `WORK_ORDER_WEBHOOK_SECRET` on both sides).
+- A "not fixed" by the older phone call (`voice-gather`) is noticed by the next regular check, not at once.
+- Not yet tried with the real Gemini, only with stand-ins and with no key.
+
 ## 5. Get full access
 
 No secret value is in the repository, and GitHub never shows a saved secret again.

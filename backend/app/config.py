@@ -142,6 +142,8 @@ class Settings(BaseSettings):
 
     # Policy & SLA Thresholds
     auto_resolve_confidence_threshold: float = 0.85
+    # The Case Officer agent stays with a case after it was filed. Off: the fixed steps of before do that work.
+    case_officer: bool = False
     duplicate_similarity_threshold: float = 0.82
     duplicate_time_window_days: int = 14
     sla_sweep_interval_seconds: int = 300

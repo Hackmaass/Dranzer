@@ -1249,6 +1249,7 @@ class DatabaseRepository:
         query_text: str = "",
         top_k: int = 200,
         category_id: str | None = None,
+        closed_too: bool = False,
     ) -> list[dict[str, Any]]:
         """Recent open cases in the taluka, the same problem type first. Private cases are left out."""
         if self._pool is not None:
@@ -1262,13 +1263,14 @@ class DatabaseRepository:
                     FROM grievances
                     WHERE LOWER(broad_location_taluka) = LOWER(%(taluka)s)
                       AND created_at >= NOW() - make_interval(days => %(days)s)
-                      AND status <> 'Closed' AND NOT ai_auto_closed AND NOT sensitive
+                      AND (%(closed)s OR status <> 'Closed') AND NOT ai_auto_closed AND NOT sensitive
                       AND policy_gate_reason NOT LIKE '%%SAFETY_SCREEN_HOLD%%'
                       AND policy_gate_reason NOT LIKE '%%INTEGRITY\\_%%'
                     ORDER BY (category_id = %(cat)s) DESC NULLS LAST, similarity DESC, created_at DESC
                     LIMIT %(top)s
                     """,
-                    {"v": query_embedding, "taluka": taluka, "days": window_days, "cat": category_id, "top": top_k},
+                    {"v": query_embedding, "taluka": taluka, "days": window_days, "cat": category_id, "top": top_k,
+                     "closed": closed_too},
                 ).fetchall()
 
         cutoff = datetime.now(timezone.utc) - timedelta(days=window_days)
@@ -1278,7 +1280,7 @@ class DatabaseRepository:
             if (
                 g["broad_location_taluka"].lower() != taluka.lower()
                 or g["created_at"] < cutoff
-                or g["status"] == "Closed"
+                or (g["status"] == "Closed" and not closed_too)
                 or g["ai_auto_closed"]
                 or g["sensitive"]
                 or any(hold in g["policy_gate_reason"] for hold in _PRIVATE_HOLDS)
@@ -2176,21 +2178,22 @@ class DatabaseRepository:
                     del self._officer_sessions[token_hash]
         self._forget_sessions()
 
-    def create_supervisor_alert(self, grievance_id: str, level: str, reopened_count: int) -> bool:
-        """Returns False when the supervisor was already told about this."""
+    def create_supervisor_alert(self, grievance_id: str, level: str, reopened_count: int, *, again: bool = False) -> bool:
+        """Returns False when the supervisor was already told about this. ``again``: there is news, so tell them anyway."""
         if self._pool is not None:
             with self._connection() as conn:
                 done = conn.execute(
                     """
                     INSERT INTO supervisor_alerts (grievance_id, level, reopened_count) VALUES (%s, %s, %s)
-                    ON CONFLICT (grievance_id, level, reopened_count) DO NOTHING
+                    ON CONFLICT (grievance_id, level, reopened_count)
+                    DO UPDATE SET created_at = NOW(), acknowledged_at = NULL, acknowledged_by = NULL WHERE %s
                     """,
-                    (grievance_id, level, reopened_count),
+                    (grievance_id, level, reopened_count, again),
                 )
                 return done.rowcount == 1
         with self._lock:
             key = (grievance_id, level, reopened_count)
-            if key in self._supervisor_alerts:
+            if key in self._supervisor_alerts and not again:
                 return False
             self._supervisor_alerts[key] = {
                 "alert_id": str(uuid.uuid4()),

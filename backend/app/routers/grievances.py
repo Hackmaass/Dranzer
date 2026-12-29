@@ -13,6 +13,7 @@ import uuid
 
 from fastapi import APIRouter, Depends, Form, Header, HTTPException, Query, Request, Response, status
 
+from app.agents import case_officer
 from app.agents.graph import run_grievance_pipeline
 from app.agents.nodes.action_explain import write_explanation
 from app.config import Settings, get_settings
@@ -634,13 +635,22 @@ def _file_grievance(
 
     persisted = final_state["persisted_grievance"]
     if explain_later:
-        explain_later(lambda: write_explanation(repo, cfg, final_state))
+        explain_later(lambda: _after_filing(repo, cfg, final_state))
+    else:
+        case_officer.wake(repo, cfg, persisted["grievance_id"], case_officer.FILED)
     get_event_bus().publish_grievance_event(
         "grievance_created",
         persisted,
         f"New citizen grievance {persisted['grievance_id']} ({persisted['broad_location_taluka']}) logged.",
     )
     return persisted
+
+
+def _after_filing(repo: DatabaseRepository, cfg: Settings, state: dict[str, Any]) -> None:
+    try:
+        write_explanation(repo, cfg, state)
+    finally:  # One after the other: both write into the notes of the case.
+        case_officer.wake(repo, cfg, state["grievance_id"], case_officer.FILED)
 
 
 @router.get("/{grievance_id}/media/{kind}")
@@ -944,6 +954,8 @@ def update_grievance_status(
         if not updated:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=CHANGED)
         after_officer_change(repo, cfg, updated, who=officer.signature, note=note)
+    if photo_id and body.status == "Resolved":
+        case_officer.wake(repo, cfg, grievance_id, case_officer.PHOTO)
     get_event_bus().publish_grievance_event("grievance_updated", updated, f"{grievance_id} status updated to {body.status}.")
     return for_office(repo, [updated], officer.scope)[0]
 
@@ -996,6 +1008,7 @@ def confirm_or_dispute_resolution(
             identity_hiding=bool(existing["identity_hiding"]),
             department_name=dept["department_name"] if dept else existing["department_id"],
         )
+    case_officer.wake(repo, cfg, grievance_id, case_officer.DISPUTED)
     return updated
 
 

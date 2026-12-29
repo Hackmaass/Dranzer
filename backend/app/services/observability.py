@@ -69,7 +69,7 @@ _SAFE = frozenset(
     confidence_score category_sensitive category_identity_hiding auto_resolution_allowed human_review_required
     ai_auto_closed policy_rule rules_version location_precision retrieved_case_ids duplicate_group_id
     duplicate_cluster_size duplicate_candidate_ids sla_days due_at sla_risk_score sla_alert_status
-    work_order_id work_order_status explained_by_model sorted_by says""".split()
+    work_order_id work_order_status explained_by_model sorted_by says event tool allowed""".split()
 )
 # What the problem is about and where. For a private case even this says too much.
 _HINTS = frozenset({"category_id", "service", "department_id", "taluka", "priority_points", "language", "says"})
@@ -84,8 +84,15 @@ def safe_for_trace(payload: dict[str, Any], *, private: bool = False) -> dict[st
 class TraceSession:
     """Manages one end-to-end grievance pipeline trace with child node spans."""
 
-    def __init__(self, settings: Settings, *, grievance_id: str, private: bool = False) -> None:
+    def __init__(
+        self, settings: Settings, *, grievance_id: str, private: bool = False,
+        name: str = "nivaran_grievance_pipeline", continues: str | None = None,
+    ) -> None:
+        """``continues``: the trace of the case, so that one trace shows its whole life."""
         self.private = private
+        self.name = name
+        # A case that was filed without Langfuse has a number of ours, which Langfuse does not know.
+        self._continues = continues if continues and not continues.startswith("local-") else None
         self.settings = settings
         self.grievance_id = grievance_id
         self.trace_id: str = f"local-{uuid.uuid4().hex[:16]}"
@@ -108,8 +115,9 @@ class TraceSession:
             self._request = attach(Context())
             try:
                 self._root_cm = self._client.start_as_current_observation(
-                    name="nivaran_grievance_pipeline",
+                    name=self.name,
                     as_type="agent",
+                    **({"trace_context": {"trace_id": self._continues}} if self._continues else {}),
                     input={"grievance_id": self.grievance_id},
                     metadata={"project": "HackFusion-4.0", "brand": "Nivaran"},
                 )

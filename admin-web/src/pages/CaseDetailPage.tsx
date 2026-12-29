@@ -31,6 +31,7 @@ const DELIVERY: Record<string, string> = {
   DELIVERED: "Delivered to the department",
   FAILED: "Could not be delivered",
   COMPLETED: "Department reported it done",
+  REPLACED: "Replaced by a newer order",
   LIVE_SENT: "Sent",
   WITHHELD_SAFETY_LOCK: "Not sent, to protect the citizen",
   SKIPPED_ANONYMOUS: "Not sent, anonymous complaint",
@@ -544,6 +545,22 @@ export function CaseDetailPage({
                     {w.webhook_payload?.sent_by === "email" && w.dispatch_status === "DELIVERED"
                       ? "Emailed to the department"
                       : delivery(w.dispatch_status)}
+                    {w.webhook_payload?.ask && <span className="prose-line block text-slate-600">{w.webhook_payload.ask}</span>}
+                    {w.webhook_payload?.ask && w.dispatch_status === "HELD_FOR_OFFICER" && may("order") && ["In Progress", "Escalated"].includes(g.status) && (
+                      <button
+                        type="button"
+                        className="btn mt-2"
+                        disabled={busy}
+                        onClick={() =>
+                          void run(async () => {
+                            await api.releaseWorkOrder(token, w.work_order_id);
+                            return (await api.getFullDossier(token, g.grievance_id)).grievance;
+                          }, "The proposed order was sent. It replaces the open one.")
+                        }
+                      >
+                        Send this order instead
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>

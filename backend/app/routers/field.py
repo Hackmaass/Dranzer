@@ -7,6 +7,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
+from app.agents import case_officer
 from app.config import Settings, get_settings
 from app.db import DatabaseRepository, get_repo
 from app.routers.grievances import CHANGED, after_photo, as_read
@@ -165,4 +166,6 @@ def report_done(
             action="FIELD_DONE", summary=note, message=f"{worker.display_name} says the work on {grievance_id} is done.",
             photo_id=photo_id, photo=photo,
         )
+    if photo_id:
+        case_officer.wake(repo, cfg, grievance_id, case_officer.PHOTO)
     return for_worker(repo, case, language)

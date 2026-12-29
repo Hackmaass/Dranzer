@@ -13,7 +13,7 @@ from app.services.observability import TraceSession
 from app.services.priority_service import explain_priority
 
 
-RULES_VERSION = "2026-12-27"  # Change this whenever a rule here or in priority_service changes.
+RULES_VERSION = "2026-12-29"  # Change this whenever a rule here or in priority_service changes.
 
 
 def policy_rule(reason: str) -> str:
@@ -164,6 +164,91 @@ def evaluate_policy_gate(
             f"confidence {confidence_score:.2f} >= {confidence_threshold:.2f}, no duplicate conflict."
         ),
     }
+
+
+# ------------------------------------------------------------------ the tools of the Case Officer agent
+MOST_PROOF_REQUESTS = 1  # After that a person looks at the claim.
+CAUSE_REPORTS = 3  # So many reports of one problem at one place ask for the cause, not for one more repair.
+
+TOOLS = {
+    "look_at_past": "See how similar cases were solved and how often this type missed its deadline.",
+    "check_photos": "Compare the photos before and after the repair.",
+    "pass_to_citizen": "Accept the department's report and ask the citizen whether it is really fixed.",
+    "ask_for_proof": "Send the report back: the department must say what was done and where, with a photo.",
+    "ask_citizen": "Ask the citizen for the exact place.",
+    "prepare_order": "Prepare the next work order after a dispute. An officer releases it.",
+    "propose_root_cause": "Propose one order that repairs the cause of a problem that keeps coming back.",
+    "chase_department": "Remind the department of its open work order.",
+    "brief_human": "Alert a person who must decide.",
+    "wait": "Nothing more to do now. Wait for the next event.",
+}
+_FOR_EVENT = {
+    "filed": {"look_at_past", "ask_citizen", "propose_root_cause"},
+    "claim": {"look_at_past", "pass_to_citizen", "ask_for_proof", "brief_human"},
+    "photo": {"check_photos", "brief_human"},
+    "disputed": {"look_at_past", "prepare_order", "brief_human"},
+    "deadline": {"look_at_past", "chase_department", "brief_human"},
+}
+_ANSWERS_A_CLAIM = {"pass_to_citizen", "ask_for_proof", "brief_human"}
+
+
+def fixed_step(event: str, facts: dict[str, Any]) -> str:
+    """The next step without any AI. The agent may do more than this, but it cannot stop before."""
+    done = facts["done"]
+    brief = "wait" if "brief_human" in done else "brief_human"
+    if facts["private"]:
+        return "wait" if event == "filed" else brief
+    if event == "claim":
+        if done & _ANSWERS_A_CLAIM:
+            return "wait"
+        if not facts["claim_open"]:
+            return brief
+        if facts["claim"] == "good":
+            return "pass_to_citizen"
+        return "ask_for_proof" if facts["proof_asked"] < MOST_PROOF_REQUESTS else brief
+    if event == "photo":
+        if facts["photos"] is None:
+            return "check_photos"
+        return brief if facts["photos"] == "not_fixed" else "wait"
+    if event == "disputed":
+        return "prepare_order" if tool_refusal("prepare_order", event, facts) is None else brief
+    if event == "deadline":
+        return "chase_department" if tool_refusal("chase_department", event, facts) is None else brief
+    for tool in ("propose_root_cause", "ask_citizen"):
+        if tool_refusal(tool, event, facts) is None:
+            return tool
+    return "wait"
+
+
+def tool_refusal(tool: str, event: str, facts: dict[str, Any]) -> str | None:
+    """The rule that forbids this step, or None. ``facts`` come from the saved case, never from a model."""
+    if tool not in TOOLS:
+        return "NO_SUCH_TOOL"
+    if tool == "wait":
+        return None if fixed_step(event, facts) == "wait" else "STEP_STILL_OWED"
+    if facts["private"] and tool != "brief_human":
+        return "PRIVATE_ONLY_A_PERSON"
+    if tool not in _FOR_EVENT[event]:
+        return "NOT_FOR_THIS_EVENT"
+    if tool in facts["done"]:
+        return "ALREADY_DONE"
+    if event == "claim" and tool in _ANSWERS_A_CLAIM and facts["done"] & _ANSWERS_A_CLAIM:
+        return "CLAIM_ALREADY_ANSWERED"
+    if tool in {"pass_to_citizen", "ask_for_proof"} and not facts["claim_open"]:
+        return "OFFICER_CHECK_REQUIRED"
+    if tool == "pass_to_citizen" and facts["claim"] != "good":
+        return "WEAK_CLAIM"
+    if tool == "ask_for_proof" and facts["proof_asked"] >= MOST_PROOF_REQUESTS:
+        return "PROOF_ALREADY_ASKED"
+    if tool == "ask_citizen" and (facts["place_asked"] or not facts["place_missing"]):
+        return "NOTHING_TO_ASK"
+    if tool == "propose_root_cause" and (facts["cause_proposed"] or facts["reports_here"] < CAUSE_REPORTS):
+        return "NO_PATTERN"
+    if tool == "prepare_order" and (facts["status"] != "Disputed" or facts["order_prepared"]):
+        return "NO_ORDER_NEEDED"
+    if tool == "chase_department" and not facts["order_open"]:
+        return "NO_OPEN_ORDER"
+    return None
 
 
 def make_policy_gate_node(settings: Settings, tracer: TraceSession):

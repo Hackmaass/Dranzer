@@ -121,9 +121,11 @@ def _quick_passwords(monkeypatch: pytest.MonkeyPatch) -> None:
 def _finish_background_work(monkeypatch: pytest.MonkeyPatch):
     """The chat sorts a complaint while the person reads the summary. That must end before the stand-ins go away."""
     yield
+    from app.agents import case_officer
     from app.services.chat_service import finish_background_work
 
     finish_background_work()
+    case_officer.finish()
 
 
 @pytest.fixture()

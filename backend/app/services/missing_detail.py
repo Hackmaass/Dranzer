@@ -13,15 +13,17 @@ from app.services.geo_service import PLACE_NOT_TOLD, PLACE_ON_MAP
 QUESTIONS = {"place": "Where exactly is it?", "since": "Since when is it like this?"}
 
 
+def open_question(repo: DatabaseRepository, case: dict[str, Any], about: str) -> dict[str, Any] | None:
+    notes = {**(case.get("case_notes") or {}), "question": about}
+    return repo.update_grievance(case["grievance_id"], {"case_notes": notes}, only_if={"status": case["status"]})
+
+
 def ask(repo: DatabaseRepository, case: dict[str, Any], about: str, *, who: str) -> dict[str, Any] | None:
     """Open the question. The chat shows it at the citizen's next look. None: the case changed in the meantime."""
-    notes = dict(case.get("case_notes") or {})
-    if notes.get("question") == about:
+    if (case.get("case_notes") or {}).get("question") == about:
         return case
     with repo.transaction():
-        updated = repo.update_grievance(
-            case["grievance_id"], {"case_notes": {**notes, "question": about}}, only_if={"status": case["status"]}
-        )
+        updated = open_question(repo, case, about)
         if updated:
             record_audit_event(
                 repo, grievance_id=case["grievance_id"], actor="HUMAN_OFFICER", agent_or_user_name=who, action="DETAIL_ASKED",

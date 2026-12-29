@@ -369,6 +369,7 @@ const DELIVERY: Record<string, string> = {
   LIVE_SENT: "Sent",
   UNKNOWN: "No answer, it may have arrived",
   COMPLETED: "Work done",
+  REPLACED: "Replaced by a newer order",
   IN_APP: "Shown in the app",
   CALLING: "Calling now",
   ANSWERED: "Picked up",

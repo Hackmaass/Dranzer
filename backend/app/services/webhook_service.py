@@ -28,6 +28,7 @@ DELIVERED = "DELIVERED"
 FAILED = "FAILED"  # It certainly did not arrive. An officer can send it again.
 UNKNOWN = "UNKNOWN"  # It may have arrived, so it is never sent again.
 COMPLETED = "COMPLETED"
+REPLACED = "REPLACED"  # A newer order says the same and more. Nobody reported this one as done.
 
 ACTIVE = frozenset({SIMULATED, PENDING, DELIVERED, UNKNOWN})
 
@@ -74,8 +75,10 @@ def _email_order(repo: DatabaseRepository, work_order: dict[str, Any], settings:
     category, department = repo.get_category(case["category_id"]), repo.get_department(work_order["department_id"])
     mail = EmailMessage()
     mail["From"], mail["To"] = settings.gmail_address.strip(), settings.work_order_email_to.strip()
-    mail["Subject"], text = email_text(settings, case, category, department, "work_order")
-    mail["Message-ID"] = f"<{work_order['work_order_id']}@nivaran>"
+    payload = work_order["webhook_payload"]
+    mail["Subject"], text = email_text(settings, case, category, department, payload.get("kind", "work_order"))
+    text = f"{payload['ask']}\n\n{text}" if payload.get("ask") else text
+    mail["Message-ID"] = f"<{work_order.get('message_key') or work_order['work_order_id']}@nivaran>"
     mail.set_content(text)
     result = FAILED
     for wait in waits:
@@ -116,7 +119,7 @@ def _post_order(
                     content=body,
                     headers={
                         "Content-Type": "application/json",
-                        "Idempotency-Key": work_order_id,
+                        "Idempotency-Key": str(work_order.get("message_key") or work_order_id),
                         "X-Nivaran-Timestamp": timestamp,
                         "X-Nivaran-Signature": sign_webhook(
                             body, timestamp, settings.work_order_webhook_secret
@@ -157,6 +160,23 @@ def retry_failed_work_order(repo: DatabaseRepository, settings: Settings, work_o
     return deliver_work_order(repo, work_order, settings, delays=(0.0,))
 
 
+def as_reminder(work_order: dict[str, Any]) -> dict[str, Any]:
+    """The same order as a reminder. It has its own key, or the receiver would drop it as a repeat."""
+    return {
+        **work_order,
+        "webhook_payload": {**work_order["webhook_payload"], "kind": "reminder"},
+        "message_key": f"{work_order['work_order_id']}-reminder-{datetime.now(timezone.utc):%Y%m%d%H%M}",
+    }
+
+
+def remind_department(repo: DatabaseRepository, settings: Settings, work_order: dict[str, Any]) -> bool:
+    """Once the open transaction is saved. False: sending is only simulated."""
+    if settings.sends_work_orders:
+        reminder = as_reminder(work_order)
+        repo.after_commit(lambda: _sender.submit(deliver_work_order, repo, reminder, settings))
+    return settings.sends_work_orders
+
+
 def active_work_orders(repo: DatabaseRepository, grievance_id: str) -> list[dict[str, Any]]:
     """Work a department was told to do and has not reported as finished, newest first."""
     return [w for w in repo.list_work_orders(grievance_id) if w["dispatch_status"] in ACTIVE]
@@ -175,10 +195,11 @@ def dispatch_department_work_order(
     sla_alert_status: str,
     created_by: str = "AI_SYSTEM",
     notes: str | None = None,
+    ask: str | None = None,
     hold_for_officer: bool = False,
     settings: Settings | None = None,
 ) -> dict[str, Any]:
-    """Record a work-order. A held case is only prepared; an officer releases it."""
+    """Record a work-order. A held case is only prepared; an officer releases it. ``ask``: what is special this time."""
     cfg = settings or get_settings()
     live = cfg.sends_work_orders
     payload = {
@@ -196,6 +217,7 @@ def dispatch_department_work_order(
         "notes": notes
         or ("Routed by Nivaran." if live else "Synthetic demo work-order; non-operational placeholder channel."),
         "is_real_contact": False,
+        **({"ask": ask} if ask else {}),
     }
     work_order = repo.create_work_order(
         grievance_id=grievance_id,

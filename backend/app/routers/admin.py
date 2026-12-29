@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
 
 from app.agents.graph import run_grievance_pipeline
+from app.agents import case_officer
 from app.config import Settings, get_settings
 from app.db import DatabaseRepository, get_repo
 from app.schemas import (
@@ -41,7 +42,9 @@ from app.services.roles import EVERYTHING, Scope
 from app.services.sla_service import sweep_open_grievances
 from app.services.webhook_service import (
     DELIVERED,
+    HELD,
     PENDING,
+    REPLACED,
     SIMULATED,
     active_work_orders,
     dispatch_department_work_order,
@@ -435,13 +438,53 @@ def retry_work_order(
     return {"work_order_id": work_order_id, "dispatch_status": outcome}
 
 
+@router.post("/admin/work-orders/{work_order_id}/release")
+def release_work_order(
+    work_order_id: str,
+    officer: AuthenticatedUser = Depends(require_officer),
+    cfg: Settings = Depends(get_settings),
+    repo: DatabaseRepository = Depends(get_repo),
+) -> dict:
+    """Send the order that the Case Officer agent proposed. It replaces the open order of this case."""
+    row = repo.get_work_order(work_order_id)
+    if not row:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Work order not found")
+    case = officer_case(repo, row["grievance_id"], officer)
+    require_may(officer, "order")
+    with repo.transaction():
+        case = repo.get_grievance(case["grievance_id"])
+        if case["status"] not in {"In Progress", "Escalated"} or waits_for_supervisor(case):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Start the work on this case first.")
+        ask = row["webhook_payload"].get("ask")
+        department = repo.get_department(case["department_id"])
+        if not ask or not department or not repo.update_work_order_status(work_order_id, REPLACED, only_from=HELD):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This order does not wait for an officer.")
+        for order in active_work_orders(repo, case["grievance_id"]):
+            repo.update_work_order_status(str(order["work_order_id"]), REPLACED)
+        sent = dispatch_department_work_order(
+            repo, grievance_id=case["grievance_id"], department=department, category_id=case["category_id"],
+            priority=case["priority"], taluka=case["broad_location_taluka"], locality=case["broad_location_locality"],
+            policy_gate_reason=case["policy_gate_reason"], sla_alert_status=case["sla_alert_status"],
+            created_by="HUMAN_OFFICER", ask=ask, settings=cfg,
+        )
+        record_audit_event(
+            repo, grievance_id=case["grievance_id"], actor="HUMAN_OFFICER", agent_or_user_name=officer.signature,
+            action="PROPOSED_ORDER_RELEASED", policy_rule_applied="OFFICER_ACTION",
+            decision_summary=f"Sent the proposed order to {department['department_name']}. It replaces the open one.",
+        )
+    get_event_bus().publish_grievance_event("grievance_updated", case, f"The proposed order for {case['grievance_id']} was sent.")
+    return {"work_order_id": str(sent["work_order_id"]), "dispatch_status": sent["dispatch_status"]}
+
+
 @router.post("/admin/sla-sweep")
 def run_sla_sweep_now(
     officer: AuthenticatedUser = Depends(require_officer),
+    cfg: Settings = Depends(get_settings),
     repo: DatabaseRepository = Depends(get_repo),
 ) -> dict:
     """Scan open grievances immediately for approaching or breached SLA deadlines."""
     result = sweep_open_grievances(repo)
+    case_officer.after_sweep(repo, cfg, result["escalated_ids"])
     if not officer.scope.everything:
         for name in ("escalated_ids", "failed_ids"):
             result[name] = [gid for gid in result[name] if (case := repo.get_grievance(gid)) and can_open(officer, case)]

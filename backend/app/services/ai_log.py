@@ -15,6 +15,7 @@ from app.services.sorting_service import Danger
 INTAKE, SAFETY, MEMORY = "Intake Agent", "Safety Agent", "Memory Agent"
 POLICY, DEADLINE, ACTION, EXPLAINER = "Policy Agent", "Deadline Agent", "Action Agent", "Explaining Agent"
 CALLER = "Voice Agent"
+CASE_OFFICER = "Case Officer Agent"
 
 _DANGERS = {
     "self_harm": "somebody may hurt themselves",

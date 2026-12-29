@@ -226,6 +226,7 @@ def hear(
     repo: DatabaseRepository, settings: Settings, row: dict[str, Any], *, ask: str, language: str, digits: str, speech: str, turn: int
 ) -> str:
     """What the citizen said or pressed. Returns what the voice says next."""
+    from app.agents import case_officer
     from app.services import missing_detail
     from app.services.case_lifecycle import LifecycleError, confirm_fixed, reopen_for_citizen
 
@@ -254,6 +255,7 @@ def hear(
                     repo, case, who=who, action="CITIZEN_DISPUTED_BY_PHONE", via=" by phone",
                     reason="The citizen said in the update call that it is not fixed.",
                 )
+                case_officer.wake(repo, settings, case["grievance_id"], case_officer.DISPUTED)
             elif case["status"] != "Disputed":
                 return say("call_bye")  # Somebody works on it again. Twilio repeats a request when our answer got lost.
         except LifecycleError:

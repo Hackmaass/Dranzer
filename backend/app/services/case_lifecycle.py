@@ -13,7 +13,7 @@ from app.services.field_work import NOBODY
 from app.services.notification_service import dispatch_citizen_notification
 from app.services.stages import FIXED_STATUSES as FIXED_STATUSES
 from app.services.update_calls import call_by_itself
-from app.services.webhook_service import COMPLETED, active_work_orders, dispatch_department_work_order
+from app.services.webhook_service import COMPLETED, HELD, REPLACED, active_work_orders, dispatch_department_work_order
 
 MAX_DISPUTES = 5
 
@@ -30,6 +30,38 @@ def check_officer_change(new_status: str, resolution_text: str | None) -> None:
         )
     if new_status == "Resolved" and len((resolution_text or "").strip()) < 3:
         raise LifecycleError("Write what was done before marking the case as resolved.")
+
+
+def pass_claim(repo: DatabaseRepository, case: dict[str, Any], note: str) -> dict[str, Any] | None:
+    """The department's report counts: the citizen is asked to confirm. None when the case has changed since.
+    Run it in a transaction."""
+    updated = repo.update_grievance(
+        case["grievance_id"],
+        {
+            "status": "Resolved",
+            "resolution_text": note,
+            "resolution_actor": "HUMAN_OFFICER",
+            "resolved_at": datetime.now(timezone.utc),
+        },
+        only_if={"status": case["status"]},
+    )
+    if updated and case.get("vault_id"):
+        department = repo.get_department(case["department_id"])
+        dispatch_citizen_notification(
+            repo,
+            grievance_id=case["grievance_id"],
+            status="Resolved",
+            identity_hiding=False,
+            department_name=department["department_name"] if department else case["department_id"],
+        )
+    return updated
+
+
+def _take_prepared_ask(repo: DatabaseRepository, grievance_id: str) -> str | None:
+    """What the Case Officer agent wrote into the order that waits for the officer. The order that is sent now says it."""
+    newest = next(iter(repo.list_work_orders(grievance_id)), None)
+    ask = newest["webhook_payload"].get("ask") if newest else None
+    return ask if ask and repo.update_work_order_status(str(newest["work_order_id"]), REPLACED, only_from=HELD) else None
 
 
 def after_officer_change(repo: DatabaseRepository, cfg: Settings, case: dict[str, Any], *, who: str, note: str | None) -> None:
@@ -61,6 +93,7 @@ def after_officer_change(repo: DatabaseRepository, cfg: Settings, case: dict[str
             sla_alert_status=case["sla_alert_status"],
             created_by="HUMAN_OFFICER",
             notes=note or None,
+            ask=_take_prepared_ask(repo, grievance_id),
             settings=cfg,
         )
     record_audit_event(

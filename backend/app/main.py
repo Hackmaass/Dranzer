@@ -13,6 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 import psycopg
 
+from app.agents import case_officer
 from app.config import Settings, get_settings
 from app.db import DatabaseRepository, get_repo
 from app.routers.admin import router as admin_router
@@ -78,7 +79,9 @@ async def lifespan(app: FastAPI):
             except asyncio.TimeoutError:
                 wait_seconds = interval
                 try:
-                    await asyncio.to_thread(sweep_open_grievances, repo)
+                    swept = await asyncio.to_thread(sweep_open_grievances, repo)
+                    case_officer.after_sweep(repo, cfg, swept["escalated_ids"])
+                    await asyncio.to_thread(case_officer.resume, repo, cfg)
                     await asyncio.to_thread(resume_pending_work_orders, repo, cfg)
                 except Exception as exc:
                     # Keep the periodic check alive even if the database is briefly away.
