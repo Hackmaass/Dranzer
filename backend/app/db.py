@@ -165,6 +165,7 @@ class DatabaseRepository:
         self._chats: dict[str, dict[str, Any]] = {}
         self._officers: dict[str, dict[str, Any]] = {}
         self._officer_sessions: dict[str, dict[str, Any]] = {}
+        self._extension_records: dict[tuple[str, str], dict[str, Any]] = {}
         self._grievance_counter = 0
 
         # Whose sessions were looked up a moment ago. Emptied whenever a login or a session changes.
@@ -234,6 +235,7 @@ class DatabaseRepository:
         names = (
             "_vault", "_duplicate_groups", "_grievances", "_work_orders", "_audit_logs", "_notifications",
             "_submission_keys", "_supervisor_alerts", "_media_attachments", "_chats", "_officers", "_officer_sessions",
+            "_extension_records",
         )
         copy = {}
         for name in names:
@@ -1435,6 +1437,8 @@ class DatabaseRepository:
         normalized_att_id: str | None = None
         if attachment_id:
             normalized_att_id = str(uuid.UUID(str(attachment_id).strip()))
+        # In a demo with a moved clock, a new case starts at the moved time, like its deadline.
+        filed_at = record.get("filed_at")
 
         if self._pool is not None:
             with self._connection() as conn:
@@ -1475,7 +1479,7 @@ class DatabaseRepository:
                             sla_days, due_at, sla_risk_score, sla_alert_status,
                             langfuse_trace_id, langfuse_trace_url,
                             resolution_actor, resolution_text, ai_auto_closed,
-                            embedding, case_notes
+                            embedding, case_notes, created_at
                         ) VALUES (
                             %(grievance_id)s, %(vault_id)s, %(duplicate_group_id)s,
                             %(original_language)s, %(raw_complaint_text)s, %(english_complaint_text)s,
@@ -1489,7 +1493,7 @@ class DatabaseRepository:
                             %(sla_days)s, %(due_at)s, %(sla_risk_score)s, %(sla_alert_status)s,
                             %(langfuse_trace_id)s, %(langfuse_trace_url)s,
                             %(resolution_actor)s, %(resolution_text)s, %(ai_auto_closed)s,
-                            %(embedding)s, %(case_notes_json)s
+                            %(embedding)s, %(case_notes_json)s, COALESCE(%(filed_at)s, NOW())
                         )
                         RETURNING *
                         """,
@@ -1497,6 +1501,7 @@ class DatabaseRepository:
                             **record,
                             "retrieved_case_ids_json": Jsonb(record.get("retrieved_case_ids", [])),
                             "case_notes_json": Jsonb(record.get("case_notes") or {}),
+                            "filed_at": filed_at,
                         },
                     ).fetchone()
                     if normalized_att_id is not None:
@@ -1525,7 +1530,7 @@ class DatabaseRepository:
             return clean
 
         with self._lock:
-            now = datetime.now(timezone.utc)
+            now = filed_at or datetime.now(timezone.utc)
             att_row: dict[str, Any] | None = None
             if normalized_att_id is not None:
                 att_row = self._media_attachments.get(normalized_att_id)
@@ -1549,6 +1554,7 @@ class DatabaseRepository:
                 "updated_at": now,
                 "resolved_at": now if record.get("ai_auto_closed") else None,
             }
+            stored.pop("filed_at", None)
             self._grievances[record["grievance_id"]] = stored
             if submission_key:
                 self._submission_keys[submission_key] = record["grievance_id"]
@@ -1642,7 +1648,21 @@ class DatabaseRepository:
         after_attachment_id: str | None = None,
         only_if: dict[str, Any] | None = None,
     ) -> dict[str, Any] | None:
-        """Change a case. With ``only_if``, returns None when someone else changed those fields first."""
+        """Change a case. With ``only_if``, returns None when someone else changed those fields first.
+
+        A new status is told to the extensions when ``only_if`` names the old one, as every step of a case does."""
+        from app.extensions import hooks
+
+        before = (only_if or {}).get("status")
+        updated = self._save_changes(grievance_id, updates, after_attachment_id=after_attachment_id, only_if=only_if)
+        if before and updated and before != updated["status"]:
+            now = dict(updated)  # The caller may change its copy before this is saved.
+            self.after_commit(lambda: hooks.fire("status_changed", self, self.settings, now, before))
+        return updated
+
+    def _save_changes(
+        self, grievance_id: str, updates: dict[str, Any], *, after_attachment_id: str | None, only_if: dict[str, Any] | None
+    ) -> dict[str, Any] | None:
         if not updates and not after_attachment_id:
             return self.get_grievance(grievance_id)
         normalized_after_id: str | None = None

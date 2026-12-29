@@ -8,6 +8,7 @@ from app.agents.nodes.policy_gate import RULES_VERSION, policy_rule
 from app.agents.state import GrievanceAgentState
 from app.config import Settings
 from app.db import DatabaseRepository
+from app.extensions import clock
 from app.services import ai_log, case_brief
 from app.services.ai_client import start
 from app.services.audit_service import record_audit_events
@@ -139,6 +140,7 @@ def make_action_explain_node(
                         "ai_auto_closed": bool(state["ai_auto_closed"]),
                         "embedding": state.get("embedding"),
                         "case_notes": case_notes,
+                        "filed_at": clock.now(repo),
                     },
                     vault_payload=state.get("vault_payload"),
                     attachment_id=state.get("attachment_id"),

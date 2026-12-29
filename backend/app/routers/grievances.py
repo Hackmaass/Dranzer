@@ -18,6 +18,7 @@ from app.agents.graph import run_grievance_pipeline
 from app.agents.nodes.action_explain import write_explanation
 from app.config import Settings, get_settings
 from app.db import DatabaseRepository, get_repo
+from app.extensions import hooks
 from app.schemas import (
     AssignUpdateRequest,
     CategoryCorrectionRequest,
@@ -635,6 +636,7 @@ def _file_grievance(
         raise
 
     persisted = final_state["persisted_grievance"]
+    hooks.fire("case_filed", repo, cfg, persisted)
     if explain_later:
         explain_later(lambda: _after_filing(repo, cfg, final_state))
     else:

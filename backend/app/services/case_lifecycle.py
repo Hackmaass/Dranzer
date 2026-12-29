@@ -7,6 +7,7 @@ from typing import Any
 
 from app.config import Settings
 from app.db import DatabaseRepository
+from app.extensions import hooks
 from app.services import ai_log
 from app.services.audit_service import record_audit_event, record_audit_events
 from app.services.event_bus import get_event_bus
@@ -233,6 +234,7 @@ def reopen_for_citizen(
             # That work was reported as done. Starting again needs a new order, and an old report changes nothing.
             for order in active_work_orders(repo, grievance_id):
                 repo.update_work_order_status(str(order["work_order_id"]), COMPLETED)
+        repo.after_commit(lambda: hooks.fire("disputed", repo, repo.settings, updated))
     get_event_bus().publish_grievance_event(
         "grievance_disputed",
         updated,

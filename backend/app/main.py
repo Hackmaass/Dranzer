@@ -13,9 +13,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 import psycopg
 
+from app import extensions
 from app.agents import case_officer
 from app.config import Settings, get_settings
 from app.db import DatabaseRepository, get_repo
+from app.extensions.sweep import run_checks
 from app.routers.admin import router as admin_router
 from app.routers.calls import router as calls_router
 from app.routers.chat import router as chat_router
@@ -48,7 +50,6 @@ from app.services.ai_client import provider_health
 from app.services.idempotency import IdempotencyStore
 from app.services.otp_service import CitizenOtpProvider, get_otp_provider
 from app.services.request_metrics import RequestLogMiddleware, RequestMetrics
-from app.services.sla_service import sweep_open_grievances
 from app.services.webhook_service import resume_pending_work_orders
 
 
@@ -79,8 +80,7 @@ async def lifespan(app: FastAPI):
             except asyncio.TimeoutError:
                 wait_seconds = interval
                 try:
-                    swept = await asyncio.to_thread(sweep_open_grievances, repo)
-                    case_officer.after_sweep(repo, cfg, swept["escalated_ids"])
+                    await asyncio.to_thread(run_checks, repo, cfg)
                     await asyncio.to_thread(case_officer.resume, repo, cfg)
                     await asyncio.to_thread(resume_pending_work_orders, repo, cfg)
                 except Exception as exc:
@@ -205,6 +205,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     app.include_router(officers_router)
     app.include_router(admin_router)
     app.include_router(webhooks_router)
+    extensions.load(app, settings)
 
     @app.get("/api/health", tags=["system"])
     def health(

@@ -8,6 +8,7 @@ import logging
 from typing import Any
 
 from app.db import DatabaseRepository
+from app.extensions import clock
 from app.services.audit_service import record_audit_event
 from app.services.event_bus import get_event_bus
 from app.services.holds import visible_department
@@ -59,7 +60,7 @@ def evaluate_sla_risk(
     now: datetime | None = None,
 ) -> SlaAssessment:
     """Compute due_at and proactive SLA risk from seeded historical breach baselines."""
-    current_time = _coerce_utc(now)
+    current_time = _coerce_utc(now, fallback=clock.now(repo))
     created_utc = _coerce_utc(created_at, fallback=current_time)
     sla_days_int = max(1, int(sla_days))
     due_at = created_utc + timedelta(days=sla_days_int)
@@ -123,7 +124,7 @@ def sweep_open_grievances(
     publish_events: bool = True,
 ) -> dict[str, Any]:
     """Scan open grievances and monotonically escalate approaching or breached SLAs."""
-    current_time = _coerce_utc(now)
+    current_time = _coerce_utc(now, fallback=clock.now(repo))
     open_rows = repo.list_open_grievances(_TERMINAL_STATUSES)
     cached_stats = repo.get_historical_sla_stats()
     bus = get_event_bus()

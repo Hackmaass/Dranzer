@@ -14,6 +14,7 @@ from app.agents.graph import run_grievance_pipeline
 from app.agents import case_officer
 from app.config import Settings, get_settings
 from app.db import DatabaseRepository, get_repo
+from app.extensions.sweep import run_checks
 from app.schemas import (
     CommandAssistantRequest,
     DuplicateGroupUpdateRequest,
@@ -39,7 +40,6 @@ from app.services.office_view import for_office
 from app.services.officer_accounts import session_is_open
 from app.services.open_links import contact_of, map_link
 from app.services.roles import EVERYTHING, Scope
-from app.services.sla_service import sweep_open_grievances
 from app.services.webhook_service import (
     DELIVERED,
     HELD,
@@ -483,8 +483,7 @@ def run_sla_sweep_now(
     repo: DatabaseRepository = Depends(get_repo),
 ) -> dict:
     """Scan open grievances immediately for approaching or breached SLA deadlines."""
-    result = sweep_open_grievances(repo)
-    case_officer.after_sweep(repo, cfg, result["escalated_ids"])
+    result = run_checks(repo, cfg)
     if not officer.scope.everything:
         for name in ("escalated_ids", "failed_ids"):
             result[name] = [gid for gid in result[name] if (case := repo.get_grievance(gid)) and can_open(officer, case)]
