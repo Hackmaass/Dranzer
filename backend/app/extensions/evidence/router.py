@@ -9,7 +9,7 @@ from typing import Literal
 
 from app.config import Settings, get_settings
 from app.db import DatabaseRepository, get_repo
-from app.extensions import evidence
+from app.extensions import evidence, join
 from app.extensions.escalation import hides_words
 from app.security import AuthenticatedUser, require_officer, scrub_pii
 from app.services.access import officer_case, require_may
@@ -81,6 +81,8 @@ def decide(gid: str, body: Decision, repo: DatabaseRepository = Depends(get_repo
         raise HTTPException(422, "Give a reason.")
     if _current(repo, case)["pair"] != body.pair:
         raise HTTPException(409, "Review the current photos first.")
+    if body.decision == "accept" and join.doubtful(repo, gid):
+        require_may(officer, "supervise")  # A desk does not clear its own doubtful photo.
     reason = "Protected case." if hides_words(case) else scrub_pii(body.reason)
     result = evidence.decide(repo, gid, body.pair, officer.user_id, body.decision, reason)
     if result["decision"]["decision"] != body.decision:

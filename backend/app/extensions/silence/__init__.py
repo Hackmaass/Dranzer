@@ -107,6 +107,7 @@ def start_waiting(
     safe_prompt = "" if protected else (prompt or "")[:240]
     with repo.transaction():
         existing = store.get(repo, WAIT, key)
+        turn = int(existing["data"].get("turn") or 1) + 1 if existing else 1  # A second repair is a new question.
         if existing and existing["data"].get("status") in {"waiting", "stopped"} and not existing["data"].get("answered_at"):
             return existing["data"]
         data = {
@@ -123,6 +124,7 @@ def start_waiting(
             "escalated_at": None,
             "answered_at": None,
             "status": "waiting",
+            "turn": turn,
         }
         store.put(repo, WAIT, key, data, grievance_id=grievance_id)
         return data
@@ -149,13 +151,8 @@ def mark_answered(
                 continue
             if data.get("answered_at"):
                 continue
-            store.put(
-                repo,
-                WAIT,
-                rec["key"],
-                {**data, "status": status, "answered_at": now_iso},
-                grievance_id=rec["grievance_id"],
-            )
+            # Locked: a reminder at the same moment must not bring the question back.
+            store.change(repo, WAIT, rec["key"], lambda now: {**now, "status": status, "answered_at": now_iso})
             closed += 1
     return closed
 
@@ -197,6 +194,12 @@ def reminders_for(repo: DatabaseRepository, target_id: str) -> list[dict[str, An
     ]
 
 
+class DraftError(Exception):
+    def __init__(self, says: str, code: int) -> None:
+        super().__init__(says)
+        self.code = code
+
+
 def save_unfinished_report(
     repo: DatabaseRepository,
     *,
@@ -224,8 +227,16 @@ def save_unfinished_report(
         "saved_at": now_iso,
         "completed_at": None,
     }
+    def replace_own(saved: dict[str, Any]) -> dict[str, Any]:
+        if saved.get("owner_id") != owner_id:
+            raise DraftError("Draft not found.", 404)
+        if saved.get("completed_at"):
+            raise DraftError("This report was sent already.", 409)
+        return record
+
     with repo.transaction():
-        store.put(repo, DRAFT, draft_id, record)
+        if not store.put_once(repo, DRAFT, draft_id, record):
+            store.change(repo, DRAFT, draft_id, replace_own)
         start_waiting(
             repo,
             target_id=target_id,
@@ -277,7 +288,8 @@ def complete_unfinished_report(repo: DatabaseRepository, *, draft_id: str, owner
         return False
     now_iso = clock.now(repo).isoformat()
     with repo.transaction():
-        store.put(repo, DRAFT, draft_id, {**rec["data"], "completed_at": now_iso})
+        # The report is sent, so its private words are not kept here a second time.
+        store.put(repo, DRAFT, draft_id, {**rec["data"], "answers": {}, "prompt": "", "completed_at": now_iso})
         mark_answered(repo, f"draft:{draft_id}", question="unfinished_report")
     return True
 
@@ -288,6 +300,9 @@ def _sync_case_waits(repo: DatabaseRepository, now: datetime) -> None:
         gid = case["grievance_id"]
         if case["status"] in {"Resolved", "Auto-Resolved"}:
             since = _parse_dt(case["resolved_at"]) if case.get("resolved_at") else now
+            known = store.get(repo, WAIT, f"{gid}|fixed")
+            if known and known["data"].get("answered_at") and since <= _parse_dt(known["data"]["answered_at"]):
+                continue
             start_waiting(
                 repo,
                 target_id=gid,
@@ -308,7 +323,7 @@ def _sync_case_waits(repo: DatabaseRepository, now: datetime) -> None:
             continue
         case = repo.get_grievance(gid)
         if not case or case["status"] == "Closed":
-            mark_answered(repo, gid, question="fixed")
+            mark_answered(repo, gid)
 
 
 def _send_due_reminder(
@@ -323,8 +338,9 @@ def _send_due_reminder(
     target_id = data["target_id"]
     question = data["question"]
     gid = rec["grievance_id"]
-    key = f"{target_id}|{question}|{number}"
-    protected = bool(data.get("protected"))
+    turn = int(data.get("turn") or 1)
+    key = f"{target_id}|{question}|{number}" + (f"|{turn}" if turn > 1 else "")
+    protected = bool(data.get("protected")) or _is_protected(repo.get_grievance(gid) if gid else None)
     urgent = bool(data.get("urgent"))
     text = reminder_text(question=question, language=data["language"], target_id=target_id, protected=protected)
     payload = {
@@ -340,6 +356,10 @@ def _send_due_reminder(
         "text": text,
     }
     with repo.transaction():
+        # Read again and locked: the answer can have arrived a moment ago.
+        data = store.change(repo, WAIT, rec["key"], lambda now: now)["data"]
+        if data.get("answered_at") or int(data.get("turn") or 1) != turn:
+            return False
         if not store.put_once(repo, REMINDER, key, payload, grievance_id=gid):
             return False
         escalated_at = data.get("escalated_at")
@@ -349,7 +369,7 @@ def _send_due_reminder(
                 escalation.needs_person(
                     repo,
                     case,
-                    trigger_key=f"{gid}|silence|{question}|1",
+                    trigger_key=f"{gid}|silence|{question}|{turn}",
                     reason=(
                         "Protected or urgent case had no citizen reply after 24 hours. "
                         "Silence never closes a case; a person should follow up."
@@ -436,7 +456,10 @@ def run_silence_check(repo: DatabaseRepository, cfg: Settings, now: datetime | N
 @on("status_changed")
 def _on_status_changed(repo: DatabaseRepository, cfg: Settings, case: dict[str, Any], before: str) -> None:
     gid = case["grievance_id"]
-    if case["status"] in {"Resolved", "Auto-Resolved"}:
+    if case["status"] == "Closed":
+        mark_answered(repo, gid)
+    elif case["status"] in {"Resolved", "Auto-Resolved"}:
+        mark_answered(repo, gid, question="missing_detail", status="not_needed")
         start_waiting(
             repo,
             target_id=gid,

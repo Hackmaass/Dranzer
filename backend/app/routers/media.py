@@ -17,11 +17,13 @@ from app.security import (
     limit_ai_use,
     to_auth_uuid,
 )
+from app.extensions.join import keep_details
 from app.services.media_service import (
     fingerprint_of,
     generate_object_key,
     process_uploaded_image,
     read_bounded_upload,
+    with_capture_details,
 )
 from app.services.tts_service import SpeechUnavailable, TTSService
 
@@ -109,6 +111,8 @@ async def upload_media(
             detail="Failed to persist attachment metadata.",
         ) from exc
 
+    if user.role == "officer":  # Only for a photo of a repair. Nothing is kept from a citizen's photo.
+        keep_details(repo, attachment_id, with_capture_details(processed, raw))
     return {
         "attachment_id": attachment_id,
         "content_type": processed.content_type,

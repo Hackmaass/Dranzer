@@ -135,7 +135,8 @@ def assess(case, before, after, taken_at, place, seen):
             matched.pop()
     verdict = "needs_review" if suspicious else "more_evidence" if uncertain else "plausible"
     uncertain.append("Only a person can confirm that the reported problem was fixed.")
-    return dict(verdict=verdict, matched=matched, suspicious=suspicious, uncertain=uncertain)
+    # A doubt holds the case until a supervisor looked. An unclear picture proves nothing, but an officer can check on the spot.
+    return dict(verdict=verdict, matched=matched, suspicious=suspicious, uncertain=uncertain, holds=bool(suspicious), unclear=_unclear(new))
 
 
 def decide(repo, gid, pair, officer_id, decision, reason):

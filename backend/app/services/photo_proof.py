@@ -24,6 +24,7 @@ from app.services.media_service import (
     process_uploaded_image,
     same_picture,
     sniff_image_content_type,
+    with_capture_details,
 )
 
 TAKE_A_NEW_ONE = {
@@ -86,7 +87,7 @@ def read_photo(encoded: str) -> ProcessedImage:
         raw = base64.b64decode(encoded, validate=True)
     except (binascii.Error, ValueError) as exc:
         raise HTTPException(status_code=422, detail="The photo must be a JPEG, PNG or WebP in base64.") from exc
-    return process_uploaded_image(raw, sniff_image_content_type(raw))
+    return with_capture_details(process_uploaded_image(raw, sniff_image_content_type(raw)), raw)
 
 
 def keep_photo(repo: DatabaseRepository, department_id: str, photo: ProcessedImage) -> str:

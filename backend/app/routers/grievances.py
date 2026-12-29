@@ -967,7 +967,7 @@ def update_grievance_status(
             if body.status == "Resolved" and doubt and not tasks.refusal(repo, grievance_id):
                 # The photo and the note are kept, but the case stays open until a supervisor has looked.
                 updates = {"status": "In Review", **({"resolution_text": note} if note else {})}
-            elif body.status == "Resolved" and not photo_id and (why := join.must_wait(repo, grievance_id, supervisor=supervisor)):
+            elif body.status == "Resolved" and not photo_id and (why := join.must_wait(repo, grievance_id, person=True, supervisor=supervisor)):
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=why)
             elif body.status == "Resolved" and (why := tasks.refusal(repo, grievance_id)):
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=why)

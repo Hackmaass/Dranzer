@@ -8,7 +8,7 @@ from pydantic import ValidationError
 from app.agents import case_officer
 from app.config import Settings, get_settings
 from app.db import DatabaseRepository, get_repo
-from app.extensions.join import must_wait, review_photo
+from app.extensions.join import keep_details, must_wait, review_photo
 from app.schemas import WorkOrderCompletionRequest
 from app.security import scrub_pii
 from app.services.audit_service import record_audit_event
@@ -56,6 +56,7 @@ def complete_work_order(
         photo = read_photo(report.photo)
         old_photo = seen_before(repo, case, photo.data)
         photo_id = None if old_photo else keep_photo(repo, order["department_id"], photo)
+        keep_details(repo, photo_id, photo)
         review_photo(repo, case, photo_id)
     try:
         # Saved together: after a failure the department can report again.

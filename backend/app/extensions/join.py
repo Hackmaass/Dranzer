@@ -7,6 +7,7 @@ case stays open until a supervisor looked at it. Without extension 4 nothing cha
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import datetime
 from importlib import import_module
 from importlib.util import find_spec
 import logging
@@ -17,8 +18,10 @@ from app.extensions import clock, store
 from app.extensions.tasks import refusal
 from app.services import ai_log
 from app.services.audit_service import record_audit_events
+from app.services.media_service import ProcessedImage
 
 REVIEW = "evidence_review"
+DETAILS = "photo_details"
 VERDICTS = {"plausible", "needs_review", "more_evidence"}
 LISTS = ("matched", "suspicious", "uncertain")
 DOUBT = "The photo of the repair needs a second look. A supervisor has to check it first, or send a new photo."
@@ -30,8 +33,25 @@ def reviewer() -> Callable[..., dict[str, Any]] | None:
     return import_module("app.extensions.evidence").review if find_spec("app.extensions.evidence") else None
 
 
+def keep_details(repo: DatabaseRepository, photo_id: Any, photo: ProcessedImage) -> None:
+    """Time and place of a repair photo, private, until its review. The picture itself is saved without them."""
+    if photo_id and (photo.taken_at or photo.place):
+        store.put(repo, DETAILS, str(photo_id), {
+            "taken_at": photo.taken_at.isoformat() if photo.taken_at else None, "place": photo.place})
+
+
+def _known(repo: DatabaseRepository, photo_id: str) -> dict[str, Any]:
+    row = store.get(repo, DETAILS, photo_id)
+    known = {name: value for name, value in (row["data"] if row else {}).items() if value}
+    if "taken_at" in known:
+        known["taken_at"] = clock.shown(repo)(datetime.fromisoformat(known["taken_at"]))
+    return known
+
+
 def review_photo(repo: DatabaseRepository, case: dict[str, Any], photo_id: Any) -> bool:
     """Review a new photo of a repair and keep the answer. True: a person has to look. Call it outside of a transaction.
+
+    A photo that only lacks its time or place holds nothing: many phones and apps remove both. It asks for more evidence.
 
     ``before`` and ``after`` are the saved rows of the photos, as ``repo.get_media_attachment`` gives them. ``before`` can be None.
     """
@@ -41,16 +61,28 @@ def review_photo(repo: DatabaseRepository, case: dict[str, Any], photo_id: Any) 
     gid, photo_id = case["grievance_id"], str(photo_id)
     try:
         answer = review(
-            repo, case, repo.get_grievance_media_attachment(gid, "before"), repo.get_media_attachment(photo_id)
+            repo, case, repo.get_grievance_media_attachment(gid, "before"), repo.get_media_attachment(photo_id),
+            **_known(repo, photo_id),
         )
         verdict = answer["verdict"] if answer["verdict"] in VERDICTS else "needs_review"
+        held = "doubt" if answer.get("holds", verdict != "plausible") else "unclear" if answer.get("unclear") else None
         found = {name: [str(item) for item in answer.get(name) or []] for name in LISTS}
     except Exception as exc:  # A check that failed is no proof.
         logger.error("The review of a photo failed (%s)", type(exc).__name__)
-        verdict, found = "needs_review", {"matched": [], "suspicious": [], "uncertain": ["The photo could not be checked."]}
-    store.put(repo, REVIEW, photo_id, {"at": clock.now(repo).isoformat(), "verdict": verdict, **found}, grievance_id=gid)
+        verdict, held, answer, found = "needs_review", "doubt", {}, {"matched": [], "suspicious": [], "uncertain": ["The photo could not be checked."]}
+    store.put(repo, REVIEW, photo_id, {
+        "at": clock.now(repo).isoformat(), "verdict": verdict, "held": held, "pair": answer.get("pair"), **found}, grievance_id=gid)
+    if store.get(repo, DETAILS, photo_id):
+        store.put(repo, DETAILS, photo_id, {})  # Used once, then gone.
     if verdict == "plausible":
         return False
+    if held != "doubt":
+        lacks = "The photo of the repair is dark, blurred or empty." if held else "I cannot check when or where the photo of the repair was taken."
+        record_audit_events(repo, gid, [ai_log.line(
+            ai_log.ACTION, "PHOTO_DETAILS_MISSING", f"{lacks} That is no sign of cheating. Another photo would help.",
+            model=ai_log.RULES, rule="MISSING_DETAILS_ASK_FOR_MORE", verdict=verdict,
+        )])
+        return bool(held)
     with repo.transaction():
         record_audit_events(repo, gid, [ai_log.line(
             ai_log.ACTION, "PHOTO_NEEDS_REVIEW", "The photo of the repair is not clear enough. I ask a person to look at it.",
@@ -61,13 +93,21 @@ def review_photo(repo: DatabaseRepository, case: dict[str, Any], photo_id: Any) 
     return True
 
 
-def doubtful(repo: DatabaseRepository, grievance_id: str) -> bool:
-    """Is the photo that counts now a doubtful one? A newer photo takes its place."""
+def doubtful(repo: DatabaseRepository, grievance_id: str, *, person: bool = False) -> bool:
+    """Is the photo that counts now a doubtful one? A newer photo takes its place.
+
+    ``person``: an officer decides, who can have checked on the spot. Then a picture that is only unclear holds nothing.
+    """
     photo = repo.get_grievance_media_attachment(grievance_id, "after") if store.find(repo, REVIEW, grievance_id=grievance_id) else None
     review = store.get(repo, REVIEW, str(photo["attachment_id"])) if photo else None
-    return bool(review and review["data"]["verdict"] != "plausible")
+    if not review:
+        return False
+    pair = review["data"].get("pair")
+    decided = store.get(repo, "evidence", f"{grievance_id}|{pair}") if pair else None
+    decision = decided and decided["data"]["decision"]
+    return decision["decision"] != "accept" if decision else review["data"].get("held") in ({"doubt"} if person else {"doubt", "unclear"})
 
 
-def must_wait(repo: DatabaseRepository, grievance_id: str, *, supervisor: bool = False) -> str | None:
+def must_wait(repo: DatabaseRepository, grievance_id: str, *, person: bool = False, supervisor: bool = False) -> str | None:
     """Why this case cannot be reported as resolved yet, or None. A supervisor is the person who checks a doubtful photo."""
-    return refusal(repo, grievance_id) or (DOUBT if not supervisor and doubtful(repo, grievance_id) else None)
+    return refusal(repo, grievance_id) or (DOUBT if not supervisor and doubtful(repo, grievance_id, person=person) else None)

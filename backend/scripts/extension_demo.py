@@ -2,13 +2,13 @@
 
     cd backend && uv run python scripts/extension_demo.py
 
-Prints one line for each check. The exit code is 0 only when all six passed. A missing extension is not passed.
+Prints one line for each check. The exit code is 0 only when all six passed.
 """
 
 from __future__ import annotations
 
+from base64 import b64decode
 from collections.abc import Callable
-from importlib.util import find_spec
 from pathlib import Path
 import sys
 from typing import Any
@@ -20,10 +20,6 @@ from fastapi.testclient import TestClient  # noqa: E402
 from app import config, db  # noqa: E402
 
 PASSWORD = "demo-check-only-passcode"  # For this empty server, which ends with the script.
-
-
-class NotThere(Exception):
-    """The extension of this check is not merged yet."""
 
 
 def check(what: str, true: Any) -> None:
@@ -74,12 +70,17 @@ class Demo:
         )
         return self.sign_in(account["username"], password)
 
-    def file(self, text: str, category_id: str, place: str, **headers: str) -> dict[str, Any]:
-        answer = self.client.post("/api/grievances", headers={**self.citizen, **headers}, json={
+    def upload(self, who: dict[str, str], photo: bytes) -> str:
+        answer = self.client.post("/api/media/upload", headers=who, files={"file": ("photo.png", photo, "image/png")})
+        check(f"the upload gave {answer.status_code}", answer.status_code == 200)
+        return answer.json()["attachment_id"]
+
+    def file(self, text: str, category_id: str, place: str, *, headers: dict[str, str] | None = None, **more: Any) -> dict[str, Any]:
+        answer = self.client.post("/api/grievances", headers={**self.citizen, **(headers or {})}, json={
             "raw_complaint_text": text, "english_complaint_text": text, "category_id": category_id,
-            "broad_location_taluka": "Nanded", "broad_location_locality": place, "confirmed_by_citizen": True,
+            "broad_location_taluka": "Nanded", "broad_location_locality": place, "confirmed_by_citizen": True, **more,
         })
-        check(f"filing gave {answer.status_code}", answer.status_code == 201)
+        check(f"filing gave {answer.status_code}: {answer.text[:200]}", answer.status_code in {200, 201})
         return answer.json()
 
 
@@ -122,21 +123,58 @@ def escalation(demo: Demo) -> str:
     return f"{gid}: " + ", then ".join(f"{item['owner']['title']} ({item['trigger']})" for item in ups) + ", under one ID."
 
 
-def _needs(name: str, branch: str) -> Callable[[Demo], str]:
-    def run(demo: Demo) -> str:
-        if not find_spec(f"app.extensions.{name}"):
-            raise NotThere(f"waits for the pull request of {branch}")
-        raise NotThere(f"{name} is merged, but its demo check is not written here yet")
+def photos(demo: Demo) -> str:
+    good, bad = demo.call("GET", "/api/extensions/evidence/demo", demo.head)
+    check("the repair is plausible", good["verdict"] == "plausible" and not good["suspicious"])
+    check("the cut copy needs review", bad["verdict"] == "needs_review" and bad["suspicious"])
+    # The same on a real case: the officer sends the photo of the damage back as proof.
+    damage = b64decode(good["before"])
+    before = demo.upload(demo.citizen, damage)
+    gid = demo.file("Large pothole on the road", "C001", "Degloor Naka", attachment_id=before)["grievance_id"]
+    copy = demo.upload(demo.desks["D001"], b64decode(bad["after"]))
+    after = demo.call("PATCH", f"/api/grievances/{gid}/status", demo.desks["D001"], status="Resolved", resolution_text="Hole filled",
+                      after_attachment_id=copy)
+    check("the case stays open", after["status"] == "In Review")
+    demo.call("PATCH", f"/api/grievances/{gid}/status", demo.desks["D001"], 409, status="Resolved", resolution_text="Hole filled")
+    return f"Pair 1: plausible. Pair 2: {bad['suspicious'][0]} {gid} stays open for a supervisor."
 
-    return run
+
+def silence(demo: Demo) -> str:
+    key = {"Idempotency-Key": "demo-lost-connection"}
+    first = demo.file("Garbage is not collected", "C007", "Taroda", headers=key)  # Saved, but say the answer never arrived.
+    again = demo.file("Garbage is not collected", "C007", "Taroda", headers=key)
+    gid = first["grievance_id"]
+    check("one case and one number", gid == again["grievance_id"])
+    mine = [case for case in demo.call("GET", "/api/grievances/my", demo.citizen) if case["broad_location_locality"] == "Taroda"]
+    check("one saved case", len(mine) == 1)
+    demo.call("PATCH", f"/api/grievances/{gid}/status", demo.head, status="Resolved", resolution_text="Garbage collected")
+    for hours in (25, 48, 24 * 30):
+        demo.call("POST", "/api/extensions/clock", demo.head, advance_hours=hours)
+    state = demo.call("GET", f"/api/extensions/silence/{gid}", demo.head)
+    demo.call("POST", "/api/extensions/clock", demo.head, reset=True)
+    check("two reminders, then no more", [row["after_hours"] for row in state["reminders"]] == [24, 72] and state["stopped"])
+    check("silence is no yes", demo.repo.get_grievance(gid)["status"] == "Resolved" and not state["auto_closed"])
+    return f"Sent twice, one case: {gid}. After 33 days without a reply: 2 reminders, not closed, still waiting for the citizen."
+
+
+def hotspots(demo: Demo) -> str:
+    shown = demo.call("GET", "/api/extensions/hotspots/demo", demo.head)
+    check("five reports of one leak are no hotspot", len(shown["one_leak"]["reports"]) == 5 and not shown["one_leak"]["findings"])
+    finding = shown["returning"]["findings"][0]
+    check("three repaired leaks are one", finding["incident_count"] == 3 and finding["against"] and "may" in finding["cause"])
+    live = demo.call("GET", "/api/extensions/hotspots/", demo.head)["findings"]
+    check("the past cases give findings with IDs", live and all(event[0]["id"] for event in live[0]["incidents"]))
+    said = demo.call("POST", f"/api/extensions/hotspots/{live[0]['key']}/decision", demo.head, decision="accept", reason="Inspect before the rain")
+    check("the officer decides", said["decision"] == "accept")
+    return f"5 reports of one leak: no hotspot. 3 repaired leaks: {finding['proposal']}. {len(live)} places found in the past cases."
 
 
 CHECKS: tuple[tuple[int, str, Callable[[Demo], str]], ...] = (
     (2, "Attack in a water complaint", attack),
     (3, "Dependencies and a hand-off loop", dependencies),
-    (4, "Plausible and doubtful photo", _needs("evidence", "ext/astra")),
-    (5, "Lost connection and a silent citizen", _needs("silence", "ext/helium")),
-    (6, "One leak or a recurring problem", _needs("hotspots", "ext/astra")),
+    (4, "Plausible and doubtful photo", photos),
+    (5, "Lost connection and a silent citizen", silence),
+    (6, "One leak or a recurring problem", hotspots),
     (7, "Dispute and missed deadline", escalation),
 )
 
@@ -148,8 +186,6 @@ def main() -> int:
         try:
             word, says = "PASSED ", run(demo)
             passed += 1
-        except NotThere as exc:
-            word, says = "MISSING", str(exc)
         except Exception as exc:
             word, says = "FAILED ", f"{type(exc).__name__}: {exc}"
         print(f"{word} extension {number}: {title}. {says}")

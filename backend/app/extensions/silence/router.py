@@ -5,6 +5,7 @@ Mounted automatically at ``/api/extensions/silence`` by ``app.extensions.load``.
 
 from __future__ import annotations
 
+import json
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -14,6 +15,7 @@ from app.db import DatabaseRepository, get_repo
 from app.extensions import clock, store
 from app.extensions.silence import (
     WAIT,
+    DraftError,
     complete_unfinished_report,
     get_unfinished_report,
     mark_answered,
@@ -22,10 +24,11 @@ from app.extensions.silence import (
     start_waiting,
     waiting_for,
 )
-from app.security import AuthenticatedUser, require_citizen, require_officer
-from app.services.access import can_open, officer_case
+from app.security import AuthenticatedUser, require_citizen, require_officer, to_auth_uuid
+from app.services.access import can_open, officer_case, require_may
 
 router = APIRouter(tags=["extensions"])
+MOST_LETTERS = 20_000
 
 
 class AskRequest(BaseModel):
@@ -92,9 +95,12 @@ def list_silent_cases(
 ) -> dict[str, Any]:
     """List cases waiting for the citizen that this officer may open. Never exposes drafts or protected words."""
     items: list[dict[str, Any]] = []
+    unfinished = 0
     for rec in store.find(repo, WAIT):
         data = rec["data"]
         gid = rec["grievance_id"]
+        # Only the number, for a supervisor: nobody reads an unfinished report of another person.
+        unfinished += bool(not gid and data.get("escalated_at") and not data.get("answered_at") and officer.may("supervise"))
         if not gid or data.get("answered_at") or data.get("status") not in {"waiting", "stopped"}:
             continue
         case = repo.get_grievance(gid)
@@ -109,6 +115,7 @@ def list_silent_cases(
             "reminded_count": sum(1 for row in items if row["reminders_sent"] > 0),
             "flagged_for_person_count": sum(1 for row in items if row["escalated_for_person"]),
             "auto_closed_count": 0,
+            "urgent_unfinished_count": unfinished,
         },
     }
 
@@ -120,17 +127,22 @@ def save_draft(
     repo: DatabaseRepository = Depends(get_repo),
 ) -> dict[str, Any]:
     """Save an unfinished report so the citizen can reopen it at the exact same question."""
-    return save_unfinished_report(
-        repo,
-        draft_id=body.draft_id,
-        owner_id=citizen.user_id,
-        language=body.language,
-        resume_step=body.resume_step,
-        prompt=body.prompt,
-        answers=body.answers,
-        urgent=body.urgent,
-        protected=body.protected,
-    )
+    if len(json.dumps(body.answers, ensure_ascii=False)) > MOST_LETTERS:
+        raise HTTPException(status_code=422, detail="This report is too long to be saved here.")
+    try:
+        return save_unfinished_report(
+            repo,
+            draft_id=body.draft_id,
+            owner_id=citizen.user_id,
+            language=body.language,
+            resume_step=body.resume_step,
+            prompt=body.prompt,
+            answers=body.answers,
+            urgent=body.urgent,
+            protected=body.protected,
+        )
+    except DraftError as exc:
+        raise HTTPException(status_code=exc.code, detail=str(exc)) from exc
 
 
 @router.get("/drafts/{draft_id}")
@@ -158,6 +170,23 @@ def finish_draft(
     return {"draft_id": draft_id, "completed": True}
 
 
+@router.get("/mine")
+def my_open_questions(
+    citizen: AuthenticatedUser = Depends(require_citizen),
+    repo: DatabaseRepository = Depends(get_repo),
+) -> list[dict[str, Any]]:
+    """What the app shows its owner: the questions on their own cases, with the reminders."""
+    rows = []
+    for case in repo.list_grievances_by_auth_user(to_auth_uuid(citizen.user_id)):
+        info = waiting_for(repo, case["grievance_id"])
+        if info:
+            rows.append({
+                **{name: info[name] for name in ("grievance_id", "question", "language", "since", "prompt")},
+                "reminders": [{"number": r["number"], "sent_at": r["sent_at"], "text": r["text"]} for r in reminders_for(repo, case["grievance_id"])],
+            })
+    return rows
+
+
 @router.get("/{grievance_id}")
 def get_case_silence(
     grievance_id: str,
@@ -180,6 +209,7 @@ def ask_missing_detail(
     repo: DatabaseRepository = Depends(get_repo),
 ) -> dict[str, Any]:
     """Start waiting for a missing answer from the citizen."""
+    require_may(officer, "resolve")
     case = officer_case(repo, grievance_id, officer)
     protected = bool(case.get("sensitive") or case.get("identity_hiding"))
     urgent = bool(body.urgent or case.get("priority") == "CRITICAL")
@@ -203,6 +233,7 @@ def answer_missing_detail(
     repo: DatabaseRepository = Depends(get_repo),
 ) -> dict[str, Any]:
     """Stop missing-detail reminders when the answer arrived. Never closes a case or answers 'fixed'."""
+    require_may(officer, "resolve")
     officer_case(repo, grievance_id, officer)
     stopped = mark_answered(repo, grievance_id, question="missing_detail")
     return {"grievance_id": grievance_id, "answered": stopped > 0, "auto_closed": False}

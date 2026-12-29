@@ -86,3 +86,13 @@ def test_history_and_live_share_one_finding(repo):
     assert not hotspots.analyse([history | {"sensitive": True}, live], now)
     assert not hotspots.analyse([history, live], now+timedelta(days=300))
 
+
+
+def test_the_demo_shows_both_patterns_and_saves_nothing(client, officer_headers, settings, repo, monkeypatch):
+    shown = client.get("/api/extensions/hotspots/demo", headers=officer_headers).json()
+    assert len(shown["one_leak"]["reports"]) == 5 and shown["one_leak"]["findings"] == []
+    finding, = shown["returning"]["findings"]
+    assert finding["incident_count"] == 3 and [e[0]["id"] for e in finding["incidents"]] == ["DEMO-11", "DEMO-12", "DEMO-13"]
+    assert repo.list_grievances(limit=None) == []
+    monkeypatch.setattr(settings, "app_env", "production")
+    assert client.get("/api/extensions/hotspots/demo", headers=officer_headers).status_code == 404
