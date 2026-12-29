@@ -11,11 +11,12 @@ Tick only after the tests passed. Add the commit and one line of proof.
 - [x] O3 Security: 29 attacks in English, Marathi and Hindi in the complaint, photo, old case, note, dispute and webhook, with a
   model that obeys them: no role, status, rule or department changes. 21 honest complaints and all 800 old records are not marked.
   The commit is "Extension 2".
-- [ ] O4 Join and full tests
-- [ ] O5 Finish
+- [ ] O4 Join and full tests. **Done:** `join.py` (a doubtful photo keeps the case open), `scripts/extension_demo.py`, all tests on both
+  stores. **Open:** merging `ext/astra` and `ext/helium`, which are not on GitHub yet, and their three demo checks.
+- [ ] O5 Finish. **Done:** `API.md`, `PROGRESS.md`, a draft pull request to `main`, not merged. **Open:** the same steps again after O4.
 
 ## Now
-Next: O4. Waiting for `ext/astra` and `ext/helium`; the parts that need them come after their pull requests. Tests on PostgreSQL run on a portable server, because Docker does not start on this computer (no WSL).
+Next: the open part of O4. Waiting for `ext/astra` and `ext/helium`; the parts that need them come after their pull requests. Tests on PostgreSQL run on a portable server, because Docker does not start on this computer (no WSL).
 
 ## Asks
 None.
@@ -42,6 +43,8 @@ Tasks, all under `/api/extensions/tasks`:
 sentences only, never the words of a person.
 
 ## Notes for Astra and Helium
+- Astra: `join.py` calls `evidence.review(repo, case, before, after)` outside of a transaction for every new photo of a repair. `before` and `after` are
+  saved rows of the photos (with `object_key`; there is no `sha256`, so make the hash from the bytes), and `before` can be None. An error counts as `needs_review`.
 - `status_changed` gets `before` as text, the old status. It fires when `update_grievance` has the old status in `only_if`.
 - A record's `created_at` is real time. Put times that count into `data`, from `clock.now(repo)`.
 - `store.change` raises `KeyError` when there is no such record. `data` must be plain JSON: times as `isoformat()` text.

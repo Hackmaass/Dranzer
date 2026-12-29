@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field, StringConstraints, model_validator
 from app.config import Settings, get_settings
 from app.db import DatabaseRepository, get_repo
 from app.extensions import clock, store, tasks
+from app.extensions.join import review_photo
 from app.extensions.escalation import FINISHED, TITLES, hides_words
 from app.security import AuthenticatedUser, require_officer, scrub_pii
 from app.services.access import can_open, officer_case, require_may, require_supervisor
@@ -235,10 +236,13 @@ def _with_photo(
     """The photo becomes the "after" photo of the case. One that was used before is refused there."""
     from app.routers.grievances import after_photo
 
-    with after_photo(repo, cfg, _case(repo, grievance_id), attachment_id, officer) as (photo_id, photo), repo.transaction():
-        if photo_id:
-            repo.update_grievance(grievance_id, photo, after_attachment_id=photo_id)
-        return save(str(photo_id) if photo_id else None)
+    case = _case(repo, grievance_id)
+    with after_photo(repo, cfg, case, attachment_id, officer) as (photo_id, photo):
+        review_photo(repo, case, photo_id)
+        with repo.transaction():
+            if photo_id:
+                repo.update_grievance(grievance_id, photo, after_attachment_id=photo_id)
+            return save(str(photo_id) if photo_id else None)
 
 
 @router.post("/{grievance_id}/{task_id}/progress")

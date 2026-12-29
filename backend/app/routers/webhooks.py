@@ -8,7 +8,7 @@ from pydantic import ValidationError
 from app.agents import case_officer
 from app.config import Settings, get_settings
 from app.db import DatabaseRepository, get_repo
-from app.extensions.tasks import open_tasks
+from app.extensions.join import must_wait, review_photo
 from app.schemas import WorkOrderCompletionRequest
 from app.security import scrub_pii
 from app.services.audit_service import record_audit_event
@@ -56,6 +56,7 @@ def complete_work_order(
         photo = read_photo(report.photo)
         old_photo = seen_before(repo, case, photo.data)
         photo_id = None if old_photo else keep_photo(repo, order["department_id"], photo)
+        review_photo(repo, case, photo_id)
     try:
         # Saved together: after a failure the department can report again.
         with repo.transaction():
@@ -84,10 +85,10 @@ def _record_report(
     released = [w for w in repo.list_work_orders(case["grievance_id"]) if w["dispatch_status"] != HELD]
     newest = str(released[0]["work_order_id"]) == str(order["work_order_id"])
     resolves = newest and case["status"] == "In Progress" and not (case["sensitive"] or case["identity_hiding"])
-    resolves = resolves and not open_tasks(repo, case["grievance_id"]) and (cfg.case_officer or not gives_ai_orders(summary))
     if photo_id and newest:
         url = f"/api/grievances/{case['grievance_id']}/media/after"
         case = repo.update_grievance(case["grievance_id"], {"after_image_url": url}, after_attachment_id=photo_id) or case
+    resolves = resolves and not must_wait(repo, case["grievance_id"]) and (cfg.case_officer or not gives_ai_orders(summary))
     if old_photo:
         # The agent asks for a better proof first. Without it a person has to look now.
         note_old_photo(repo, case, old_photo, alert=not cfg.case_officer)
