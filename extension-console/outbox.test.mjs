@@ -226,4 +226,19 @@ function makeServer({ dropFirstResponse = false } = {}) {
   await box.close();
 }
 
-console.log("outbox: all 5 offline checks passed");
+// 6. A report that the server refuses for good does not stop the ones behind it. A pause or a lost login keeps it.
+{
+  const box = createOutbox({ indexedDB: makeSharedIndexedDB(), locks: null });
+  await box.enqueue({ message_id: "msg-bad", body: { text: "x" } });
+  await box.enqueue({ message_id: "msg-good", body: { text: "Leak" } });
+  const fail = (status) => Object.assign(new Error("HTTP " + status), { status });
+  const paused = await box.flush(async () => { throw fail(429); });
+  assert.equal(paused.failed.message_id, "msg-bad");
+  const result = await box.flush(async (it) => { if (it.message_id === "msg-bad") throw fail(422); return { ok: true }; });
+  assert.deepEqual(result.sent.map((s) => s.message_id), ["msg-good"]);
+  assert.deepEqual(result.refused.map((s) => s.message_id), ["msg-bad"]);
+  assert.deepEqual((await box.list()).map((r) => [r.message_id, r.refused]), [["msg-bad", true]]);
+  await box.close();
+}
+
+console.log("outbox: all 6 offline checks passed");

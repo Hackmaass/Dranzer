@@ -1,9 +1,9 @@
-# API of extensions 2, 3 and 7
+# API of extensions 2 to 7
 
 For the UI teammate. The answers below come from `backend/scripts/extension_demo.py`. Every route needs an officer login. A case that the
 officer may not open is missing from lists, and an answer about it is refused. Times are UTC. A refusal has one sentence in `detail`.
 
-Extensions 4, 5 and 6 are **not here yet**: `ext/astra` and `ext/helium` are not merged.
+Routes for the citizen are marked **citizen**. All other routes need an officer.
 
 ## Demo clock: `/api/extensions/clock` (district head, development only)
 `GET` gives `{"now": "...", "shifted_hours": 0.0}`. `POST` takes `{"advance_hours": 25}` or `{"reset": true}` and also gives `escalated_ids`.
@@ -45,6 +45,39 @@ One of `tasks` in a `POST`: `{task_id, title, department_id, days, waits_for: [t
 - `state`: `none, proposed, confirmed`. `status` of a task: `waiting, ready, working, done, stopped`.
 - Another desk gets only its own task and the state of what it waits for.
 
+## Extension 4: `/api/extensions/evidence`
+`GET /{case}`: the review of the two current photos.
+```json
+{"pair": "64 letters", "verdict": "needs_review", "matched": ["..."], "suspicious": ["The after photo looks like a crop of the before photo."],
+ "uncertain": ["Only a person can confirm that the reported problem was fixed."], "holds": true, "unclear": false, "decision": null, "reviewed_at": "..."}
+```
+- `verdict`: `plausible`, `needs_review` (a doubt: a copy, a cut, another place, taken before the complaint) or `more_evidence` (time, place or a clear picture is
+  missing, which is no sign of cheating).
+- `POST /{case}/decision`: `{pair, decision: "accept" | "reject" | "request_more", reason}`. The first decision for a pair stays. Only a supervisor accepts a photo
+  in doubt (403). "reject" and "request_more" hold the case until there is a new photo.
+- `GET /demo` (development): two made-up pairs, with `before` and `after` as PNG in base64.
+- Time and place of an officer's photo are read when it is uploaded, used once and deleted. They are in no answer. Nothing is read from a citizen's photo. An app
+  that makes a photo smaller often loses both: send the file as the camera made it.
+
+## Extension 5: `/api/extensions/silence`
+| Route | What it does |
+|---|---|
+| `GET /mine` **citizen** | open questions on the own cases: `[{grievance_id, question, language, since, prompt, reminders: [{number, sent_at, text}]}]` |
+| `POST /drafts` **citizen** | save an unfinished report: `{draft_id, language, resume_step, prompt, answers, urgent, protected}`. 404: it belongs to somebody else. 409: it was sent already |
+| `GET /drafts/{id}` **citizen** | open it again at `resume_step` |
+| `POST /drafts/{id}/complete` **citizen** | after sending. The saved answers are deleted |
+| `GET /` | `{items, summary}`: who is silent. `summary.urgent_unfinished_count` is only a number, for supervisors |
+| `GET /{case}` | the state and the reminders of one case |
+| `POST /{case}/ask` | `{prompt, language, urgent}`: ask the citizen for a detail |
+| `POST /{case}/answered` | the detail arrived |
+
+`question`: `fixed, missing_detail, unfinished_report`. Silence never closes a case. To send again after a lost connection: [OFFLINE_FOR_UI.md](OFFLINE_FOR_UI.md).
+
+## Extension 6: `/api/extensions/hotspots` (supervisors)
+`GET /`: `{notice, findings}`. A finding: `key, category_id, place, taluka, incident_count, report_count, incidents: [[{id, date, place, repaired}]], related,
+cause, against, strength (low, medium, strong), proposal, decision`.
+`POST /{key}/decision`: `{decision: "accept" | "refuse", reason}`. `GET /demo` (development): one leak against returning leaks.
+
 ## Extension 7: `/api/extensions/escalation`
 `GET ?mine=true`: `[{grievance_id, status, level, owner, due_at, needs_person}]`, where `needs_person` is true or false. `level` is 0 (duty
 officer), 1 (supervisor) or 2 (senior officer).
@@ -62,6 +95,6 @@ object. A protected case shows no words.
 
 ## Changed answers of old routes
 - `PATCH /api/grievances/{case}/status` with "Resolved" gives **409** while a required task is open.
-- **Once extension 4 is merged:** a doubtful photo with "Resolved" gives 200, but `status` is `In Review`: the photo is kept and a supervisor has to
-  look. Show the `status` of the answer, not the one that was sent. A second try without a new photo gives 409. A supervisor may resolve it.
-- The third dispute in a row is refused, and the citizen reads that a person has been asked to look.
+- A doubtful or unclear photo with "Resolved" gives 200, but `status` is `In Review`: the photo is kept and a supervisor has to
+  look. Show the `status` of the answer, not the one that was sent. A second try without a new photo gives 409 when the photo is in doubt. A supervisor may resolve it.
+- After five disputes the next one is refused, and the citizen reads that a person has been asked to look.

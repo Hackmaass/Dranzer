@@ -1,4 +1,4 @@
-/* Example answers shown until each server extension is merged.
+/* Example answers, for when the server does not answer.
  * Every example is clearly tagged as "example, not live" in the console.
  */
 (function () {

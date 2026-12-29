@@ -10,3 +10,5 @@
 8. **After sending (2xx):** `outbox.js` deletes the item automatically so private complaint text is not kept on the device.
 9. **At logout:** always call `await outbox.clear()` (and `outbox.detachOnlineListener()`) to wipe every unsent private draft and counter.
 10. Show the user a plain offline note ("Saved on this phone, waiting to send") while `outbox.list()` is non-empty.
+11. A report that the server refuses for good (400, 413, 422) stays in `outbox.list()` with `refused: true`, and the next ones go on. Show it, let the user correct it, then `outbox.remove(message_id)`.
+12. For `POST /api/grievances` the ID goes into the header `Idempotency-Key`; for `/api/chat` it is `message_id` in the body.

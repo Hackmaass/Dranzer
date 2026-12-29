@@ -174,7 +174,8 @@
         var allReq = store.getAll();
         allReq.onerror = function () { reject(allReq.error || new Error("IndexedDB getAll failed")); };
         allReq.onsuccess = function () {
-          var rows = sortItems(allReq.result || []);
+          // A report that the server refused for good stays on the device, but the ones behind it go on.
+          var rows = sortItems(allReq.result || []).filter(function (row) { return !row.refused; });
           if (!rows.length) return;
           var head = rows[0];
           var t = nowFn();
@@ -190,7 +191,7 @@
       });
     }
 
-    async function releaseWithError(messageId, errMessage) {
+    async function releaseWithError(messageId, errMessage, refused) {
       var database = await db();
       return new Promise(function (resolve, reject) {
         var tx = database.transaction(STORE, "readwrite");
@@ -209,6 +210,7 @@
             row.last_error = String(errMessage || "Network error");
             row.sending_by = null;
             row.lease_until = 0;
+            row.refused = Boolean(refused);
             store.put(row);
           }
         };
@@ -238,7 +240,7 @@
 
     async function flushUnlocked(sendFn) {
       var sender = sendFn || defaultSend;
-      var results = { sent: [], failed: null, waiting: false };
+      var results = { sent: [], refused: [], failed: null, waiting: false };
       while (true) {
         var next = await claimNext();
         if (next.blocked) {
@@ -253,7 +255,13 @@
           await remove(item.message_id);
           results.sent.push({ message_id: item.message_id, response: response });
         } catch (err) {
-          await releaseWithError(item.message_id, err && err.message ? err.message : err);
+          // Only what is wrong with the report itself. After a new login (401) or a pause (429) the same report can go.
+          var refused = Boolean(err) && [400, 413, 422].indexOf(err.status) !== -1;
+          await releaseWithError(item.message_id, err && err.message ? err.message : err, refused);
+          if (refused) {
+            results.refused.push({ message_id: item.message_id, error: String(err.message) });
+            continue;
+          }
           results.failed = {
             message_id: item.message_id,
             error: err && err.message ? String(err.message) : String(err),
@@ -268,7 +276,7 @@
     async function flush(sendFn) {
       if (locks && typeof locks.request === "function") {
         return locks.request(LOCK_NAME, { ifAvailable: true }, async function (lock) {
-          if (!lock) return { sent: [], failed: null, waiting: true };
+          if (!lock) return { sent: [], refused: [], failed: null, waiting: true };
           return flushUnlocked(sendFn);
         });
       }

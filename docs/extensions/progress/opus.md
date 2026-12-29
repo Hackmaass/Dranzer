@@ -11,12 +11,18 @@ Tick only after the tests passed. Add the commit and one line of proof.
 - [x] O3 Security: 29 attacks in English, Marathi and Hindi in the complaint, photo, old case, note, dispute and webhook, with a
   model that obeys them: no role, status, rule or department changes. 21 honest complaints and all 800 old records are not marked.
   The commit is "Extension 2".
-- [ ] O4 Join and full tests. **Done:** `join.py` (a doubtful photo keeps the case open), `scripts/extension_demo.py`, all tests on both
-  stores. **Open:** merging `ext/astra` and `ext/helium`, which are not on GitHub yet, and their three demo checks.
-- [ ] O5 Finish. **Done:** `API.md`, `PROGRESS.md`, a draft pull request to `main`, not merged. **Open:** the same steps again after O4.
+- [x] O4 Join: both teammates merged after a review. All six demo checks pass in one script, on the real parts.
+- [x] O5 Finish: `API.md`, `PROGRESS.md`, `DEMO.md`, and a pull request to `main`, not merged.
+
+Extra work, [HARNESS_FINISH.md](../HARNESS_FINISH.md):
+- [x] F1 Real photos: a doubt holds the case, missing details only ask for more. No old test was changed.
+- [x] F2 Silence: seven faults repaired, each with a test. The worst: a citizen could overwrite the draft of another person.
+- [x] F3 Break it (A3 of Astra): `test_attack.py`. They found nothing new in extensions 3, 5 and 7.
+- [x] F4 Six checks for everybody: a button in each tab of the console, with real answers. Tabs 4 and 6 had asked for wrong addresses.
+- [x] F5 Finish: all tests on both stores.
 
 ## Now
-Next: the open part of O4. Waiting for `ext/astra` and `ext/helium`; the parts that need them come after their pull requests. Tests on PostgreSQL run on a portable server, because Docker does not start on this computer (no WSL).
+Done. Waiting for a decision about the pull request to `main`.
 
 ## Asks
 None.
