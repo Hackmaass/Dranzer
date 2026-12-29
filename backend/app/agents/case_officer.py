@@ -375,6 +375,8 @@ _SEEN = {
 
 
 def _check_photos(repo: DatabaseRepository, settings: Settings, case: dict[str, Any], event: str, facts: dict[str, Any]) -> str:
+    if not settings.has_gemini:
+        return "I cannot compare the photos before and after the repair: no AI is switched on. People have to look at them."
     return f"I compared the photos before and after the repair. {_SEEN[facts['photos'] or 'unclear']} A suggestion, not a fact."
 
 

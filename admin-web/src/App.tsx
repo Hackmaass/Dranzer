@@ -38,6 +38,7 @@ const OfficersTeamsPage = lazy(() =>
   import("./pages/OfficersTeamsPage").then((m) => ({ default: m.OfficersTeamsPage }))
 );
 const OutreachHubPage = lazy(() => import("./pages/OutreachHubPage").then((m) => ({ default: m.OutreachHubPage })));
+const ProofPage = lazy(() => import("./pages/ProofPage").then((m) => ({ default: m.ProofPage })));
 const SlaAlertsPage = lazy(() => import("./pages/SlaAlertsPage").then((m) => ({ default: m.SlaAlertsPage })));
 
 /** Every page and case has an address, so refresh, Back and shared links work. */
@@ -490,6 +491,7 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
           )}
           {activeTab === "drill" && <DrillPage token={token} notify={notify} onOpenCaseId={openCase} />}
           {activeTab === "audit" && <AuditLogsPage token={token} />}
+          {activeTab === "proof" && <ProofPage token={token} categories={categories} />}
           {activeTab === "guide" && (
             <CommandGuidePage
               categoriesCount={categories.length}

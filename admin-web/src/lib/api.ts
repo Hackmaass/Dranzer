@@ -582,6 +582,42 @@ async function parseErrorMessage(res: Response): Promise<string> {
   return `That did not work (error ${res.status}). Please try again.`;
 }
 
+export type TamperHow = "words" | "words_and_code" | "remove";
+export interface Proof {
+  lines: number;
+  intact: boolean;
+  broken_entry_id: number | null;
+  seal: { code: string; entry_id: number; entry_number: number; created_at: string } | null;
+  newest_lines: Array<Pick<AuditLogEntry, "id" | "grievance_id" | "agent_or_user_name" | "decision_summary" | "created_at" | "entry_hash">>;
+  rules_version: string;
+}
+export interface Tampered {
+  found: boolean;
+  seal_still_there: boolean;
+  entry_id?: number;
+  why?: "CHANGED" | "DOES_NOT_FOLLOW";
+  after_it?: number;
+  code_in_the_log?: string;
+  code_of_these_words?: string;
+}
+export interface ReplayedCase {
+  grievance_id: string;
+  problem: string;
+  sure: number;
+  before: string;
+  after: string;
+}
+export interface Replay {
+  cases: number;
+  same: number;
+  different: ReplayedCase[];
+  changed: ReplayedCase[];
+  protected: number;
+  protected_released: number;
+  sure_from_today: number;
+  rules_version: string;
+}
+
 export type DrillOutcome =
   | "confirmed" | "confirmed_after_proof" | "caught_by_agent" | "caught_by_citizen" | "held_back" | "stopped" | "closed_unrepaired";
 export interface DrillCase {
@@ -836,6 +872,17 @@ export const api = {
     }>("/api/admin/demo-scenarios", token, {
       method: "POST",
     }),
+
+  getProof: (token: string, before?: number) => request<Proof>(`/api/admin/proof${before ? `?before=${before}` : ""}`, token),
+  checkSeal: (token: string, code: string) =>
+    request<{ known: false } | { known: true; entry_id: number; created_at: string; lines_since: number; intact: boolean }>(
+      `/api/admin/proof/seal?code=${encodeURIComponent(code)}`,
+      token
+    ),
+  tryToTamper: (token: string, wish: { entry_id: number; how: TamperHow; words: string }) =>
+    request<Tampered>("/api/admin/proof/tamper", token, { method: "POST", body: JSON.stringify(wish) }),
+  tryOtherRules: (token: string, rules: { sure_from: number | null; person_first: string }) =>
+    request<Replay>("/api/admin/proof/rules", token, { method: "POST", body: JSON.stringify(rules) }),
 
   getDrill: (token: string) => request<Drill>("/api/admin/drill", token),
   startDrill: (token: string, wish: { cases: number; unrepaired: number; own_report: string; with_ai: boolean }) =>

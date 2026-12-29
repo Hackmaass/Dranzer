@@ -25,6 +25,7 @@ from app.routers.field import router as field_router
 from app.routers.grievances import router as grievances_router
 from app.routers.media import router as media_router
 from app.routers.officers import router as officers_router
+from app.routers.proof import router as proof_router
 from app.routers.reference import router as reference_router
 from app.routers.webhooks import router as webhooks_router
 from app.schemas import (
@@ -206,6 +207,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     app.include_router(calls_router)
     app.include_router(officers_router)
     app.include_router(admin_router)
+    app.include_router(proof_router)
     app.include_router(webhooks_router)
 
     @app.get("/api/health", tags=["system"])

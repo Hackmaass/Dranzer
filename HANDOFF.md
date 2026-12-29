@@ -83,6 +83,11 @@ server deploy, Android build and both websites. Calls and work-order emails are 
   the room can write one report to fool it. A drill of 40 takes about 35 seconds. It works without any key; "Let Gemini
   choose" costs credit. The server refuses it on the live system, with a database elsewhere or with real messages switched on.
 
+- **"Check it yourself"** (under "More pages", safe on every server: nothing there writes). Change or take out a line on a copy
+  of the log, and it shows the exact line where the check stops. Ask the rules again about every saved case, or change a rule
+  on a copy and see which decisions follow. The seal is the code of the newest line: let a judge photograph it, and type it
+  in later. Only a noted seal shows that the newest line was changed or taken out; the log alone cannot.
+
 ### Case Officer agent (switched off)
 
 Built on `continuationmain`, not live. With `CASE_OFFICER=true` one agent stays with a case after filing. It wakes when a

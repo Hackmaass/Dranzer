@@ -214,3 +214,9 @@ def test_a_repeated_message_saves_no_second_photo(client, repo, started):
     department(client, repo, started, photo=AFTER)
     assert department(client, repo, started, photo=AFTER).json()["repeated"]
     assert not lines(repo, started)
+
+
+def test_without_an_ai_the_agent_does_not_say_that_it_compared(agent, client, repo, started):  # noqa: F811
+    department(client, repo, started, photo=AFTER)
+    says = lines(repo, started, "AGENT_CHECK_PHOTOS")[0]["decision_summary"]
+    assert "I compared" not in says and "no AI" in says

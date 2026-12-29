@@ -96,24 +96,33 @@ def record_audit_event(
     return record_audit_events(repo, grievance_id, [entry])[0]
 
 
+def code_for(row: dict[str, Any]) -> str:
+    """The code that belongs to what this line says now."""
+    return compute_entry_hash(
+        prev_hash=row["prev_hash"],
+        grievance_id=row["grievance_id"],
+        actor=row["actor"],
+        agent_or_user_name=row["agent_or_user_name"],
+        action=row["action"],
+        policy_rule_applied=row["policy_rule_applied"],
+        decision_summary=row["decision_summary"],
+        metadata=row.get("metadata") or {},
+        later_fields=_later_fields(row) if str(row.get("entry_hash")).startswith(_FULL) else None,
+    )
+
+
+def find_break(entries_asc: Iterable[dict[str, Any]]) -> dict[str, Any] | None:
+    """The first line that does not fit, and why. None when the whole chain is as it was written."""
+    expected_prev = "GENESIS"
+    for at, row in enumerate(entries_asc):
+        if row.get("prev_hash") != expected_prev:
+            return {"at": at, "why": "DOES_NOT_FOLLOW"}  # The line before it was changed or taken out.
+        if row.get("entry_hash") != code_for(row):
+            return {"at": at, "why": "CHANGED"}
+        expected_prev = row["entry_hash"]
+    return None
+
+
 def verify_audit_chain(entries_asc: Iterable[dict[str, Any]]) -> bool:
     """Verify hash-chain continuity across chronological audit entries."""
-    expected_prev = "GENESIS"
-    for row in entries_asc:
-        if row.get("prev_hash") != expected_prev:
-            return False
-        recomputed = compute_entry_hash(
-            prev_hash=row["prev_hash"],
-            grievance_id=row["grievance_id"],
-            actor=row["actor"],
-            agent_or_user_name=row["agent_or_user_name"],
-            action=row["action"],
-            policy_rule_applied=row["policy_rule_applied"],
-            decision_summary=row["decision_summary"],
-            metadata=row.get("metadata") or {},
-            later_fields=_later_fields(row) if str(row.get("entry_hash")).startswith(_FULL) else None,
-        )
-        if row.get("entry_hash") != recomputed:
-            return False
-        expected_prev = row["entry_hash"]
-    return True
+    return find_break(entries_asc) is None

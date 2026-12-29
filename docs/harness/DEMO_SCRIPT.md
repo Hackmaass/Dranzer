@@ -26,6 +26,20 @@ for a person, and a second report of the same problem.
 | 3:30 | Dashboard: mark a case Resolved with a note. App: **खरंच झालं का?** Tap **नाही**. | "Only the citizen closes a case. Say it is not fixed and the same case opens again." |
 | 3:50 | **Delays** page, then the list. | "Late cases are found early and the district head sees them." |
 
+## Extra scenes for the stage: "Departments say fixed. Nivaran checks."
+
+These run on the laptop with `uv run start.py`, not on the live server. Sign in as `collector`.
+
+| Time | On screen | Say |
+|---|---|---|
+| 0:00 | **Department drill**. Ask a judge for a department's reply and type it into "Try to fool it". Start 40 complaints. | "Forty repairs are reported now. Some were never done. The agent does not know which." |
+| 0:20 | The tiles change by themselves. Open a yellow one. | "This report says nothing about the work, so the citizen is not told that it is fixed. The department must show proof." |
+| 0:40 | The score. | "If the department's word were enough, these would be closed without a repair. With us: none. Some only the citizen could catch, and that is why only they can close." |
+| 1:00 | **Check it yourself**. A judge photographs the seal. Change any line on the copy. | "It finds the exact line. Type in your seal at the end of the day: it is still there." |
+| 1:30 | Move the limit of the rule. | "The AI suggests, the rules decide. However low the limit is, protected cases still wait for a person." |
+
+Say it honestly: in the drill the citizens always answer truthfully, and the numbers differ in each run.
+
 ## What to say honestly if asked
 
 - Calls and e-mail are built but switched off on this server (mock mode), and every screen says so. Only the login code by SMS is real.

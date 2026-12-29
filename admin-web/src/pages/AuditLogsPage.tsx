@@ -47,7 +47,8 @@ export function AuditLogsPage({ token }: AuditLogsPageProps) {
       <header>
         <h1 className="page-title">Decision log</h1>
         <p className="prose-line mt-1 text-sm text-slate-600">
-          Every decision by an officer, a citizen or the AI. If an entry is changed later, the check below fails.
+          Every decision by an officer, a citizen or the AI. If an entry is changed later, the check below fails.{" "}
+          <a href="#/proof" className="font-semibold underline underline-offset-4">Try it yourself</a>
         </p>
       </header>
 

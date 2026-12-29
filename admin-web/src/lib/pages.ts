@@ -13,7 +13,8 @@ export type AdminTab =
   | "audit"
   | "guide"
   | "logins"
-  | "drill";
+  | "drill"
+  | "proof";
 
 export const TAB_TITLES: Record<AdminTab, string> = {
   overview: "Dashboard",
@@ -29,6 +30,7 @@ export const TAB_TITLES: Record<AdminTab, string> = {
   audit: "Decision log",
   guide: "How this works",
   drill: "Department drill",
+  proof: "Check it yourself",
 };
 
 /** The first page of each role has its own name. */
@@ -59,7 +61,7 @@ export function pagesOf(officer: Officer): AdminTab[] {
     "assistant",
     ...(may("supervise") ? (["outreach"] as const) : []),
     ...(may("accounts") ? (["logins"] as const) : []),
-    ...(may("supervise") ? (["history", "audit"] as const) : []),
+    ...(may("supervise") ? (["history", "audit", "proof"] as const) : []),
     ...(may("supervise") && ON_THIS_COMPUTER ? (["drill"] as const) : []),
     "guide",
   ];
