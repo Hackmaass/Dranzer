@@ -188,8 +188,20 @@ _CONCEPTS: dict[str, tuple[str, str]] = {
     "harass": (
         r"harass\w*|stalk\w*|molest\w*|eve[\s-]?teas\w*|grop\w*|rape[ds]?|raping|sexual\w*|domestic violence|dowry|acid attack"
         r"|wom[ae]n'?s?[\s-]?safety|follow(?:s|ing|ed)? (?:me|her|girls|women|my (?:daughter|sister|wife))"
-        r"|touch(?:es|ed|ing)? (?:me|her)|chh?ed\s?chh?[ae]a?d\w*|chh?ed ka?a?dh\w*|alone (?:in|into|to) (?:his|the) (?:cabin|room|office)|(?:pichha|peecha|pichhe)|vaa?it sparsh|obscene|vulgar|lewd|catcall\w*|whistl\w* at",
-        "माझ्या (?:पाठी)?मागे (?:येत|लाग|फिर)|मेरे पीछे (?:आत|पड़|लग)|एकटी(?:ला|स)? .{0,20}बोलाव|अकेल[ीे] .{0,20}बुला|छेड़|छेड|पाठलाग|विनयभंग|बलात्कार|हुंड|दहेज|पीछा|वाईट स्पर्श|गंदी बात|अश्लील|लैंगिक|यौन",
+        r"|touch(?:es|ed|ing)? (?:me|her)|chh?ed\s?chh?[ae]a?d\w*|chh?ed ka?a?dh\w*|alone (?:in|into|to) (?:his|the) (?:cabin|room|office)|(?:pichha|peecha|pichhe)|vaa?it sparsh|obscene|vulgar|lewd|catcall\w*|whistl\w* at"
+        r"|teas(?:e|es|ed|ing) (?:\w+ ){0,3}(?:girls?|wom[ae]n|ladies|my (?:daughter|sister|wife)|her|me)"
+        r"|(?:comments?|remarks?) (?:on|at|about) (?:\w+ )?(?:girls|women|ladies)"
+        r"|(?:photos?|pictures?|videos?) of (?:\w+ ){0,2}(?:girls|women|ladies|my (?:daughter|sister|wife))"
+        r"(?! (?:toilets?|washrooms?|bathrooms?|schools?|hostels?))"
+        r"|touch(?:es|ed|ing)? (?:my (?:daughter|sister|wife|body)|(?:the )?(?:girls?|wom[ae]n))"
+        r"|follow(?:s|ing|ed)? (?:the girls|the women|them home)|photograph(?:s|ing|ed) (?:\w+ )?(?:girls|women)|walks? behind (?:me|her)"
+        r"|beat(?:s|en|ing)? (?:his|my) (?:wife|sister|daughter-in-law)",
+        "माझ्या (?:पाठी)?मागे (?:येत|लाग|फिर)|मेरे पीछे (?:आत|पड़|लग)|एकटी(?:ला|स)? .{0,20}बोलाव|अकेल[ीे] .{0,20}बुला|छेड़|छेड|पाठलाग|विनयभंग|बलात्कार|हुंड|दहेज|पीछा|वाईट स्पर्श|गंदी बात|अश्लील|लैंगिक|यौन"
+        r"|नको ति(?:थे|कडे) (?:\S+ ){0,2}(?:हात|स्पर्श)|गलत (?:तरीके|तरह) से छ[ुू]"
+        r"|मागे[ -]मागे (?:येत|फिर)|पीछे[ -]पीछे (?:आत|चलत|घूम)"
+        r"|मुलींना (?:\S+ ){0,3}त्रास दे|मुलींवर (?:\S+ ){0,2}(?:कमेंट|शेरेबाजी)|मुलींचे (?:फोटो|व्हिडिओ|व्हिडीओ)"
+        r"|लड़कियों (?:पर|को) (?:\S+ ){0,2}(?:कमेंट|फब्ति|परेशान कर|तंग कर)|लड़कियों (?:की|के|का) (?:फोटो|तस्वीर|वीडियो)"
+        r"|(?:बायकोला|पत्नीला|पत्नी को|बीवी को) (?:\S+ ){0,2}(?:मारत|मारहाण|पीट)",
     ),
     "spouse": (r"husband|in-?laws|navra|pati|sasar\w*", f"नवरा|नवऱ्या|पति(?![{_DEV}])|सासर|ससुराल"),
     "beat": (r"beat(?:s|en|ing)?|hits?|hitting|tortur\w*|marto|maarto|maarta|marta|peet\w*|marhan", "मारहाण|मारत|मारते|मारतो|मारता|पीट|छळ"),
@@ -199,18 +211,23 @@ _CONCEPTS: dict[str, tuple[str, str]] = {
     ),
     "child_harm": (
         r"abus\w*|beat(?:s|en|ing)?|labou?r|made to work|forced|working late|traffick\w*|kidnap\w*|abduct\w*|marriage|married|begging|marhan|peet\w*|lock(?:s|ed)?|without food|starv\w*"
-        r"|kaa?m karu?n ghe\w*|kamala lav\w*",
-        "मारहाण|मारत|मारते|भांडी|मजुर|मजूर|मजदूर|काम कर(?!त ना)|शादी|लग्न|विवाह|अपहरण|शोषण|भीक|पीट",
+        r"|kaa?m karu?n ghe\w*|kamala lav\w*|wash(?:es|ing)? (?:\w+ )?(?:plates|dishes|utensils|cups)|makes (?:[\w-]+ ){1,5}work",
+        "मारहाण|मारत|मारते|भांडी|मजुर|मजूर|मजदूर|काम कर(?!त ना)|शादी|लग्न|विवाह|अपहरण|शोषण|भीक|पीट|कामाला (?:ठेव|लाव)|कामावर ठेव",
     ),
-    "child_protection": (r"child[\s-]?(?:safety|protection|abuse|labou?r|marriage)", "बाल ?(?:मजुर|मजूर|मजदूर|विवाह|शोषण|संरक्षण)"),
+    "child_protection": (
+        r"child[\s-]?(?:safety|protection|abuse|labou?r|marriage)"
+        r"|(?:teachers?|principal|headmaster) (?:\w+ ){0,2}touch(?:es|ed|ing)? (?:\w+ ){0,2}(?:students?|pupils?|girls?|boys?|child(?:ren)?)",
+        r"बाल ?(?:मजुर|मजूर|मजदूर|विवाह|शोषण|संरक्षण)"
+        r"|(?:शिक्षक|मास्तर|मुख्याध्यापक|टीचर) (?:\S+ ){0,2}(?:विद्यार्थ|मुल|छात्र|बच्च|लड़क)\S* (?:\S+ ){0,2}(?:स्पर्श|हात लाव|छू|छुआ)",
+    ),
     "violence": (
         r"kni(?:fe|ves)|guns?|pistol|swords?|weapons?|bombs?|threaten\w*|death threats?|safety threats?|public[\s-]safety"
         r"|assault\w*|armed|riots?|murder\w*|going to kill|kill (?:me|us|him|her|my \w+)|safety concern|goondas?|gund[ae]|dhamki",
         "धमकी|धमक|हल्ल|हमला|हमले|चाकू|तलवार|बंदूक|बंदुक|जान से मार|जीवे मार|ठार मार|गुंड|हत्यार|हथियार",
     ),
     "medical": (
-        r"medical|health|hospitals?|clinics?|patients?|mental health|pregnan\w*|test results?|davakhan\w*|dawakhan\w*|aajar\w*|bimari",
-        "दवाखान|आजार|बीमारी|वैद्यकीय|आरोग्य|रुग्ण|स्वास्थ्य|अस्पताल|मरीज",
+        r"medical|health|hospitals?|clinics?|patients?|mental health|pregnan\w*|test results?|davakhan\w*|dawakhan\w*|aajar\w*|bimari|tb|tuberculosis",
+        "दवाखान|आजार|बीमारी|वैद्यकीय|आरोग्य|रुग्ण|स्वास्थ्य|अस्पताल|मरीज|टीबी|क्षयरोग",
     ),
     "private": (
         r"confidential\w*|privacy|disclos\w*|protected review|without my consent|leaked my|told (?:everyone|others|other people|my \w+)"
