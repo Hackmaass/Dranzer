@@ -103,7 +103,7 @@ export function LoginsPage({ token, me, departments, notify }: LoginsPageProps) 
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-wrap items-end justify-between gap-4">
+      <header className="room flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="page-title">Logins</h1>
           <p className="prose-line mt-1 text-sm text-slate-600">
@@ -135,7 +135,7 @@ export function LoginsPage({ token, me, departments, notify }: LoginsPageProps) 
             {passwords.map((made) => (
               <div key={made.username} className="flex flex-wrap items-center gap-x-4 gap-y-1">
                 <dt className="min-w-56">
-                  {made.name} · login name <strong>{made.username}</strong>
+                  {made.name}, login name <strong>{made.username}</strong>
                 </dt>
                 <dd className="flex items-center gap-2">
                   <code className="rounded bg-white px-2 py-1 text-base text-slate-900">{made.password}</code>
@@ -172,7 +172,7 @@ export function LoginsPage({ token, me, departments, notify }: LoginsPageProps) 
                 </p>
                 <p className="text-slate-600">
                   {login.role_title}
-                  {(login.department_name || login.taluka) && `, ${login.department_name || login.taluka}`} · login name{" "}
+                  {(login.department_name || login.taluka) && `, ${login.department_name || login.taluka}`}, login name{" "}
                   {login.username}
                 </p>
                 <p className="text-xs text-slate-600">

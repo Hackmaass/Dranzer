@@ -4,7 +4,8 @@ import { citizenApi, type CategoryItem, type CitizenGrievance } from "../api/cli
 import { AuthenticatedTicketImage } from "../components/AuthenticatedTicketImage";
 import { ListenButton } from "../components/ListenButton";
 import { Stone, stoneWords, Way } from "../components/Milestone";
-import { Button, Notice } from "../components/ui";
+import { KindIcon, Plate } from "../components/Plate";
+import { Button, Fact, Notice } from "../components/ui";
 import { useReader } from "../chat/useTalk";
 import { useCitizenAuth } from "../context/CitizenAuthContext";
 import {
@@ -18,7 +19,8 @@ import {
   TRANSLATIONS,
   type AppLanguage,
 } from "../i18n/translations";
-import { ui } from "../theme";
+import { kindOf } from "../kinds";
+import { color, ui } from "../theme";
 
 interface TicketDetailScreenProps {
   ticket: CitizenGrievance;
@@ -81,31 +83,39 @@ export function TicketDetailScreen({ ticket, language, categories, onBack, onCha
   };
 
   return (
-    <ScrollView contentContainerStyle={ui.page} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
-      <View>
-        <Button kind="quiet" label={t.back} onPress={onBack} style={styles.back} />
+    <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+      <View style={[ui.page, styles.top]}>
+      <Button kind="quiet" label={t.back} onPress={onBack} style={styles.back} />
+      <Plate style={styles.head}>
         <View style={styles.title}>
-          <Stone stage={stage} due={ticket.due_at} t={t} />
+          <View style={styles.rim}>
+            <Stone stage={stage} due={ticket.due_at} t={t} />
+          </View>
           <View style={styles.fill}>
-            <Text accessibilityRole="header" style={ui.h1}>
+            <Text accessibilityRole="header" style={[ui.h1, { color: color.onPaint }]}>
               {name}
             </Text>
-            <Text style={ui.small}>
-              {ticket.broad_location_locality}, {talukaName(ticket.broad_location_taluka, language)} · {ticket.grievance_id}
+            <Text style={[ui.small, { color: color.onRoom }]}>
+              {ticket.broad_location_locality}, {talukaName(ticket.broad_location_taluka, language)}
             </Text>
+            <Text style={[ui.small, { color: color.onRoom }]}>{ticket.grievance_id}</Text>
           </View>
         </View>
-      </View>
+      </Plate>
 
       <View style={[ui.card, { gap: 16 }]}>
-        <View>
-          <Text style={ui.h2}>{status.label}</Text>
-          <Text style={ui.body}>{status.sentence}</Text>
+        <View style={styles.title}>
+          <View style={styles.fill}>
+            <Text style={ui.h2}>{status.label}</Text>
+            <Text style={ui.body}>{status.sentence}</Text>
+          </View>
+          <KindIcon icon={kindOf(ticket.category_id)} size={32} />
         </View>
         <Way stage={stage} t={t} named />
-        <View style={styles.pair}>
+        <View>
+          <Fact label={t.targetDate} value={open ? formatDate(ticket.due_at, language) : ""} />
           <Fact label={t.department} value={department} />
-          {open ? <Fact label={t.targetDate} value={formatDate(ticket.due_at, language)} /> : null}
+          <Fact label={t.sentOn} value={formatDate(ticket.created_at, language)} />
         </View>
         {(done === "thanks" && stage === "closed") || (done === "reopened" && stage === "reopened") ? <Notice tone="info">{t[done]}</Notice> : null}
         {late ? <Notice tone="attention">{t.late}</Notice> : null}
@@ -176,10 +186,7 @@ export function TicketDetailScreen({ ticket, language, categories, onBack, onCha
         />
       ) : null}
 
-      <View style={styles.facts}>
-        <Fact label={t.sentOn} value={formatDate(ticket.created_at, language)} />
-        {ticket.identity_hiding ? <Text style={ui.small}>{t.privacy}</Text> : null}
-      </View>
+      {ticket.identity_hiding ? <Text style={ui.small}>{t.privacy}</Text> : null}
 
       {ticket.image_url ? (
         <AuthenticatedTicketImage
@@ -199,26 +206,19 @@ export function TicketDetailScreen({ ticket, language, categories, onBack, onCha
           onPress={() => void Linking.openURL(ticket.langfuse_trace_url!)}
         />
       ) : null}
+      </View>
     </ScrollView>
   );
 }
 
-function Fact({ label, value }: { label: string; value: string }) {
-  return (
-    <View style={styles.fact}>
-      <Text style={ui.small}>{label}</Text>
-      <Text style={ui.strong}>{value}</Text>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
-  back: { alignSelf: "flex-start", marginLeft: -8 },
+  top: { paddingTop: 8, gap: 14 },
+  /** Without it a blue cap is lost on the blue plate. */
+  rim: { paddingTop: 2, borderTopLeftRadius: 41, borderTopRightRadius: 41, backgroundColor: color.surface },
+  head: { padding: 22 },
+  back: { alignSelf: "flex-start", marginLeft: -8, marginBottom: -10 },
   title: { flexDirection: "row", alignItems: "center", gap: 16 },
   fill: { flex: 1 },
   textarea: { minHeight: 96, lineHeight: 26, textAlignVertical: "top" },
   row: { flexDirection: "row", gap: 8 },
-  facts: { gap: 12 },
-  pair: { flexDirection: "row", flexWrap: "wrap", gap: 16 },
-  fact: { flexGrow: 1, flexBasis: 130 },
 });

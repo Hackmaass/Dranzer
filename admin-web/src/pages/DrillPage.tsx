@@ -72,7 +72,7 @@ export function DrillPage({ token, notify, onOpenCaseId }: DrillPageProps) {
 
   return (
     <div className="space-y-6">
-      <header>
+      <header className="room">
         <h1 className="page-title">Department drill</h1>
         <p className="prose-line mt-1 text-sm text-slate-600">
           Departments say "fixed". Nivaran checks. Here made-up departments report many repairs at once, and some were never done.

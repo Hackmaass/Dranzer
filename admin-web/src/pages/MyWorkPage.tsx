@@ -75,11 +75,11 @@ export function MyWorkPage({ token, officer, onSignOut, onChangePassword }: MyWo
 
   return (
     <div className="mx-auto min-h-dvh max-w-xl" lang={language}>
-      <header className="on-plate sticky top-0 z-10 flex items-center gap-3 bg-brand-900 px-4 py-3 text-white">
+      <header className="shell on-plate sticky top-0 z-10 flex items-center gap-3 px-4 py-3">
         <img src="/logo.svg" alt="" width={32} height={38} />
         <div className="min-w-0 flex-1">
-          <h1 className="text-lg font-semibold leading-6">{words.title}</h1>
-          <p className="truncate text-xs text-brand-200">{officer.full_name}</p>
+          <h1 className="text-xl font-bold leading-7">{words.title}</h1>
+          <p className="truncate text-xs text-[#dce7f7]">{officer.full_name}</p>
         </div>
         <select
           aria-label="भाषा / Language"
@@ -96,7 +96,7 @@ export function MyWorkPage({ token, officer, onSignOut, onChangePassword }: MyWo
         </select>
       </header>
 
-      <main className="space-y-4 p-4">
+      <main className="space-y-4 px-3 py-4">
         {failed && (
           <div role="alert" className="rounded-lg bg-amber-50 p-4 text-amber-900">
             <p>{words.failed}</p>
@@ -182,7 +182,7 @@ function Work({
           {work.urgent && <span className="tag bg-amber-50 text-amber-700">{words.urgent}</span>}
           {work.state === "started" && <span className="tag bg-brand-100 text-brand-700">{words.going}</span>}
         </p>
-        <dl className="space-y-2 text-base">
+        <dl className="divide-y divide-slate-200 text-base">
           <Line name={words.place} value={[work.place, work.taluka].filter(Boolean).join(", ")} />
           <Line name={words.due} value={work.due} />
           {work.instruction && <Line name={words.order} value={work.instruction} />}
@@ -268,9 +268,9 @@ function Work({
 
 function Line({ name, value }: { name: string; value: string }) {
   return (
-    <div>
-      <dt className="text-xs text-slate-600">{name}</dt>
-      <dd className="whitespace-pre-wrap break-words">{value}</dd>
+    <div className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-4 py-2.5">
+      <dt className="text-sm text-slate-600">{name}</dt>
+      <dd className="whitespace-pre-wrap font-medium break-words">{value}</dd>
     </div>
   );
 }

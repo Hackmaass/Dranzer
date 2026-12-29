@@ -48,7 +48,7 @@ export function ProofPage({ token, categories }: ProofPageProps) {
   if (!proof) return <PageSkeleton />;
   return (
     <div className="space-y-10">
-      <header>
+      <header className="room">
         <h1 className="page-title">Check it yourself</h1>
         <p className="prose-line mt-1 text-sm text-slate-600">
           You need not believe us. Change a copy of the log or a copy of the rules here and see what happens. The real log and the

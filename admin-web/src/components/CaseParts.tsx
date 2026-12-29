@@ -35,14 +35,14 @@ export function InShort({
           In short
         </h2>
         <p className="text-xs text-slate-600">
-          {brief.by === FIXED_RULES ? "Filled in by fixed rules" : `${AI_LABEL} · ${brief.by}`}
+          {brief.by === FIXED_RULES ? "Filled in by fixed rules" : `${AI_LABEL}, ${brief.by}`}
         </p>
       </div>
-      <dl className="mt-4 grid gap-x-6 gap-y-3 text-sm sm:grid-cols-[8rem_minmax(0,1fr)]">
+      <dl className="mt-3 divide-y divide-slate-200 text-sm">
         {rows.map(([name, value]) => (
-          <div key={name} className="contents">
-            <dt className="font-semibold text-slate-600 max-sm:-mb-2">{name}</dt>
-            <dd className="prose-line">
+          <div key={name} className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-4 py-2.5 sm:grid-cols-[9rem_minmax(0,1fr)]">
+            <dt className="text-slate-600">{name}</dt>
+            <dd className="prose-line font-medium">
               {value}
               {name === "Where" && mapLink && (
                 <a
@@ -68,7 +68,7 @@ export function InShort({
           )}
         </p>
       )}
-      <p className="mt-4 rounded-lg bg-brand-50 p-4 text-sm">
+      <p className="mt-4 rounded-lg bg-amber-50 p-4 text-sm">
         <strong className="font-semibold">First step: </strong>
         {brief.first_step}
       </p>
@@ -85,7 +85,7 @@ export function InShort({
 /** The model behind a step, or the fixed rules. How sure it was is part of its sentence, or stands here. */
 function workedWith({ model_name: model, confidence_score: sure, decision_summary: says }: AuditLogEntry): string {
   if (!model || /^(fixed rules|deterministic|word and place)/.test(model)) return "Fixed rules";
-  return `Model ${model}${sure != null && !says.includes("%") ? ` · ${Math.round(sure * 100)}% sure` : ""}`;
+  return `Model ${model}${sure != null && !says.includes("%") ? `, ${Math.round(sure * 100)}% sure` : ""}`;
 }
 
 /** What every AI step did, in its own words, from the log of the case. */
@@ -96,13 +96,13 @@ export function AgentTalk({ entries }: { entries: AuditLogEntry[] }) {
       {entries.map((entry, i) => (
         <li key={entry.id} className="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-4">
           <span className="flex flex-col items-center" aria-hidden="true">
-            <span className="grid size-7 place-items-center rounded-full bg-brand-100 text-xs font-semibold tabular-nums text-brand-800">{i + 1}</span>
+            <span className="leading-7 font-bold tabular-nums text-brand-600">{i + 1}</span>
             {i < entries.length - 1 && <span className="w-px flex-1 bg-brand-200" />}
           </span>
           <div className="pb-5">
             <p className="font-semibold leading-7">{entry.agent_or_user_name}</p>
             <p className="prose-line">{entry.decision_summary}</p>
-            <p className="mt-0.5 text-xs text-slate-600">{[workedWith(entry), formatTime(entry.created_at)].join(" · ")}</p>
+            <p className="mt-0.5 text-xs text-slate-600">{[workedWith(entry), formatTime(entry.created_at)].join(", ")}</p>
           </div>
         </li>
       ))}

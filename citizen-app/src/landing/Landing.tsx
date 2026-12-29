@@ -10,7 +10,7 @@ export function Landing({ language, children }: { language: AppLanguage; onChang
   return (
     <ScrollView style={styles.canvas} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
       <View style={styles.welcome}>
-        <Brand language={language} place={districtName(language)} />
+        <Brand onDark language={language} place={districtName(language)} />
         <Text accessibilityRole="header" style={styles.title}>
           {TRANSLATIONS[language].signInTitle}
         </Text>
@@ -22,6 +22,6 @@ export function Landing({ language, children }: { language: AppLanguage; onChang
 
 const styles = StyleSheet.create({
   canvas: { flex: 1, backgroundColor: color.canvas },
-  welcome: { backgroundColor: color.paint, paddingHorizontal: 20, paddingTop: 16, paddingBottom: 28, gap: 14 },
-  title: { fontFamily: bodyFont, fontSize: 30, lineHeight: 42, fontWeight: "700", color: color.onPaint },
+  welcome: { backgroundColor: color.room, paddingHorizontal: 20, paddingTop: 16, paddingBottom: 28, gap: 14 },
+  title: { fontFamily: bodyFont, fontSize: 32, lineHeight: 43, fontWeight: "700", color: color.onPaint },
 });

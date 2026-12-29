@@ -93,7 +93,7 @@ export function SlaAlertsPage({
 
   return (
     <div className="space-y-8">
-      <header className="flex flex-wrap items-end justify-between gap-4">
+      <header className="room flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="page-title">Delays</h1>
           <p className="prose-line mt-1 text-sm text-slate-600">
@@ -215,7 +215,7 @@ export function SlaAlertsPage({
             rows={data.messages.map((n) => ({
               key: String(n.id),
               title: n.message_body,
-              detail: `${n.grievance_id} · ${n.recipient_masked}`,
+              detail: `${n.grievance_id}, ${n.recipient_masked}`,
               state: formatDelivery(n.status),
               retry: n.status.startsWith("LIVE_FALLBACK_4")
                 ? () => void act(async () => `Message: ${formatDelivery((await api.retryMessage(token, String(n.id))).status).toLowerCase()}.`)

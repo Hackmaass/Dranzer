@@ -151,7 +151,7 @@ export function OutreachHubPage({
         setBanner(`${selectedId}: this update was already sent a moment ago.`);
         return;
       }
-      const summary = res.dispatched.map((d) => `${formatChannel(d.channel, d.message_body)}: ${formatDelivery(d.status).toLowerCase()}`).join(" · ");
+      const summary = res.dispatched.map((d) => `${formatChannel(d.channel, d.message_body)}: ${formatDelivery(d.status).toLowerCase()}`).join(", ");
       setBanner(`${selectedId}: ${summary}.`);
       await loadOutreachStatus();
     } catch (err) {
@@ -205,7 +205,7 @@ export function OutreachHubPage({
     <div className="space-y-6 text-sm text-slate-900">
       {/* Header & Channel Readiness Strip */}
       <section className="space-y-4">
-        <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="room flex flex-wrap items-end justify-between gap-4">
           <div>
             <h1 className="page-title">Calls and messages</h1>
             <p className="prose-line mt-1 text-sm text-slate-600">
@@ -258,7 +258,7 @@ export function OutreachHubPage({
             />
           </div>
 
-          <div className="flex flex-wrap gap-2">
+          <div className="segments">
             {(
               [
                 { id: "all", label: "All" },
@@ -312,7 +312,7 @@ export function OutreachHubPage({
                       {cat?.subcategory || g.category_id}
                     </div>
                     <div className="text-xs text-slate-700 truncate">
-                      {g.broad_location_taluka} · {g.ai_summary}
+                      {g.broad_location_taluka}: {g.ai_summary}
                     </div>
                   </button>
                 );
@@ -345,7 +345,7 @@ export function OutreachHubPage({
                     Department:{" "}
                     {deptMap.get(selectedTicket.department_id)?.department_name ||
                       selectedTicket.department_id}{" "}
-                    · Contact:{" "}
+                    <span className="ml-3">Contact:</span>{" "}
                     <span className="font-semibold text-slate-950">
                       {isProtected
                         ? "Kept private"

@@ -9,8 +9,6 @@ interface QueuePageProps {
   loading: boolean;
   categories: Category[];
   departments: Department[];
-  initialDeptFilter?: string;
-  initialSearch?: string;
   /** The case that stands open beside the list. */
   openId?: string;
   onSelectTicket: (ticket: Grievance) => void;
@@ -18,9 +16,10 @@ interface QueuePageProps {
   onShown: (ids: string[]) => void;
 }
 
-const VIEWS: Array<{ id: string; label: string; test: (g: Grievance) => boolean }> = [
+export const VIEWS: Array<{ id: string; label: string; test: (g: Grievance) => boolean }> = [
   { id: "all", label: "All", test: () => true },
   { id: "waiting", label: "Waiting for you", test: needsOfficerDecision },
+  { id: "working", label: "Work is going on", test: (g) => !isDone(g) && !needsOfficerDecision(g) },
   { id: "critical", label: "Critical", test: (g) => g.priority === "CRITICAL" },
   { id: "sensitive", label: "Private", test: (g) => g.sensitive || g.identity_hiding },
   { id: "late", label: "Late or at risk", test: isLate },
@@ -35,21 +34,24 @@ const partOf = (g: Grievance) => (isDone(g) ? 2 : needsOfficerDecision(g) ? 0 : 
 export const inOrder = (queue: Grievance[]) => [...queue].sort((a, b) => partOf(a) - partOf(b));
 
 // Filters survive opening a case and coming back.
-let lastFilters = { search: "", dept: "", view: "all" };
+const NO_FILTERS = { search: "", dept: "", view: "all" };
+let lastFilters = NO_FILTERS;
+/** What the list shows when it opens next. */
+export const filterQueue = (filters: Partial<typeof NO_FILTERS>) => {
+  lastFilters = { ...NO_FILTERS, ...filters };
+};
 
 export function QueuePage({
   queue,
   loading,
   categories,
   departments,
-  initialDeptFilter = "",
-  initialSearch = "",
   openId,
   onSelectTicket,
   onShown,
 }: QueuePageProps) {
-  const [search, setSearch] = useState(initialSearch || lastFilters.search);
-  const [dept, setDept] = useState(initialDeptFilter || lastFilters.dept);
+  const [search, setSearch] = useState(lastFilters.search);
+  const [dept, setDept] = useState(lastFilters.dept);
   const [view, setView] = useState(lastFilters.view);
   const query = useDeferredValue(search.trim().toLowerCase());
 
@@ -135,9 +137,8 @@ export function QueuePage({
   ) : (
     parts.map(({ title, cases }) => (
       <section key={title} aria-label={title}>
-        <h2 className={`flex items-center gap-2 border-b border-slate-200 bg-slate-100 py-2 text-sm font-semibold ${slim ? "px-4" : "px-5"}`}>
-          {title === PARTS[0] && <span className="size-2.5 rounded-xs bg-amber-400" aria-hidden="true" />}
-          {title} <span className="font-normal tabular-nums text-slate-600">{cases.length}</span>
+        <h2 className={`flex items-center gap-2 py-2.5 text-sm font-bold ${slim ? "px-4" : "px-5"}`} data-paint={["waiting", "working", "done"][PARTS.indexOf(title)]}>
+          {title} <span className="font-normal tabular-nums">{cases.length}</span>
         </h2>
         <div className="divide-y divide-slate-200 border-b border-slate-200">
           {cases.map((g) => (
@@ -175,9 +176,10 @@ export function QueuePage({
 
   return (
     <div className="space-y-5">
+      <header className="room flex flex-wrap items-center justify-between gap-x-8 gap-y-3">
       <h1 className="page-title">Complaints</h1>
 
-      <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_18rem]">
+      <div className="grid min-w-0 grow gap-2 max-md:w-full sm:grid-cols-[minmax(0,1fr)_16rem] lg:max-w-[46rem]">
         {find}
         <select aria-label="Department" value={dept} onChange={(e) => setDept(e.target.value)} className="field">
           <option value="">All departments</option>
@@ -188,14 +190,17 @@ export function QueuePage({
           ))}
         </select>
       </div>
+      </header>
 
       {/* On a phone the choices are one row to swipe, so the first complaint is on the first screen. */}
-      <div className="-mx-4 flex items-center gap-2 overflow-x-auto px-4 [scrollbar-width:none] lg:mx-0 lg:flex-wrap lg:px-0" role="group" aria-label="Show">
+      <div className="flex flex-wrap items-center gap-2">
+      <div className="segments" role="group" aria-label="Show">
         {views.map((v) => (
           <button key={v.id} type="button" className="choice" aria-pressed={v.id === view} onClick={() => setView(v.id)}>
             {v.label} <span>{v.n}</span>
           </button>
         ))}
+      </div>
         {filtered && shown.length > 0 && (
           <button type="button" className="btn btn-quiet shrink-0" onClick={clear}>
             Clear filters

@@ -78,7 +78,7 @@ export function DuplicatesPage({
 
   return (
     <div className="space-y-6">
-      <header>
+      <header className="room">
         <h1 className="page-title">Similar reports</h1>
         <p className="prose-line mt-1 text-sm text-slate-600">
           People in the same area reported the same kind of problem. Decide whether one team can fix
@@ -106,7 +106,7 @@ export function DuplicatesPage({
                     {catMap.get(group.category_id)?.subcategory || group.category_id}
                   </h2>
                   <p className="text-sm text-slate-600">
-                    {[group.broad_location_locality, group.broad_location_taluka].filter(Boolean).join(", ")} ·{" "}
+                    {[group.broad_location_locality, group.broad_location_taluka].filter(Boolean).join(", ")},{" "}
                     {group.tickets.length} complaints
                   </p>
                   {formatAnswers(group) && <p className="mt-2 text-sm font-semibold">{formatAnswers(group)}</p>}
@@ -153,7 +153,7 @@ export function DuplicatesPage({
                       <span className="min-w-0">
                         <span className="block text-sm">{ticket.ai_summary}</span>
                         <span className="block text-xs text-slate-600">
-                          {ticket.grievance_id} · {formatDay(ticket.created_at)}
+                          {ticket.grievance_id}, {formatDay(ticket.created_at)}
                         </span>
                       </span>
                       <span className={`tag justify-self-start ${status.className}`}>{status.label}</span>

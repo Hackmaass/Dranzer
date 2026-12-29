@@ -33,13 +33,13 @@ export function isAutoRouted(g: Grievance): boolean {
   );
 }
 
-/** Colour only where someone has to act: amber for reopened, red for escalated. */
+/** The colour of the state, the same as the tiles on the overview. */
 export function formatStatusBadge(status: string): { label: string; className: string } {
   switch (status) {
     case "In Review":
-      return { label: "Waiting for you", className: "bg-slate-100 text-slate-800" };
+      return { label: "Waiting for you", className: "bg-amber-50 text-amber-800" };
     case "In Progress":
-      return { label: "Work started", className: "bg-brand-100 text-brand-700" };
+      return { label: "Work started", className: "bg-brand-100 text-brand-900" };
     case "Auto-Resolved":
       return { label: "Question answered, citizen to accept", className: "bg-emerald-50 text-emerald-700" };
     case "Resolved":

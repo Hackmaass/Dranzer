@@ -64,7 +64,7 @@ export function HistoryDatasetPage({
 
   return (
     <div className="space-y-6 text-sm">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="room flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="page-title">Past cases and policies</h1>
           <p className="mt-1 text-sm text-slate-600">
@@ -72,7 +72,7 @@ export function HistoryDatasetPage({
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-2">
+        <div className="segments">
           <button type="button" className="choice" aria-pressed={subTab === "history"} onClick={() => setSubTab("history")}>
             Past cases
           </button>

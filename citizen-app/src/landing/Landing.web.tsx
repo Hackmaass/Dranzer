@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Image } from "react-native";
 import type { CategoryItem } from "../api/client";
 import { departmentName, districtName, PROBLEMS, TRANSLATIONS, type AppLanguage, type ProblemName } from "../i18n/translations";
+import { KindIcon } from "../components/Plate";
 import { LANDING, LIMITS, type Part } from "./copy";
 import { useWorld, type Answer, type Wish } from "./useWorld.web";
 import "./landing.css";
@@ -45,7 +46,7 @@ export function Landing({ language, onChangeLanguage, categories, children }: Pr
   };
 
   return (
-    <div className="ld" ref={page} tabIndex={-1} lang={language}>
+    <div className="ld" data-at="0" ref={page} tabIndex={-1} lang={language}>
       <div className="ld-stage" aria-hidden="true">
         <canvas />
         <div className="ld-towns" />
@@ -116,7 +117,7 @@ export function Landing({ language, onChangeLanguage, categories, children }: Pr
               {(Object.keys(PROBLEMS) as ProblemName[]).map((name) => (
                 <label key={name}>
                   <input type="radio" name="ld-problem" checked={picked === name} onChange={() => setPicked(name)} />
-                  <span>{PROBLEMS[name][language][0]}</span>
+                  <span><KindIcon icon={name} size={28} />{PROBLEMS[name][language][0]}</span>
                 </label>
               ))}
             </div>
@@ -203,6 +204,7 @@ function Said({ language, categories }: { language: AppLanguage; categories: Cat
   let count = 0;
   return (
     <section className="ld-said" ref={spot} data-seen={seen || undefined}>
+      <Image aria-hidden source={require("../../assets/land.webp")} resizeMode="cover" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", opacity: 0.6 }} />
       <h2>{w.sayTitle}</h2>
       <blockquote key={`${language}${turn}`} aria-live="polite">
         {words.map(([text, part], i) => {
@@ -213,6 +215,7 @@ function Said({ language, categories }: { language: AppLanguage; categories: Cat
         })}
       </blockquote>
       <div className="ld-result" key={turn}>
+        <KindIcon icon={problem} size={40} />
         <p>
           {PROBLEMS[problem][language][0]}, {department}, <strong>{days} {days === 1 ? w.day : w.days}</strong>
         </p>

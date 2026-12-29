@@ -16,7 +16,7 @@ from fontTools.ttLib import TTFont
 from fontTools.varLib.instancer import instantiateVariableFont
 
 FONT = Path(__file__).resolve().parents[2] / "public/fonts/anek-devanagari.woff2"
-INK, PAINT, LIME, FACE, YELLOW = "#14284A", "#17427F", "#FFFFFF", "#FFFFFF", "#FFB400"
+INK, PAINT, LIME, FACE, YELLOW = "#0E1E40", "#1B4DA6", "#FFFFFF", "#FFFFFF", "#F0B429"
 
 
 def mark(ink: str, cap: str = YELLOW, face: str | None = None) -> str:

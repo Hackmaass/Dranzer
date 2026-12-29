@@ -3,6 +3,7 @@ import { BackHandler, Pressable, RefreshControl, ScrollView, StyleSheet, Text, V
 import { citizenApi, type CategoryItem, type CitizenGrievance } from "../api/client";
 import { Icon } from "../components/Icon";
 import { Stone, Way } from "../components/Milestone";
+import { KindIcon } from "../components/Plate";
 import { Button, Notice, Skeleton } from "../components/ui";
 import { useCitizenAuth } from "../context/CitizenAuthContext";
 import {
@@ -16,7 +17,8 @@ import {
   type AppLanguage,
   type Stage,
 } from "../i18n/translations";
-import { bodyFont, color, ui } from "../theme";
+import { bodyFont, color, state, ui } from "../theme";
+import { kindOf } from "../kinds";
 import { TicketDetailScreen } from "./TicketDetailScreen";
 
 interface MyTicketsScreenProps {
@@ -43,9 +45,9 @@ function StageTag({ stage, label }: { stage: Stage; label: string }) {
     <Text
       style={[
         styles.tag,
-        attention && { backgroundColor: color.amberTint, color: color.amber },
-        working && { backgroundColor: color.paint, color: color.onPaint },
-        stage === "closed" && { backgroundColor: color.greenTint, color: color.green },
+        attention && state.waiting,
+        working && state.working,
+        stage === "closed" && state.done,
       ]}
     >
       {label}
@@ -108,7 +110,6 @@ export function MyTicketsScreen({ active, language, categories, news, selected, 
 
   return (
     <ScrollView
-      contentContainerStyle={ui.page}
       refreshControl={
         <RefreshControl
           refreshing={pulling}
@@ -120,9 +121,10 @@ export function MyTicketsScreen({ active, language, categories, news, selected, 
         />
       }
     >
-      <Text accessibilityRole="header" style={ui.h1}>
-        {t.listTitle}
-      </Text>
+      <View style={[ui.page, styles.top]}>
+        <Text accessibilityRole="header" style={ui.h1}>
+          {t.listTitle}
+        </Text>
 
       {error ? (
         <View style={{ gap: 8 }}>
@@ -134,7 +136,7 @@ export function MyTicketsScreen({ active, language, categories, news, selected, 
       {!tickets && !error ? (
         <View accessibilityLabel={t.updating} style={styles.list}>
           {[0, 1, 2].map((n) => (
-            <View key={n} style={[styles.row, n > 0 && styles.rowLine]}>
+            <View key={n} style={[styles.row, styles.empty]}>
               <Skeleton height={20} width="60%" />
               <Skeleton height={16} width="80%" />
               <Skeleton height={24} width="35%" />
@@ -155,7 +157,7 @@ export function MyTicketsScreen({ active, language, categories, news, selected, 
 
       {tickets && tickets.length > 0 ? (
         <View style={styles.list}>
-          {[...tickets].sort(byTurn).map((item, index) => {
+          {[...tickets].sort(byTurn).map((item) => {
             const stage = stageOf(item.status);
             const name = categoryName(
               item.category_id,
@@ -170,44 +172,52 @@ export function MyTicketsScreen({ active, language, categories, news, selected, 
                 onPress={() => onSelect(item.grievance_id)}
                 style={({ pressed }) => [
                   styles.row,
-                  index > 0 && styles.rowLine,
                   pressed && { backgroundColor: color.tint },
                 ]}
               >
                 <View style={styles.beside}>
                   <Stone stage={stage} due={item.due_at} t={t} />
                   <View style={styles.words}>
-                    <Text style={ui.h2}>{name}</Text>
+                    <View style={styles.state}>
+                      <KindIcon icon={kindOf(item.category_id)} />
+                      <Text style={[ui.h2, styles.name]}>{name}</Text>
+                    </View>
                     <Text style={ui.small}>
-                      {item.broad_location_locality}, {talukaName(item.broad_location_taluka, language)} ·{" "}
-                      {formatDate(item.created_at, language)}
+                      {item.broad_location_locality}, {talukaName(item.broad_location_taluka, language)}
                     </Text>
-                    <StageTag stage={stage} label={label} />
+                    <Text style={ui.small}>{formatDate(item.created_at, language)}</Text>
                   </View>
                   <Icon name="next" size={20} tint={color.muted} />
                 </View>
-                <Way stage={stage} t={t} />
+                <View style={styles.foot}>
+                  <StageTag stage={stage} label={label} />
+                  <Way stage={stage} t={t} />
+                </View>
               </Pressable>
             );
           })}
         </View>
       ) : null}
+      </View>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  list: { borderRadius: 4, backgroundColor: color.surface, overflow: "hidden" },
-  row: { padding: 16, gap: 14 },
-  beside: { flexDirection: "row", alignItems: "center", gap: 14 },
+  top: { paddingTop: 20, gap: 14 },
+  list: { gap: 12 },
+  row: { borderRadius: 6, backgroundColor: color.surface },
+  empty: { padding: 20, gap: 14 },
+  beside: { flexDirection: "row", alignItems: "center", gap: 14, padding: 16, paddingBottom: 12 },
+  foot: { padding: 16, paddingTop: 0, gap: 12 },
+  state: { flexDirection: "row", alignItems: "center", gap: 10 },
+  name: { flex: 1 },
   words: { flex: 1, gap: 2 },
-  rowLine: { borderTopWidth: 1, borderTopColor: color.line },
   tag: {
     alignSelf: "flex-start",
-    marginTop: 4,
-    paddingHorizontal: 8,
+    paddingHorizontal: 10,
     paddingVertical: 2,
-    borderRadius: 2,
+    borderRadius: 4,
     overflow: "hidden",
     fontFamily: bodyFont,
     fontSize: 14,

@@ -9,7 +9,7 @@ const from = path.resolve(process.argv[2]);
 const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const office = path.resolve(app, "../admin-web/public");
 
-const PAINT = "#17427F";
+const PAINT = "#1B4DA6";
 /** File, width, height, picture, how much of the height it fills, paint behind it. */
 const PICTURES = [
   [`${app}/assets/icon.png`, 1024, 1024, "mark-light", 0.62, PAINT],

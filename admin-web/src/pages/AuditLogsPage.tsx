@@ -44,7 +44,7 @@ export function AuditLogsPage({ token }: AuditLogsPageProps) {
 
   return (
     <div className="space-y-6 text-sm">
-      <header>
+      <header className="room">
         <h1 className="page-title">Decision log</h1>
         <p className="prose-line mt-1 text-sm text-slate-600">
           Every decision by an officer, a citizen or the AI. If an entry is changed later, the check below fails.{" "}

@@ -3,10 +3,10 @@ import {
   AlertTriangle,
   BookOpen,
   Bot,
+  ChevronDown,
   Compass,
   CopyCheck,
   Database,
-  Ellipsis,
   FlaskConical,
   Stamp,
   KeyRound,
@@ -21,36 +21,26 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import type { LiveStreamStatus, Officer } from "../lib/api";
 import { pagesOf, titleOf, type AdminTab } from "../lib/pages";
 
-const MENU: Array<{ heading: string; items: Array<{ id: AdminTab; icon: typeof LayoutList; count?: keyof LayoutProps["stats"] }> }> = [
-  {
-    heading: "Work",
-    items: [
-      { id: "overview", icon: Compass },
-      { id: "queue", icon: LayoutList, count: "needsDecision" },
-      { id: "duplicates", icon: CopyCheck, count: "clusters" },
-      { id: "sla", icon: AlertTriangle, count: "slaAtRisk" },
-    ],
-  },
-  {
-    heading: "District",
-    items: [
-      { id: "teams", icon: Users },
-      { id: "map", icon: MapPin },
-      { id: "drill", icon: FlaskConical },
-    ],
-  },
-  {
-    heading: "More",
-    items: [
-      { id: "assistant", icon: Bot },
-      { id: "outreach", icon: PhoneCall },
-      { id: "logins", icon: KeyRound },
-      { id: "history", icon: Database },
-      { id: "audit", icon: ShieldCheck },
-      { id: "proof", icon: Stamp },
-      { id: "guide", icon: BookOpen },
-    ],
-  },
+/** Every day: first in the plate at the side. */
+const DAILY: Array<{ id: AdminTab; icon: typeof LayoutList; count?: keyof LayoutProps["stats"] }> = [
+  { id: "overview", icon: Compass },
+  { id: "queue", icon: LayoutList, count: "needsDecision" },
+  { id: "duplicates", icon: CopyCheck, count: "clusters" },
+  { id: "sla", icon: AlertTriangle, count: "slaAtRisk" },
+  { id: "teams", icon: Users },
+  { id: "map", icon: MapPin },
+];
+
+/** Now and then: below them. */
+const TOOLS: Array<{ id: AdminTab; icon: typeof LayoutList }> = [
+  { id: "assistant", icon: Bot },
+  { id: "outreach", icon: PhoneCall },
+  { id: "logins", icon: KeyRound },
+  { id: "history", icon: Database },
+  { id: "audit", icon: ShieldCheck },
+  { id: "proof", icon: Stamp },
+  { id: "drill", icon: FlaskConical },
+  { id: "guide", icon: BookOpen },
 ];
 
 /** On a phone these pages stand under the thumb; all others are under "More". */
@@ -99,17 +89,6 @@ export function Layout({
   const district = useDistrict();
   const [menuOpen, setMenuOpen] = useState(false);
   const accountRef = useRef<HTMLDetailsElement>(null);
-  const navRef = useRef<HTMLElement>(null);
-  // The pages that are not needed every day are folded away.
-  const [moreOpen, setMoreOpen] = useState(false);
-  const inMore = MENU[2].items.some((item) => item.id === activeTab);
-
-  // The white plate slides to the page that is open now.
-  useLayoutEffect(() => {
-    const item = navRef.current?.querySelector<HTMLElement>("[aria-current]");
-    navRef.current?.style.setProperty("--now", `${item?.offsetTop ?? -100}px`);
-  }, [activeTab, menuOpen, moreOpen, officer]);
-
   useEffect(() => {
     const closeAccount = (event: MouseEvent) => {
       if (!accountRef.current?.contains(event.target as Node)) accountRef.current?.removeAttribute("open");
@@ -128,7 +107,8 @@ export function Layout({
   }, []);
 
   const pages = pagesOf(officer);
-  const groups = MENU.map((group) => ({ ...group, items: group.items.filter((item) => pages.includes(item.id)) }));
+  const daily = DAILY.filter((item) => pages.includes(item.id));
+  const tools = TOOLS.filter((item) => pages.includes(item.id));
   const tabs = TABS.filter((tab) => pages.includes(tab.id));
 
   const open = (id: AdminTab) => {
@@ -141,7 +121,7 @@ export function Layout({
   };
 
   return (
-    <div className="min-h-dvh lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]">
+    <div className="min-h-dvh">
       <a
         href="#main"
         onClick={(event) => {
@@ -153,63 +133,46 @@ export function Layout({
         Skip to content
       </a>
 
-      <aside className="on-plate sticky top-0 z-[1050] flex h-14 items-center justify-between gap-3 bg-brand-900 px-3 text-white lg:h-dvh lg:flex-col lg:items-stretch lg:justify-start lg:px-0">
-        <div className="flex min-w-0 items-center gap-3 lg:px-5 lg:pb-3 lg:pt-5">
-          <img src="/logo.svg" alt="" width={32} height={38} />
-          <div className="min-w-0">
-            <div className="text-lg font-semibold leading-6">Nivaran</div>
-            <div className="truncate text-xs leading-4 text-brand-200">{district && `${district.name.en} district`}</div>
-          </div>
+      <header className="shell on-plate z-[1050] max-lg:sticky max-lg:top-0 max-lg:flex max-lg:h-14 max-lg:items-center max-lg:justify-between max-lg:px-4">
+        <button type="button" className="flex min-w-0 items-center gap-3 text-left lg:px-6 lg:pb-1 lg:pt-6" onClick={() => open("overview")}>
+          <img src="/logo.svg" alt="" width={32} height={38} className="max-lg:h-8 max-lg:w-auto" />
+          <span className="min-w-0">
+            <span className="block text-xl font-bold leading-6">Nivaran</span>
+            <span className="block truncate text-xs leading-4 text-[#dce7f7]">{district && `${district.name.en} district`}</span>
+          </span>
+        </button>
+
+        {menuOpen && <button type="button" tabIndex={-1} aria-label="Close the pages" className="fixed inset-0 z-[1] cursor-default bg-brand-950/50 lg:hidden" onClick={() => setMenuOpen(false)} />}
+        <div id="officer-nav" className={menuOpen ? "page-in" : "max-lg:hidden"}>
+          <nav aria-label="Pages">
+            <h2>Every day</h2>
+            {daily.map(({ id, icon: Icon, count: counted }) => {
+              const count = counted && stats[counted];
+              return (
+                <button key={id} type="button" className="nav-item" aria-current={activeTab === id ? "page" : undefined} onClick={() => open(id)}>
+                  <Icon className="size-[1.125rem] shrink-0" aria-hidden="true" />
+                  {titleOf(id, officer)}
+                  {!!count && <b data-waits={id === "queue" || undefined}>{count}</b>}
+                </button>
+              );
+            })}
+          </nav>
+          <nav aria-label="Tools">
+            <h2>Now and then</h2>
+            {tools.map(({ id, icon: Icon }) => (
+              <button key={id} type="button" className="nav-item" aria-current={activeTab === id ? "page" : undefined} onClick={() => open(id)}>
+                <Icon className="size-[1.125rem] shrink-0" aria-hidden="true" />
+                {titleOf(id, officer)}
+              </button>
+            ))}
+          </nav>
         </div>
 
-        <nav
-          ref={navRef}
-          id="officer-nav"
-          aria-label="Officer navigation"
-          className={`space-y-5 overflow-y-auto bg-brand-900 px-3 pb-6 pt-2 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-[calc(3.75rem+env(safe-area-inset-bottom))] max-lg:top-14 lg:relative lg:block lg:min-h-0 lg:flex-1 ${menuOpen ? "" : "max-lg:hidden"}`}
-        >
-          <span className="nav-now" aria-hidden="true" />
-          {groups.map((group) => (
-            <div key={group.heading} role="group" aria-label={group.heading}>
-              {group.heading === "More" ? (
-                <button type="button" className="nav-item" aria-expanded={moreOpen || inMore} disabled={inMore} onClick={() => setMoreOpen((now) => !now)}>
-                  <Ellipsis className="size-[1.125rem] shrink-0" aria-hidden="true" />
-                  More pages
-                </button>
-              ) : (
-                <p aria-hidden="true" className="px-3 pb-1 text-xs font-medium text-brand-300">{group.heading}</p>
-              )}
-              {(group.heading !== "More" || moreOpen || inMore) && group.items.map(({ id, icon: Icon, count: counted }) => {
-                const count = counted && stats[counted];
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    className="nav-item"
-                    aria-current={activeTab === id ? "page" : undefined}
-                    onClick={() => open(id)}
-                  >
-                    <Icon className="size-[1.125rem] shrink-0" aria-hidden="true" />
-                    <span className="flex-1">{titleOf(id, officer)}</span>
-                    {!!count && (
-                      <span
-                        className={`min-w-6 rounded px-1.5 text-center text-xs font-semibold tabular-nums ${id === "queue" ? "bg-amber-400 text-slate-900" : "bg-white/15 [[aria-current]>&]:bg-brand-100"}`}
-                      >
-                        {count}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          ))}
-        </nav>
-
-        <div className="flex shrink-0 items-center gap-3 lg:flex-col lg:items-stretch lg:gap-2 lg:border-t lg:border-white/15 lg:p-3">
+        <div className="flex shrink-0 items-center gap-3 lg:flex-col-reverse lg:items-stretch lg:gap-0 lg:border-t lg:border-white/25 lg:p-3">
           {/* The lists follow by themselves. Only a lost line needs a button. */}
-          <span role="status" className={`flex items-center gap-2 text-xs text-brand-200 lg:px-3 ${liveStatus === "live" ? "max-lg:sr-only" : ""}`}>
+          <span role="status" className={`flex items-center gap-2 text-xs text-[#dce7f7] lg:px-3 lg:pb-1 ${liveStatus === "live" ? "max-lg:sr-only" : ""}`}>
             <span className={`size-2 rounded-full ${liveStatus === "live" ? "bg-emerald-300" : "bg-amber-400"}`} aria-hidden="true" />
-            {liveStatus === "live" ? "Live" : liveStatus === "connecting" ? "Connecting" : "No connection"}
+            {liveStatus === "live" ? "Lists are up to date" : liveStatus === "connecting" ? "Connecting" : "No connection"}
             {liveStatus === "reconnecting" && (
               <button type="button" className="min-h-8 font-semibold text-white underline underline-offset-4" onClick={onRefresh} disabled={refreshing}>
                 Try now
@@ -217,10 +180,11 @@ export function Layout({
             )}
           </span>
           <details ref={accountRef} className="relative">
-            <summary className="flex min-h-11 list-none items-center rounded-lg bg-white/10 px-3 text-sm font-semibold hover:bg-white/20 [&::-webkit-details-marker]:hidden">
-              <span className="max-w-32 truncate lg:max-w-none">{officer.full_name}</span>
+            <summary className="flex min-h-11 list-none items-center gap-2 rounded-sm text-sm font-semibold hover:bg-white/10 lg:px-3 [&::-webkit-details-marker]:hidden">
+              <span className="max-w-36 truncate lg:max-w-none lg:flex-1">{officer.full_name}</span>
+              <ChevronDown className="size-4 shrink-0 lg:rotate-180" aria-hidden="true" />
             </summary>
-            <div className="absolute right-0 mt-2 w-64 rounded-lg border border-slate-900 bg-white p-2 text-slate-900 shadow-lg lg:bottom-full lg:left-0 lg:right-auto lg:mb-2 lg:mt-0">
+            <div className="absolute right-0 z-10 mt-2 w-64 rounded-lg bg-white p-2 text-slate-900 shadow-(--shadow-float) [&_:focus-visible]:!outline-brand-600 lg:bottom-full lg:left-0 lg:right-auto lg:mb-2 lg:mt-0">
               <p className="border-b border-slate-200 px-3 pb-3 pt-1 text-sm">
                 <span className="block font-semibold">{officer.role_title}</span>
                 <span className="block text-slate-600">
@@ -256,27 +220,27 @@ export function Layout({
             </div>
           </details>
         </div>
-      </aside>
+      </header>
 
       <main
         id="main"
         tabIndex={-1}
-        className={caseOpen ? "min-w-0 outline-none" : "mx-auto w-full min-w-0 max-w-[80rem] px-4 pb-28 pt-6 outline-none lg:px-8 lg:py-8"}
+        className={`min-w-0 outline-none lg:pl-[15.5rem] ${caseOpen ? "" : "px-4 pb-28 pt-5 lg:pb-16 lg:pt-8"}`}
       >
-        {children}
+        {caseOpen ? children : <div className="mx-auto max-w-[88rem] lg:px-8">{children}</div>}
       </main>
 
       {(!caseOpen || menuOpen) && (
-        <div className="on-plate fixed inset-x-0 bottom-0 z-[1050] flex bg-brand-900 pb-[env(safe-area-inset-bottom)] lg:hidden" role="group" aria-label="Pages">
+        <div className="dock on-plate z-[1060] lg:hidden" role="group" aria-label="Pages">
           {tabs.map(({ id, label }) => {
-            const { icon: Icon, count: counted } = MENU[0].items.find((item) => item.id === id)!;
+            const { icon: Icon, count: counted } = DAILY.find((item) => item.id === id)!;
             const count = counted ? stats[counted] : 0;
             return (
               <button key={id} type="button" className="tab" aria-current={!menuOpen && activeTab === id ? "page" : undefined} onClick={() => open(id)}>
                 <span className="relative">
                   <Icon className="size-5" aria-hidden="true" />
                   {count > 0 && (
-                    <span className={`absolute -right-4 -top-1.5 min-w-4.5 rounded px-1 text-center text-[0.75rem] font-bold leading-4.5 ${id === "queue" ? "bg-amber-400 text-slate-900" : "bg-white/25 text-white"}`}>
+                    <span className={`absolute left-3 -top-1.5 min-w-4.5 rounded-sm px-1 text-center text-[0.75rem] font-bold leading-4.5 ${id === "queue" ? "bg-amber-400 text-slate-900" : "bg-white text-slate-900"}`}>
                       {count}
                     </span>
                   )}
@@ -286,7 +250,9 @@ export function Layout({
             );
           })}
           <button type="button" className="tab" aria-expanded={menuOpen} aria-controls="officer-nav" onClick={() => setMenuOpen((now) => !now)}>
-            <Menu className="size-5" aria-hidden="true" />
+            <span>
+              <Menu className="size-5" aria-hidden="true" />
+            </span>
             More
           </button>
         </div>

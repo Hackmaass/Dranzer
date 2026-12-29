@@ -113,5 +113,5 @@ export function AuthenticatedTicketImage({
 
 const styles = StyleSheet.create({
   wrap: { gap: 8 },
-  image: { width: "100%", height: 200, borderRadius: 8, backgroundColor: color.line },
+  image: { width: "100%", height: 200, borderRadius: 6, backgroundColor: color.line },
 });

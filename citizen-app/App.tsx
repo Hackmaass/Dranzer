@@ -15,7 +15,7 @@ import { deviceLanguage, districtName, setDistrict, TRANSLATIONS, type AppLangua
 import { ChatScreen } from "./src/screens/ChatScreen";
 import { MyTicketsScreen } from "./src/screens/MyTicketsScreen";
 import { StartScreen } from "./src/screens/StartScreen";
-import { bodyFont, color, ui } from "./src/theme";
+import { bodyFont, color, floating, ui } from "./src/theme";
 
 function CitizenShell() {
   const { ready, baseUrl, token, sessionId } = useCitizenAuth();
@@ -109,11 +109,11 @@ function Home({
   return (
     <SafeAreaView style={styles.app}>
       <StatusBar style="light" />
-      <View style={styles.header}>
+      <View>
         <View style={styles.plate}>
           {/* The chat has no title of its own, so the name is the title. */}
           <View {...(!list && !wide ? { role: "heading" as const, "aria-level": 1 } : null)}>
-            <Brand language={language} place={roomy ? districtName(language) : ""} />
+            <Brand onDark language={language} place={roomy ? districtName(language) : ""} small={width < 390 || (turns > 0 && !roomy)} />
           </View>
           <View style={styles.headerRight}>
             {wide ? null : (
@@ -151,6 +151,7 @@ function Home({
               chat={chat}
               active={chatOpen && !menu}
               language={language}
+              categories={categories}
               onOpenCase={(id) => {
                 setSelected(id);
                 setList(true);
@@ -253,20 +254,19 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  app: { flex: 1, backgroundColor: color.paint },
+  app: { flex: 1, backgroundColor: color.room },
   beside: { flexDirection: "row-reverse" },
-  side: { width: "38%", maxWidth: 560, borderRightWidth: 1, borderRightColor: color.line },
-  canvas: { flex: 1, backgroundColor: color.canvas, overflow: "hidden" },
+  side: { width: "38%", maxWidth: 560 },
+  canvas: { flex: 1, overflow: "hidden", backgroundColor: color.canvas },
   fill: { flex: 1 },
   hidden: { display: "none" },
-  header: { backgroundColor: color.paint },
-  plate: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, paddingLeft: 16, paddingRight: 8, paddingVertical: 8 },
-  headerRight: { flexDirection: "row", alignItems: "center", gap: 4 },
-  listButton: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 48, paddingHorizontal: 12, justifyContent: "center", borderRadius: 4, backgroundColor: color.onPaint },
-  listText: { fontFamily: bodyFont, fontSize: 16, lineHeight: 26, fontWeight: "700", color: color.ink },
+  plate: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, paddingHorizontal: 16, paddingVertical: 10 },
+  headerRight: { flexDirection: "row", alignItems: "center", gap: 6 },
+  listButton: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 48, paddingHorizontal: 14, justifyContent: "center", borderRadius: 6, borderWidth: 1, borderColor: "rgba(255, 255, 255, 0.75)" },
+  listText: { fontFamily: bodyFont, fontSize: 16, lineHeight: 26, fontWeight: "600", color: color.onPaint },
   turns: { minWidth: 24, borderRadius: 4, overflow: "hidden", textAlign: "center", backgroundColor: color.yellow, fontFamily: bodyFont, fontSize: 15, lineHeight: 24, fontWeight: "700", color: color.ink },
   menuButton: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
   banner: { width: "100%", maxWidth: 720, alignSelf: "center", paddingHorizontal: 16, paddingTop: 16 },
-  shade: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(20, 40, 74, 0.55)" },
-  sheet: { position: "absolute", left: 0, right: 0, bottom: 0, width: "100%", maxWidth: 720, marginHorizontal: "auto", backgroundColor: color.surface, borderTopLeftRadius: 4, borderTopRightRadius: 4, padding: 16, paddingBottom: 32, gap: 12 },
+  shade: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(14, 30, 64, 0.6)" },
+  sheet: { position: "absolute", left: 0, right: 0, bottom: 0, maxWidth: 480, marginHorizontal: "auto", backgroundColor: color.surface, borderTopLeftRadius: 6, borderTopRightRadius: 6, boxShadow: floating, padding: 20, gap: 12 },
 });

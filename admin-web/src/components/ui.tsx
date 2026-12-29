@@ -1,6 +1,7 @@
 import { Check, Lock, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, ViewTransition, type CSSProperties } from "react";
 import type { Category, Department, Grievance } from "../lib/api";
+import { kindOf } from "../lib/kinds";
 import { AI_LABEL, formatStatusBadge, formatTimeLeft, isAutoRouted, isDone, isLate, JOURNEY, journeyStep, maybeNoComplaint, moodOf, whyHeld } from "../lib/plainEnglish";
 
 const FIELD_WORDS = { given: "Given to", started: "At work:", done: "Says it is done:" };
@@ -16,11 +17,17 @@ export function Stone({ ticket, big = false }: { ticket: Grievance; big?: boolea
   );
 }
 
+/** What kind of work it is, as a picture. The words always stand beside it. */
+export function KindIcon({ department, category, className = "" }: { department?: string; category?: string; className?: string }) {
+  const Icon = kindOf(department, category);
+  return <Icon className={`kind ${className}`} strokeWidth={2} aria-hidden="true" />;
+}
+
 const DAY = 86_400_000;
 const CAPS = { ok: "var(--color-brand-600)", near: "var(--color-amber-400)", late: "var(--color-rose-600)", done: "" };
-const ON_ROAD = 4;
+const ON_ROAD = 6;
 
-/** Every open case at the day when its promise ends. A pile of stones is a day that needs people. */
+/** Every open case stands on the road at the day when its promise ends. A pile of stones is a day that needs people. */
 export function Road({
   cases,
   nameOf,
@@ -41,43 +48,45 @@ export function Road({
   const label = (i: number) =>
     i === 0 ? "Late" : i === 1 ? "Today" : i === 8 ? "Later" : new Date(midnight + (i - 1) * DAY + DAY / 2).toLocaleDateString("en-IN", { weekday: "short" });
   return (
-    <section aria-labelledby="road-title">
-      <h2 id="road-title" className="section-title">
-        Deadlines, day by day
-      </h2>
-      <div className="mt-3 grid grid-cols-9 items-end">
-        {days.map((day, i) => (
-          <div key={i} className="flex min-h-9 flex-wrap-reverse content-start justify-center">
-            {day.slice(0, day.length > ON_ROAD ? ON_ROAD - 1 : ON_ROAD).map((g) => {
-              const time = formatTimeLeft(g);
-              const text = `${nameOf(g)}, ${g.broad_location_locality}: ${time.text}`;
-              return (
-                <button
-                  key={g.grievance_id}
-                  type="button"
-                  className="road-stone"
-                  style={{ "--cap": CAPS[time.state] } as CSSProperties}
-                  title={text}
-                  aria-label={text}
-                  onClick={() => onOpen(g)}
-                />
-              );
-            })}
-            {day.length > ON_ROAD && (
-              <button type="button" className="h-7 min-w-6 text-xs font-semibold underline underline-offset-2" aria-label={`+${day.length - ON_ROAD + 1} more`} onClick={onMore}>
-                +{day.length - ON_ROAD + 1}
-              </button>
-            )}
-          </div>
-        ))}
-        <div className="road-line col-span-9" aria-hidden="true" />
-        {days.map((day, i) => (
-          <p key={i} className="mt-2 text-center text-xs text-slate-600">
-            {label(i)}
-            <span className={`block text-base font-semibold tabular-nums ${i === 0 && day.length ? "text-rose-700" : "text-slate-900"}`}>{day.length}</span>
-          </p>
-        ))}
-      </div>
+    <section aria-labelledby="road-title" className="panel p-4 sm:p-6">
+      <header className="flex flex-wrap items-baseline justify-between gap-x-4">
+        <h2 id="road-title" className="section-title">
+          Deadlines, day by day
+        </h2>
+        <p className="text-sm text-slate-600">{cases.length} open, each stone is one complaint</p>
+      </header>
+      <ol className="mt-4 grid grid-cols-9">
+        {days.map((day, i) => {
+          const late = i === 0 && day.length > 0;
+          return (
+            <li key={i} className="flex min-w-0 flex-col justify-end">
+              <div className="road-day">
+                {day.slice(0, day.length > ON_ROAD ? ON_ROAD - 1 : ON_ROAD).map((g) => {
+                  const time = formatTimeLeft(g);
+                  const text = `${nameOf(g)}, ${g.broad_location_locality}: ${time.text}`;
+                  return (
+                    <button key={g.grievance_id} type="button" className="road-stone" style={{ "--cap": CAPS[time.state] } as CSSProperties} aria-label={text} onClick={() => onOpen(g)}>
+                      <span className={`tip ${i < 3 ? "left-0" : i > 5 ? "right-0" : ""}`} aria-hidden="true">
+                        {text}
+                      </span>
+                    </button>
+                  );
+                })}
+                {day.length > ON_ROAD && (
+                  <button type="button" className="h-7 min-w-6 text-xs font-semibold underline underline-offset-2" aria-label={`+${day.length - ON_ROAD + 1} more`} onClick={onMore}>
+                    +{day.length - ON_ROAD + 1}
+                  </button>
+                )}
+              </div>
+              <div className="road-way" aria-hidden="true" />
+              <p className="mt-2 text-center text-xs text-slate-600">
+                <span className={i === 1 ? "font-bold text-slate-900 sm:rounded-sm sm:bg-slate-800 sm:px-1.5 sm:py-0.5 sm:text-white" : ""}>{label(i)}</span>
+                <span className={`mt-0.5 block text-lg font-bold tabular-nums ${late ? "text-rose-700" : day.length ? "text-slate-900" : "font-normal text-slate-500"}`}>{day.length}</span>
+              </p>
+            </li>
+          );
+        })}
+      </ol>
     </section>
   );
 }
@@ -89,8 +98,8 @@ export function Journey({ status }: { status: string }) {
     <ol className="grid grid-cols-4 gap-1.5" aria-label="How far the case is">
       {JOURNEY.map((name, i) => (
         <li key={name} aria-current={i === at ? "step" : undefined} className="min-w-0 text-xs">
-          <span className={`block h-1.5 rounded-full ${i > at ? "bg-slate-200" : at === 3 ? "bg-emerald-600" : "bg-brand-600"}`} />
-          <span className={`mt-1.5 block ${i === at ? "font-semibold text-slate-900" : "text-slate-600"}`}>{name}</span>
+          <span className={`block h-1.5 ${i > at ? "bg-white/25" : "bg-white"}`} />
+          <span className={`mt-1.5 block ${i === at ? "font-bold" : "text-[#dce7f7]"}`}>{name}</span>
         </li>
       ))}
     </ol>
@@ -153,7 +162,10 @@ export function CaseRow({
           <span className="block text-xs">{time.unit}</span>
         </span>
         <span className="min-w-0">
-          <span className="block text-sm font-semibold leading-5">{name}</span>
+          <span className="flex items-start justify-between gap-2 text-sm font-semibold leading-5">
+            {name}
+            <KindIcon department={ticket.department_id} category={ticket.category_id} />
+          </span>
           <span className="block text-xs text-slate-600">{place}</span>
           {critical}
         </span>
@@ -169,19 +181,18 @@ export function CaseRow({
         </ViewTransition>
       </span>
       <span className="min-w-0">
-        <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span className="text-lg font-semibold leading-6 text-slate-900">{name}</span>
+        <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+          <KindIcon department={ticket.department_id} category={ticket.category_id} />
+          <span className="text-lg font-bold leading-6 text-slate-900 max-sm:w-[calc(100%-2.25rem)]">{name}</span>
           {critical}
           {maybeNoComplaint(ticket) && <span className="tag bg-amber-50 text-amber-700">Not a complaint?</span>}
         </span>
-        <span className="mt-0.5 block text-sm leading-5 text-slate-600">
-          {[
-            place,
-            department?.department_name || ticket.department_id,
-            similar > 0 ? `${similar} similar ${similar === 1 ? "report" : "reports"}` : ticket.duplicate_group_id && "similar reports",
-          ]
-            .filter(Boolean)
-            .join(" · ")}
+        <span className="mt-1 flex flex-wrap gap-x-5 text-sm leading-5 text-slate-600">
+          <span>{place}</span>
+          <span>{department?.department_name || ticket.department_id}</span>
+          {(similar > 0 || ticket.duplicate_group_id) && (
+            <span>{similar > 0 ? `${similar} similar ${similar === 1 ? "report" : "reports"}` : "Similar reports"}</span>
+          )}
         </span>
         {hidden ? (
           <span className="mt-1 flex items-center gap-1.5 text-sm leading-5 text-slate-600">
@@ -216,7 +227,7 @@ export function CaseRowsSkeleton({ rows = 5 }: { rows?: number }) {
     <div role="status" aria-label="Loading complaints" className="divide-y divide-slate-200">
       {Array.from({ length: rows }, (_, i) => (
         <div key={i} className="flex items-center gap-5 px-5 py-3.5">
-          <div className="skeleton h-19 w-17 rounded-t-full" />
+          <div className="skeleton h-22 w-16.5 rounded-t-full" />
           <div className="flex-1 space-y-3">
             <div className="skeleton h-4 w-56 max-w-full" />
             <div className="skeleton h-3 w-72 max-w-full" />
@@ -277,7 +288,7 @@ export function Toast({ toast, onClose }: { toast: ToastState | null; onClose: (
       {toast && (
         <div
           key={toast.id}
-          className="page-in pointer-events-auto flex max-w-xl items-center gap-4 rounded-lg bg-brand-950 px-4 py-3 text-sm text-white shadow-lg"
+          className="page-in pointer-events-auto flex max-w-xl items-center gap-4 rounded-lg bg-slate-900 py-2.5 pl-5 pr-3 text-sm text-white shadow-(--shadow-float)"
         >
           <span>{toast.text}</span>
           {toast.undo && (

@@ -82,7 +82,12 @@ async function visitor(name, size = DESK) {
     await page.getByLabel("Password", { exact: true }).fill(password);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
   };
-  page.menu = async () => (await page.locator("#officer-nav button").allInnerTexts()).map((text) => text.split("\n")[0].trim());
+  // The dock shows a short word, so the full name comes from the label of the button.
+  page.menu = async () => {
+    const names = await page.locator("#officer-nav button").evaluateAll((all) => all.map((b) => (b.getAttribute("aria-label") ?? b.innerText).split("\n")[0].trim()));
+    check(names.length > 0, "The menu is empty");
+    return names;
+  };
   page.done = async () => {
     check(!page.faults.length, page.faults.join("\n"));
     await context.close();
@@ -159,7 +164,6 @@ try {
     }
 
     await page.getByRole("button", { name: "Close" }).first().click(); // The other one closes the notice.
-    await page.getByRole("button", { name: "More pages" }).click();
     await page.locator("#officer-nav").getByRole("button", { name: "Logins" }).click();
     await page.getByRole("button", { name: "Make one login for each role" }).click();
     await page.getByText("Write these passwords down now").waitFor();
@@ -175,7 +179,7 @@ try {
       await page.getByLabel("Name of the person").fill(name);
       await page.getByLabel(/^Login name/).fill(username);
       await page.getByLabel("Role").selectOption(role);
-      await page.getByLabel("Department").selectOption(grievance.department_id);
+      await page.getByLabel("Department", { exact: true }).selectOption(grievance.department_id);
       await page.getByRole("button", { name: "Make the login" }).click();
       const line = shown.filter({ hasText: username });
       await line.waitFor();

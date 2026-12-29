@@ -1,3 +1,4 @@
+import { KindIcon } from "../components/ui";
 import { Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { api, type Category, type Department, type Grievance } from "../lib/api";
@@ -91,7 +92,7 @@ export function OfficersTeamsPage({
 
   return (
     <div className="space-y-6 text-sm">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="room flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="page-title">Officers and teams</h1>
           <p className="mt-1 text-sm text-slate-600">
@@ -99,7 +100,7 @@ export function OfficersTeamsPage({
           </p>
         </div>
 
-        <div className="relative">
+        <div className="relative max-sm:w-full">
           <Search className="w-3.5 h-3.5 text-slate-600 absolute left-2.5 top-1/2 -translate-y-1/2" />
           <input
             type="search"
@@ -127,8 +128,9 @@ export function OfficersTeamsPage({
           return (
             <details key={d.department_id} className="disclosure">
               <summary>
+                <KindIcon department={d.department_id} />
                 <span className="grid min-w-0 flex-1 gap-x-6 @2xl:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_8rem]">
-                  <span>{d.department_name}</span>
+                  <span className="font-bold">{d.department_name}</span>
                   <span className="font-normal text-slate-600">{d.service_scope}</span>
                   <span className={`font-normal @2xl:text-right ${openTickets.length ? "text-slate-900" : "text-slate-600"}`}>
                     <strong className="font-semibold">{openTickets.length}</strong> open
@@ -217,7 +219,7 @@ export function OfficersTeamsPage({
                     >
                       {activeAssignableTickets.map((t) => (
                         <option key={t.grievance_id} value={t.grievance_id}>
-                          {t.grievance_id} · {t.broad_location_taluka}: {t.ai_summary.slice(0, 55)}
+                          {t.grievance_id}, {t.broad_location_taluka}: {t.ai_summary.slice(0, 55)}
                         </option>
                       ))}
                     </select>

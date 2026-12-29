@@ -92,6 +92,16 @@ export function useReducedMotion(): boolean {
   return reduced;
 }
 
+/** One fact: its name on the left, the fact on the right, a line above. */
+export function Fact({ label, value }: { label: string; value: string }) {
+  return value ? (
+    <View style={styles.fact}>
+      <Text style={[ui.small, styles.factName]}>{label}</Text>
+      <Text style={[ui.strong, styles.factValue]}>{value}</Text>
+    </View>
+  ) : null;
+}
+
 /** Grey blocks the size of the real content, so nothing jumps when it arrives. */
 export function Skeleton({ height, width = "100%" }: { height: number; width?: ViewStyle["width"] }) {
   const reduced = useReducedMotion();
@@ -122,16 +132,16 @@ export function UndoRow({ text, action, onUndo }: { text: string; action: string
 const styles = StyleSheet.create({
   button: {
     minHeight: 52,
-    paddingHorizontal: 16,
+    paddingHorizontal: 20,
     paddingVertical: 10,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 4,
+    borderRadius: 6,
     borderWidth: 1,
-    borderColor: color.paint,
-    backgroundColor: "transparent",
+    borderColor: color.control,
+    backgroundColor: color.surface,
   },
-  primary: { backgroundColor: color.paint },
+  primary: { backgroundColor: color.paint, borderColor: color.paint },
   primaryPressed: { backgroundColor: color.paintPressed },
   quiet: { backgroundColor: "transparent", borderColor: "transparent", paddingHorizontal: 8 },
   pressed: { backgroundColor: color.tint },
@@ -140,6 +150,9 @@ const styles = StyleSheet.create({
   text: { fontFamily: bodyFont, fontSize: 17, lineHeight: 26, fontWeight: "600", color: color.ink, textAlign: "center" },
   textPrimary: { color: color.onPaint },
   textQuiet: { color: color.ink, textDecorationLine: "underline" },
-  notice: { borderRadius: 4, paddingHorizontal: 16, paddingVertical: 12, backgroundColor: color.tint },
+  notice: { borderRadius: 6, paddingHorizontal: 16, paddingVertical: 12, backgroundColor: color.tint },
+  fact: { flexDirection: "row", alignItems: "baseline", gap: 12, paddingVertical: 6, borderTopWidth: 1, borderTopColor: color.line },
+  factName: { width: "36%" },
+  factValue: { flex: 1 },
   undo: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, minHeight: 48 },
 });

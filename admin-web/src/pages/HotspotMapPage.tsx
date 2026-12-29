@@ -42,7 +42,7 @@ export function HotspotMapPage({ token }: HotspotMapPageProps) {
 
   return (
     <div className="space-y-6 text-sm">
-      <header>
+      <header className="room">
         <h1 className="page-title">District map</h1>
         <p className="prose-line mt-1 text-sm text-slate-600">
           Larger circles have more complaints. Red circles include an urgent or sensitive one. Protected
@@ -72,9 +72,9 @@ export function HotspotMapPage({ token }: HotspotMapPageProps) {
                   center={[t.lat, t.lng]}
                   radius={radius}
                   pathOptions={{
-                    color: hasAlert ? "#B3201E" : "#17427F",
-                    fillColor: hasAlert ? "#EEAAA5" : "#9A8D6F",
-                    fillOpacity: 0.45,
+                    color: hasAlert ? "#B3201E" : "#1A4BBF",
+                    fillColor: hasAlert ? "#FF8478" : "#62B5FF",
+                    fillOpacity: 0.55,
                   }}
                 >
                   <Popup>
@@ -97,8 +97,8 @@ export function HotspotMapPage({ token }: HotspotMapPageProps) {
                   center={[pin.lat, pin.lng]}
                   radius={5}
                   pathOptions={{
-                    color: "#17427F",
-                    fillColor: "#FFB400",
+                    color: "#0E1E40",
+                    fillColor: "#FFC533",
                     fillOpacity: 0.9,
                   }}
                 >
@@ -106,7 +106,7 @@ export function HotspotMapPage({ token }: HotspotMapPageProps) {
                     <div className="text-xs space-y-1">
                       <div className="whitespace-nowrap font-semibold">{pin.grievance_id}</div>
                       <div>
-                        {pin.category_id} · {pin.locality}
+                        {pin.category_id}, {pin.locality}
                       </div>
                       <div>Status: {pin.status}</div>
                     </div>

@@ -4,22 +4,22 @@ import { useAuth } from "../lib/auth";
 
 function Frame({ children }: { children: ReactNode }) {
   return (
-    <main className="grid max-lg:grid-rows-[auto_1fr] min-h-dvh lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+    <main className="grid min-h-dvh max-lg:grid-rows-[auto_1fr] lg:grid-cols-2">
       {/* The map from the citizens' front page: the district that this office answers to. */}
-      <section className="relative overflow-hidden bg-brand-900 px-6 py-6 text-white lg:px-12 lg:py-10">
+      <section className="relative overflow-hidden bg-plate px-6 pb-7 pt-6 text-white lg:px-14 lg:py-12">
         <img
           src="/map.webp"
           alt=""
-          className="absolute -bottom-[1%] right-0 h-[70%] w-auto max-w-none max-lg:hidden"
+          className="absolute -bottom-[1%] right-6 h-[68%] w-auto max-w-none max-lg:hidden"
         />
         <div className="relative">
           <img src="/word.svg" alt="Nivaran" width={140} height={46} className="h-11 w-auto lg:h-14" />
-          <p className="mt-4 text-[1.375rem] font-semibold leading-[1.5] lg:mt-12 lg:max-w-[14ch] lg:text-[2.5rem] lg:leading-[1.35]" lang="mr">
+          <p className="mt-4 text-[1.375rem] font-bold leading-[1.5] lg:mt-12 lg:max-w-[14ch] lg:text-[2.5rem] lg:leading-[1.35]" lang="mr">
             प्रत्येक तक्रारीला उत्तर मिळते.
           </p>
         </div>
       </section>
-      <section className="grid place-items-center px-6 py-8">
+      <section className="grid px-6 py-10 lg:place-items-center">
         <div className="w-full max-w-sm">{children}</div>
       </section>
     </main>
@@ -56,7 +56,7 @@ export function SignInPage() {
           value={username}
           onChange={(event) => setUsername(event.target.value)}
           aria-describedby={error ? "login-error" : undefined}
-          className="field"
+          className="field min-h-12"
         />
         <label htmlFor="officer-password" className="label mt-4">
           Password
@@ -69,14 +69,14 @@ export function SignInPage() {
           value={password}
           onChange={(event) => setPassword(event.target.value)}
           aria-describedby={error ? "login-error" : undefined}
-          className="field"
+          className="field min-h-12"
         />
         {error && (
           <p id="login-error" role="alert" className="mt-2 text-sm text-rose-700">
             {error}
           </p>
         )}
-        <button type="submit" disabled={loading || !username.trim() || !password} className="btn btn-primary mt-6 w-full">
+        <button type="submit" disabled={loading || !username.trim() || !password} className="btn btn-primary mt-6 min-h-12 w-full text-base">
           {loading ? "Signing in" : "Sign in"}
         </button>
         <p className="mt-6 text-sm text-slate-600">

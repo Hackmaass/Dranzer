@@ -1,11 +1,28 @@
 # Design
 
-Nivaran looks like a careful public service: white pages, one typeface, thin lines, and one blue for everything that can be
-pressed. It has one picture, a relief model of the real Nanded district, and the picture always says something: where complaints
-are, where one of them is now, what is fixed. Nothing else decorates a page. The tokens live in `citizen-app/src/theme.ts`;
+Nivaran looks like the things a district already trusts: the blue enamel plate on a street corner and the stone beside the road.
+Flat paint, one deep blue, square-cut white sheets, one typeface. It is formal, but not pale: the colours that mean something are
+at full strength, and nothing else has a colour. The front page has the district itself as a relief model, and the model always
+says something: where complaints are, where one of them is now, what is fixed. The tokens live in `citizen-app/src/theme.ts`;
 change them there, not in a screen.
 
 The officer dashboard uses the same tokens (`admin-web/src/index.css`).
+
+## Not here
+
+These make an interface look generated, and they were taken out on purpose. Do not bring them back.
+
+- Gradients and washes behind a page, shadows under things that do not float, glass.
+- Pills and very round corners. Everything has one corner of 6 px, a tag 4 px.
+- Rows of equal number cards, ring charts and gauges. A number stands in a sentence or in a bar that shows its share.
+- A picture in a coloured tile, and a different colour for each kind of work.
+- Bars that float above the page. Every bar is attached to an edge.
+- Small facts strung together with dots. They stand apart, or a comma joins them.
+
+## The plate
+
+`Plate` in the citizen app, `.plate` in the dashboard: flat `#143A82` with a thin white line inside its edge, words in white. It
+is for a name that a person looks for: the open case, and the six common problems on the citizen's first screen. Not for panels.
 
 ## The logo
 
@@ -28,22 +45,30 @@ in the officer's list and on the case page.
 | Red | The day has passed |
 | Green | The citizen said yes |
 
-The cap shows the deadline only. Danger is a separate red "Critical" tag, always with a word and a sign, never colour alone.
+On a plate the stone has a white rim, or a blue cap is lost on the blue. The cap shows the deadline only. Danger is a separate red "Critical" tag, always with a word and a sign, never colour alone.
 
 ## Colour
 
 | Use | Value |
 |---|---|
-| Blue: buttons, links, header of the app, the person's own words | `#17427F` (`paint`), pressed `#10325F` |
-| Ink: text | `#14284A`, quiet text `#47546A` |
-| Page, surface, thin lines | `#F3F5F8`, `#FFFFFF`, `#D3DAE4` |
-| Yellow: something waits for you, a near day | `#FFB400` |
+| Blue: the main button, the person's own words, steps that are done, focus | `#1650C8` (`paint`), pressed `#103C96` |
+| Plate blue: the bar at the side and on top, the plate | `#143A82` (`room`) |
+| Ink: text | `#0E1E40`, quiet text `#34435F` |
+| Page, panels, thin lines | `#DFE8F6`, `#FFFFFF`, `#CDDBF0` |
+| Gold: something waits for you, a near day | `#F0B429` |
 | Late, done | `#B3201E`, `#1E7A46` |
+| The four states: waiting, going on, late, fixed | `#F0B429` with ink text; `#1650C8`, `#B3201E`, `#1E7A46` with white text |
 
-Blue is the cap of a city or district road's stone in India. Yellow, red and green are states, never decoration and never a
-button. There is no gradient. Corners are 4 px.
+- Gold, red and green are states, never a button. A state has one colour everywhere: its part of the line on the
+  overview, the head of its part in a list, its stone.
+- The picture of a kind of work (water, light, roads) has no colour of its own: blue on white, white on a plate. The words always
+  stand beside it. The table is `src/kinds.ts` in the citizen app and `src/lib/kinds.ts` in the dashboard; keep the two the same.
+- The page is one flat colour. A sheet is white, without a line or a shadow. Only what opens above the page has a shadow. No sheet
+  stands inside a sheet.
+- Charts are straight bars. Red is late, blue is in time. How complaints stand uses `#1650C8`, `#0F9D7C` and `#D99A00`, checked for
+  colour-blind readers. The name and the number stand beside every part.
 
-Text has a contrast of at least 4.5 to 1. Text on yellow is ink, never white.
+Text has a contrast of at least 4.5 to 1. Text on gold is ink, never white.
 
 ## Type
 
@@ -58,6 +83,7 @@ buttons. The Android app uses the phone's own letters.
 - Movement shows where something came from: the stone in the row becomes the stone of the case, a new complaint slides into
   the officer's list, the four steps fill, the bars show the person's own voice.
 - Keys move nothing on the screen. An officer who presses J forty times waits for nothing.
+- The front page opens and ends on deep blue; the steps between stand on a light page, and the ground changes softly.
 - The front page has one scene (three.js): the map. Scrolling flies the camera: the whole district, a street light in Kinwat, the
   office in Nanded, the real road back, Kinwat again, the hotspots of one kind of problem, and the whole district fixed. The card
   with the days goes with the complaint. The page scrolls as always; only the picture follows. See `citizen-app/src/landing/`;
@@ -80,12 +106,24 @@ buttons. The Android app uses the phone's own letters.
 Short sentences that a person would say aloud. In Marathi and Hindi first, then English. Every picture has a word beside it.
 Buttons say what happens. The front page says that this is a prototype with sample data; keep that line.
 
+## How a page is built
+
+- The title stands on the page itself, with the search and the one button that belongs to it beside it. Then the filters as
+  words with a line under the chosen one. Then the list.
+- A row in a list always has the same order: the stone, the picture of the work, its name, the place, then how it stands.
+- Facts stand in ruled rows: the name of the fact on the left, the fact on the right (`Fact` in the citizen app).
+
 ## The officer dashboard
 
+- All pages stand in one bar at the left: the daily ones first, then the others. On a phone three pages and "More" stand at the
+  bottom, and "More" opens a sheet with all of them.
+- The overview starts with one line: waiting, being worked on, fixed. Each part is as wide as its share and opens its list. Below it
+  one sentence says how many are late or may run late.
+- Then the deadlines as a road: each open complaint is a stone at its day.
 - One filled blue button on a page: the next thing to do. On a case it stays at the bottom, with the reason beside it.
 - After a decision the same place offers the next complaint, or says that nothing else waits.
 - Lists start with what waits for the officer. Beside an open case the list stays on wide screens.
-- Pages that are not needed every day are under "More pages". Details of a case are folded until somebody asks.
+- Details of a case are folded until somebody asks.
 - Logs and old cases are rows with three parts (`.record`): which case, what happened, who and how it ended. On a narrow panel
   the parts stand below each other. No table that has to be pushed sideways.
 - Every day and time is written by `formatDay` and `formatTime`: 28 Dec, 3:57 pm.
@@ -110,4 +148,5 @@ Buttons say what happens. The front page says that this is a prototype with samp
 | Small stones | Drawn in code for this project: `node citizen-app/scripts/landing/bake.mjs` |
 | Borders, rivers, roads | OpenStreetMap contributors, Open Database Licence, by `citizen-app/scripts/landing/map.py` |
 | Hills | NASA SRTM, from the open Terrain Tiles on AWS, by the same script |
+| The district under the counts | The same open data, by `citizen-app/scripts/landing/rooms.py` |
 | Still of the map | Taken from the front page: `public/landing/map.webp`, `admin-web/public/map.webp` |

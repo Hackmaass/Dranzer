@@ -179,9 +179,9 @@ export function CaseDetailPage({
     // The list already knows what this is, so its stone and name are here at once.
     if (!listed) return <div className="p-4 lg:p-8"><PageSkeleton /></div>;
     return (
-      <div className="space-y-6 px-4 py-4 lg:px-8 lg:py-6">
+      <div className="space-y-6 px-4 pb-6 pt-1 lg:pl-6 lg:pr-0">
         <div className="min-h-10" />
-        <header className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-6">
+        <header className="plate grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-6">
           <BigStone ticket={listed} />
           <h1 className="page-title">{categories.find((c) => c.category_id === listed.category_id)?.subcategory || listed.category_id}</h1>
         </header>
@@ -319,7 +319,7 @@ export function CaseDetailPage({
 
   return (
     <div className="@container flex min-h-dvh flex-col max-lg:min-h-[calc(100dvh-3.5rem)]">
-      <div className="flex-1 space-y-6 px-4 py-4 lg:px-8 lg:py-6">
+      <div className="flex-1 space-y-5 px-4 pb-6 pt-3 lg:px-6">
       <div className="flex items-center justify-between gap-2">
         <button type="button" className="btn btn-quiet -ml-2" onClick={onBack}>
           <span className="xl:hidden">Back to complaints</span>
@@ -335,16 +335,18 @@ export function CaseDetailPage({
         </div>
       </div>
 
-      <header className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-5 sm:gap-x-6">
+      <header className="plate grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-5 sm:gap-x-6">
         <BigStone ticket={g} />
         <div className="min-w-0">
-          <h1 className="page-title max-sm:text-[1.75rem] max-sm:leading-9">{cat?.subcategory || g.category_id}</h1>
-          <p className="mt-1 text-sm text-slate-600">
-            {g.broad_location_locality}, {g.broad_location_taluka} · {g.grievance_id} · filed {formatTime(g.created_at)}
+          <h1 className="page-title">{cat?.subcategory || g.category_id}</h1>
+          <p className="mt-1 flex flex-wrap gap-x-5 text-sm">
+            <span>{g.broad_location_locality}, {g.broad_location_taluka}</span>
+            <span className="whitespace-nowrap">{g.grievance_id}</span>
+            <span>Filed {formatTime(g.created_at)}</span>
           </p>
           {/* Only what is out of the ordinary. The state itself stands in the four steps below. */}
           <div className="mt-2 flex flex-wrap gap-2 empty:hidden">
-            {critical && <span className="tag bg-rose-50 font-semibold text-rose-700">{priorityLabel(g.priority)}</span>}
+            {critical && <span className="tag bg-white text-rose-700">{priorityLabel(g.priority)}</span>}
             {["Disputed", "Escalated"].includes(g.status) && <span className={`tag ${badge.className}`}>{badge.label}</span>}
             {late && time.state === "ok" && <span className={`tag ${late.className}`}>{late.label}</span>}
             {isProtected && (
@@ -357,8 +359,8 @@ export function CaseDetailPage({
         </div>
       </header>
 
-      <div className="grid items-start gap-6 @5xl:grid-cols-[minmax(0,1fr)_22rem]">
-        <div className="min-w-0 space-y-6">
+      <div className="grid items-start gap-5 @min-[52rem]:grid-cols-[minmax(0,1fr)_18rem] @5xl:grid-cols-[minmax(0,1fr)_22rem]">
+        <div className="min-w-0 space-y-5">
           {maybeNoComplaint(g) && (
             <p className="rounded-xl bg-amber-50 p-5 text-sm text-amber-900">
               <strong className="font-semibold">Not a complaint? </strong>
@@ -535,7 +537,7 @@ export function CaseDetailPage({
                 {dossier.audit_logs.map((entry) => (
                   <li key={entry.id}>
                     <p className="text-slate-600">
-                      {formatTime(entry.created_at)} · {entry.agent_or_user_name}
+                      {formatTime(entry.created_at)}, {entry.agent_or_user_name}
                     </p>
                     <p className="prose-line">{entry.decision_summary}</p>
                   </li>
@@ -545,7 +547,7 @@ export function CaseDetailPage({
               <ul className="mt-2 space-y-2">
                 {dossier.work_orders.map((w) => (
                   <li key={w.work_order_id}>
-                    {formatTime(w.created_at)} ·{" "}
+                    {formatTime(w.created_at)},{" "}
                     {w.webhook_payload?.sent_by === "email" && w.dispatch_status === "DELIVERED"
                       ? "Emailed to the department"
                       : delivery(w.dispatch_status)}
@@ -575,7 +577,7 @@ export function CaseDetailPage({
                 <ul className="mt-2 space-y-2">
                   {dossier.notifications.map((n) => (
                     <li key={n.id}>
-                      {formatChannel(n.channel, n.message_body)} · {delivery(n.status)}
+                      {formatChannel(n.channel, n.message_body)}, {delivery(n.status)}
                       <span className="block text-slate-600">{n.message_body}</span>
                     </li>
                   ))}
@@ -770,10 +772,9 @@ export function CaseDetailPage({
       </div>
       </div>
 
-      <section className="decide lg:px-8" aria-label="Your decision">
+      <section className="decide" aria-label="Your decision">
         <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
           <p className="prose-line flex items-baseline gap-2 text-sm">
-            {step && <span className="size-2.5 shrink-0 rounded-xs bg-amber-400" aria-hidden="true" />}
             <span>{situation}</span>
           </p>
         </div>

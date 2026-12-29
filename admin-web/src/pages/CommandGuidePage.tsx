@@ -70,7 +70,7 @@ const RULES: Array<[string, string]> = [
 export function CommandGuidePage({ categoriesCount, departmentsCount, onNavigateTab }: CommandGuidePageProps) {
   return (
     <div className="max-w-3xl space-y-10">
-      <header>
+      <header className="room">
         <h1 className="page-title">How this works</h1>
         <p className="mt-1 text-sm text-slate-600">Five steps from a new complaint to a confirmed repair.</p>
       </header>
@@ -78,11 +78,11 @@ export function CommandGuidePage({ categoriesCount, departmentsCount, onNavigate
       <ol className="panel divide-y divide-slate-200">
         {STEPS.map((step, i) => (
           <li key={step.title} className="flex gap-4 p-6">
-            <span className="grid size-8 shrink-0 place-items-center rounded-full bg-brand-100 text-sm font-semibold text-brand-800">
+            <span className="w-8 shrink-0 text-[2rem] font-bold leading-8 tabular-nums text-brand-600">
               {i + 1}
             </span>
             <div>
-              <h2 className="font-semibold">{step.title}</h2>
+              <h2 className="text-lg font-bold">{step.title}</h2>
               <p className="mt-1 text-sm text-slate-700">{step.text}</p>
               <button type="button" className="btn btn-quiet -ml-2 mt-1" onClick={() => onNavigateTab(step.tab)}>
                 {step.link}

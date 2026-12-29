@@ -11,18 +11,20 @@ interface DeskPageProps {
   categories: Category[];
   departments: Department[];
   onSelectTicket: (ticket: Grievance) => void;
-  onOpenFilteredQueue: (filter: { deptId?: string; search?: string }) => void;
+  onOpenFilteredQueue: (filter: { dept?: string; search?: string }) => void;
 }
 
 interface Pile {
   title: string;
   help: string;
   test: (g: Grievance) => boolean;
+  /** Without one the pile waits for this officer. */
+  state?: "late" | "working";
 }
 
 const has = (g: Grievance, ...rules: string[]) => rules.some((rule) => g.policy_gate_reason.includes(rule));
-const LATE: Pile = { title: "Late, or soon late", help: "Ask what is holding the work up.", test: isLate };
-const AT_WORK: Pile = { title: "Work is going on", help: "Nothing to do now.", test: (g) => g.status === "In Progress" };
+const LATE: Pile = { state: "late", title: "Late, or soon late", help: "Ask what is holding the work up.", test: isLate };
+const AT_WORK: Pile = { state: "working", title: "Work is going on", help: "Nothing to do now.", test: (g) => g.status === "In Progress" };
 
 /** Every open case lies on the first pile that fits. */
 const PILES: Partial<Record<Role, Pile[]>> = {
@@ -96,14 +98,14 @@ export function DeskPage({
 
   return (
     <div className="space-y-8">
-      <header>
+      <header className="room">
         <h1 className="page-title">{place}</h1>
         <p className="mt-1 min-h-6 text-sm text-slate-600">
           {!loading && (
             <>
               {open.length} open {open.length === 1 ? "complaint" : "complaints"}
               {waiting > 0 && `, ${waiting} waiting for an officer`}
-              {late > 0 && <strong className="font-semibold text-amber-700">, {late} late or soon late</strong>}
+              {late > 0 && <strong className="font-bold text-rose-700">, {late} late or soon late</strong>}
             </>
           )}
         </p>
@@ -129,11 +131,11 @@ export function DeskPage({
           ) : (
             piles.map((pile) => (
               <section key={pile.title} className="panel @container overflow-hidden" aria-label={pile.title}>
-                <div className="border-b border-slate-200 px-5 py-4">
-                  <h2 className="font-semibold">
+                <div className="px-5 py-3.5" data-paint={pile.state ?? "waiting"}>
+                  <h2 className="text-lg font-bold">
                     {pile.title} ({pile.cases.length})
                   </h2>
-                  <p className="text-sm text-slate-600">{pile.help}</p>
+                  <p className="text-sm">{pile.help}</p>
                 </div>
                 <div className="divide-y divide-slate-200">
                   {pile.cases.slice(0, 5).map((g) => (
@@ -158,14 +160,14 @@ export function DeskPage({
           )}
         </div>
 
-        <aside className="space-y-8">
+        <aside className="space-y-5">
           {isDepartment && officer.department_id && (
             <FieldTeam token={token} departmentId={officer.department_id} version={queue} />
           )}
           {!isDepartment && (
             <Counts
               title="Open cases by department"
-              rows={count(open, (g) => g.department_id).map(([id, n]) => [deptMap.get(id)?.department_name ?? id, n, () => onOpenFilteredQueue({ deptId: id })])}
+              rows={count(open, (g) => g.department_id).map(([id, n]) => [deptMap.get(id)?.department_name ?? id, n, () => onOpenFilteredQueue({ dept: id })])}
             />
           )}
           <Counts
@@ -190,8 +192,8 @@ function count(cases: Grievance[], key: (g: Grievance) => string): Array<[string
 
 function Counts({ title, rows }: { title: string; rows: Array<[string, number, () => void]> }) {
   return (
-    <section>
-      <h2 className="text-base font-semibold">{title}</h2>
+    <section className="panel p-5">
+      <h2 className="text-base font-bold">{title}</h2>
       {rows.length === 0 ? (
         <p className="mt-2 text-sm text-slate-600">No open cases.</p>
       ) : (
@@ -228,8 +230,8 @@ function FieldTeam({ token, departmentId, version }: { token: string; department
   }, [token, departmentId, version]);
   if (!team) return null;
   return (
-    <section>
-      <h2 className="text-base font-semibold">Your field workers</h2>
+    <section className="panel p-5">
+      <h2 className="text-base font-bold">Your field workers</h2>
       {team.length === 0 ? (
         <p className="mt-2 text-sm text-slate-600">There are none yet. The head of the district can make a login for them.</p>
       ) : (

@@ -18,7 +18,7 @@ import { exportQueueBriefCsv, isLate, needsOfficerDecision } from "./lib/plainEn
 import { CommandOverviewPage } from "./pages/CommandOverviewPage";
 import { DeskPage } from "./pages/DeskPage";
 import { MyWorkPage } from "./pages/MyWorkPage";
-import { inOrder, QueuePage } from "./pages/QueuePage";
+import { filterQueue, inOrder, QueuePage } from "./pages/QueuePage";
 import { FirstPasswordPage, SignInPage } from "./pages/SignInPage";
 
 const AuditLogsPage = lazy(() => import("./pages/AuditLogsPage").then((m) => ({ default: m.AuditLogsPage })));
@@ -69,8 +69,6 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
   );
   const [loaded, setLoaded] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [queueDeptFilter, setQueueDeptFilter] = useState("");
-  const [queueSearchFilter, setQueueSearchFilter] = useState("");
   const [cases, setQueue] = useState<Grievance[]>([]);
   const queue = useMemo(() => inOrder(cases), [cases]);
   const [shownIds, setShownIds] = useState<string[]>([]);
@@ -138,8 +136,7 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
       setQueue([]);
       setLoaded(false);
       setLoadFailed(false);
-      setQueueDeptFilter("");
-      setQueueSearchFilter("");
+      filterQueue({});
       setToast(null);
       setRefreshing(false);
       setRunningDemo(false);
@@ -196,16 +193,11 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
   }, [token, sessionId, getActiveToken, isSessionCurrent, notify]);
 
   const handleSelectTab = (tab: AdminTab) => {
-    if (tab !== "queue") {
-      setQueueDeptFilter("");
-      setQueueSearchFilter("");
-    }
     goTo(tab);
   };
 
-  const handleOpenFilteredQueue = (filter: { deptId?: string; search?: string }) => {
-    setQueueDeptFilter(filter.deptId || "");
-    setQueueSearchFilter(filter.search || "");
+  const handleOpenFilteredQueue = (filters: Parameters<typeof filterQueue>[0]) => {
+    filterQueue(filters);
     goTo("queue");
   };
 
@@ -341,8 +333,6 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
       loading={!loaded}
       categories={categories}
       departments={departments}
-      initialDeptFilter={queueDeptFilter}
-      initialSearch={queueSearchFilter}
       openId={activeTicketId ?? undefined}
       onSelectTicket={(g) => openCase(g.grievance_id)}
       onShown={setShownIds}
@@ -370,10 +360,10 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
         setQueue([]);
       }}
     >
-      <div className={activeTicketId ? "xl:grid xl:grid-cols-[20rem_minmax(0,1fr)]" : ""}>
+      <div className={activeTicketId ? "xl:grid xl:grid-cols-[19rem_minmax(0,1fr)]" : ""}>
       {/* On a wide screen the list stays beside the case, so the next one is one click away. */}
       {activeTicketId && (
-        <div className="hidden border-r border-slate-300 xl:sticky xl:top-0 xl:block xl:h-dvh xl:overflow-y-auto">
+        <div className="hidden border-r border-slate-300 bg-white xl:sticky xl:top-0 xl:block xl:h-dvh xl:overflow-y-auto">
           {list}
         </div>
       )}

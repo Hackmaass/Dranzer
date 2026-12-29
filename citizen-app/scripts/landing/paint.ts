@@ -33,5 +33,5 @@ export function stones(w = 246, h = 330) {
     c.restore();
     return el;
   };
-  return { blue: draw("#17427f"), yellow: draw("#ffb400"), red: draw("#b3201e"), green: draw("#1e7a46") };
+  return { blue: draw("#1b4da6"), yellow: draw("#f0b429"), red: draw("#b3201e"), green: draw("#1e7a46") };
 }

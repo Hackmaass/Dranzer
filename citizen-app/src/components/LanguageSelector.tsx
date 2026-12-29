@@ -38,9 +38,9 @@ export function LanguageSelector({
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: "row", alignSelf: "stretch", gap: 8 },
-  option: { flex: 1, minHeight: 52, paddingHorizontal: 8, alignItems: "center", justifyContent: "center", borderRadius: 4, borderWidth: 1, borderColor: color.paint },
-  active: { backgroundColor: color.paint },
+  row: { flexDirection: "row", alignSelf: "stretch", borderWidth: 1, borderColor: color.control, borderRadius: 6, overflow: "hidden" },
+  option: { flex: 1, minHeight: 48, paddingHorizontal: 8, alignItems: "center", justifyContent: "center", backgroundColor: color.surface },
+  active: { backgroundColor: color.room },
   text: { fontFamily: bodyFont, fontSize: 18, lineHeight: 28, color: color.ink, fontWeight: "500" },
   textActive: { color: color.onPaint, fontWeight: "600" },
 });
