@@ -87,10 +87,10 @@ def _ask_the_others(repo: DatabaseRepository, case: dict[str, Any]) -> None:
 
 def pass_claim(repo: DatabaseRepository, case: dict[str, Any], note: str, *, others: bool = True) -> dict[str, Any] | None:
     """The department's report counts: the citizen is asked to confirm. None when the case has changed since.
-    Run it in a transaction. Also None while another department still has a required task."""
-    from app.extensions.tasks import open_tasks
+    Run it in a transaction. Also None while a required task is open or the photo is doubtful."""
+    from app.extensions.join import must_wait
 
-    if open_tasks(repo, case["grievance_id"]):
+    if must_wait(repo, case["grievance_id"]):
         return None
     updated = repo.update_grievance(
         case["grievance_id"],

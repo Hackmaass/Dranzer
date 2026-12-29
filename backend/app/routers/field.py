@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from app.agents import case_officer
 from app.config import Settings, get_settings
 from app.db import DatabaseRepository, get_repo
+from app.extensions.join import review_photo
 from app.routers.grievances import CHANGED, after_photo, as_read
 from app.schemas import FieldCase, FieldDone, FieldWorkerRequest, OfficerCaseOut
 from app.security import AuthenticatedUser, require_field_worker, require_officer, scrub_pii
@@ -161,6 +162,7 @@ def report_done(
     now, note = datetime.now(timezone.utc).isoformat(), scrub_pii(body.note)
     started = (case.get("field_work") or {}).get("started_at") or now
     with after_photo(repo, cfg, case, body.after_attachment_id, worker, language) as (photo_id, photo):
+        review_photo(repo, case, photo_id)
         case = _save(
             repo, case, worker, {"started_at": started, "done_at": now, "note": note},
             action="FIELD_DONE", summary=note, message=f"{worker.display_name} says the work on {grievance_id} is done.",
