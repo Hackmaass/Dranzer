@@ -7,15 +7,23 @@ from typing import Any
 
 from app.config import Settings
 from app.db import DatabaseRepository
-from app.services.audit_service import record_audit_event
+from app.services import ai_log
+from app.services.audit_service import record_audit_event, record_audit_events
 from app.services.event_bus import get_event_bus
 from app.services.field_work import NOBODY
+from app.services.holds import is_private, waits_for_supervisor
 from app.services.notification_service import dispatch_citizen_notification
 from app.services.stages import FIXED_STATUSES as FIXED_STATUSES
 from app.services.update_calls import call_by_itself
 from app.services.webhook_service import COMPLETED, HELD, REPLACED, active_work_orders, dispatch_department_work_order
 
 MAX_DISPUTES = 5
+# What another person who reported the same problem reads. Never the note itself: it can name somebody.
+ALSO_REPAIRED = {
+    "en": "Another person reported the same problem near you. The work there is reported as done. Please check your place too.",
+    "mr": "तुमच्या जवळची हीच समस्या दुसऱ्या व्यक्तीनेही नोंदवली होती. तिथले काम झाल्याचे कळवले आहे. कृपया तुमच्या ठिकाणीही पाहा.",
+    "hi": "आपके पास की यही समस्या किसी और ने भी दर्ज कराई थी। वहाँ का काम पूरा होने की सूचना मिली है। कृपया अपनी जगह भी देख लें।",
+}
 
 
 class LifecycleError(ValueError):
@@ -32,7 +40,49 @@ def check_officer_change(new_status: str, resolution_text: str | None) -> None:
         raise LifecycleError("Write what was done before marking the case as resolved.")
 
 
-def pass_claim(repo: DatabaseRepository, case: dict[str, Any], note: str) -> dict[str, Any] | None:
+def _linked(repo: DatabaseRepository, case: dict[str, Any]) -> list[dict[str, Any]]:
+    """The other reports of the same problem, unless an officer said that they are separate problems."""
+    group_id = str(case.get("duplicate_group_id") or "")
+    group = next((g for g in repo.list_duplicate_groups() if str(g["group_id"]) == group_id), None) if group_id else None
+    if not group or group["status"] == "DISMISSED":
+        return []
+    return [
+        other for row in group["tickets"]
+        if row["grievance_id"] != case["grievance_id"] and (other := repo.get_grievance(row["grievance_id"]))
+    ]
+
+
+def said_by_reporters(repo: DatabaseRepository, case: dict[str, Any]) -> dict[str, int]:
+    """How the people who reported this problem answered "Is it really fixed?"."""
+    status = [row["status"] for row in (case, *_linked(repo, case))]
+    return {"reports": len(status), "fixed": status.count("Closed"), "not_fixed": status.count("Disputed")}
+
+
+def _ask_the_others(repo: DatabaseRepository, case: dict[str, Any]) -> None:
+    """The work is reported as done, so everybody who reported the problem is asked whether it is really fixed.
+    Each case stays its own: one answer never closes or reopens another. Run it in the same transaction."""
+    if is_private(case) or waits_for_supervisor(case):
+        return
+    for other in _linked(repo, case):
+        if (
+            other["status"] in FIXED_STATUSES | {"Closed", "Disputed"}  # Asked already, or waiting for an officer.
+            or other["department_id"] != case["department_id"] or is_private(other) or waits_for_supervisor(other)
+        ):
+            continue
+        language = str(other.get("original_language") or "en")
+        updated = pass_claim(repo, other, ALSO_REPAIRED.get(language, ALSO_REPAIRED["en"]), others=False)
+        record_audit_events(repo, other["grievance_id"], [ai_log.line(
+            ai_log.ACTION, "LINKED_REPORTER_ASKED",
+            f"The work on {case['grievance_id']} is reported as done. This is a report of the same problem, so I ask this "
+            "citizen too whether it is really fixed. Only they can close this case.",
+            model=ai_log.RULES, rule="EVERY_REPORTER_IS_ASKED",
+        )])
+        repo.after_commit(lambda now=updated: get_event_bus().publish_grievance_event(
+            "grievance_updated", now, f"The citizen of {now['grievance_id']} is asked too whether it is really fixed."
+        ))
+
+
+def pass_claim(repo: DatabaseRepository, case: dict[str, Any], note: str, *, others: bool = True) -> dict[str, Any] | None:
     """The department's report counts: the citizen is asked to confirm. None when the case has changed since.
     Run it in a transaction."""
     updated = repo.update_grievance(
@@ -51,9 +101,11 @@ def pass_claim(repo: DatabaseRepository, case: dict[str, Any], note: str) -> dic
             repo,
             grievance_id=case["grievance_id"],
             status="Resolved",
-            identity_hiding=False,
+            identity_hiding=bool(case["identity_hiding"]),
             department_name=department["department_name"] if department else case["department_id"],
         )
+    if updated and others:
+        _ask_the_others(repo, updated)
     return updated
 
 
@@ -106,6 +158,7 @@ def after_officer_change(repo: DatabaseRepository, cfg: Settings, case: dict[str
         decision_summary=note or f"Status updated to {new_status}.",
     )
     if new_status == "Resolved":
+        _ask_the_others(repo, case)
         repo.after_commit(lambda: call_by_itself(repo, cfg, case))  # "Is it really fixed?"
 
 

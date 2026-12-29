@@ -55,6 +55,14 @@ export function formatStatusBadge(status: string): { label: string; className: s
   }
 }
 
+/** After a repair everybody who reported the problem is asked. What did they say? Empty while nobody was asked. */
+export function formatAnswers(group: { status: string; tickets: Array<{ status: string }> }): string {
+  const count = (status: string) => group.tickets.filter((t) => t.status === status).length;
+  const [yes, no, open] = [count("Closed"), count("Disputed"), count("Resolved")];
+  if (group.status === "DISMISSED" || group.tickets.length < 2 || !(yes + no + open)) return "";
+  return `Is it really fixed? ${yes} said yes, ${no} said no, ${open} not answered yet.`;
+}
+
 export interface TimeLeft {
   text: string;
   className: string;

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { LoadFailed, PageSkeleton } from "../components/ui";
 import { api, type Category, type DuplicateGroup } from "../lib/api";
-import { formatStatusBadge, formatDay } from "../lib/plainEnglish";
+import { formatAnswers, formatStatusBadge, formatDay } from "../lib/plainEnglish";
 
 interface DuplicatesPageProps {
   token: string;
@@ -109,6 +109,7 @@ export function DuplicatesPage({
                     {[group.broad_location_locality, group.broad_location_taluka].filter(Boolean).join(", ")} ·{" "}
                     {group.tickets.length} complaints
                   </p>
+                  {formatAnswers(group) && <p className="mt-2 text-sm font-semibold">{formatAnswers(group)}</p>}
                   {!waiting && (
                     <p className="mt-2 text-sm font-semibold">
                       {group.status === "CONFIRMED" ? "Marked as the same problem" : "Marked as separate problems"}

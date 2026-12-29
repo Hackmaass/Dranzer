@@ -3,7 +3,7 @@ import { AuthenticatedMediaImage } from "../components/AuthenticatedMediaImage";
 import { AgentTalk, ContactCitizen, FieldWork, InShort, WriteOutside } from "../components/CaseParts";
 import { Journey, PageSkeleton, priorityLabel, Stone } from "../components/ui";
 import { api, type Category, type Department, type FullTicketDossier, type Grievance, type May, type Officer } from "../lib/api";
-import { AI_LABEL, buildTeamDirectory, explainPolicyInPlainEnglish, formatChannel, formatDelivery, formatLanguagePlain, formatStatusBadge, formatTimeLeft, isDone, lateAlert, maybeNoComplaint, moodOf, whyHeld, formatTime } from "../lib/plainEnglish";
+import { AI_LABEL, buildTeamDirectory, explainPolicyInPlainEnglish, formatAnswers, formatChannel, formatDelivery, formatLanguagePlain, formatStatusBadge, formatTimeLeft, isDone, lateAlert, maybeNoComplaint, moodOf, whyHeld, formatTime } from "../lib/plainEnglish";
 
 interface CaseDetailPageProps {
   grievanceId: string;
@@ -428,6 +428,9 @@ export function CaseDetailPage({
           <section className="panel divide-y divide-slate-200" aria-label="More about this case">
             {dossier.duplicate_cluster && (
               <Disclosure title="Similar reports nearby" note={`${Math.max(0, dossier.duplicate_cluster.tickets.length - 1)} more`}>
+                {formatAnswers(dossier.duplicate_cluster) && (
+                  <p className="font-semibold">{formatAnswers(dossier.duplicate_cluster)}</p>
+                )}
                 <ul className="divide-y divide-slate-200">
                   {dossier.duplicate_cluster.tickets.map((t) => (
                     <li key={t.grievance_id}>
@@ -441,6 +444,7 @@ export function CaseDetailPage({
                           {t.grievance_id}
                           {t.grievance_id === g.grievance_id && " (this case)"}
                         </span>
+                        <span className={`tag ml-2 ${formatStatusBadge(t.status).className}`}>{formatStatusBadge(t.status).label}</span>
                         <span className="block">{t.ai_summary}</span>
                       </button>
                     </li>

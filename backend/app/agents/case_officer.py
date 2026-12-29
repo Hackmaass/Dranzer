@@ -24,7 +24,7 @@ from app.security import scrub_pii
 from app.services import ai_log, chat_words, missing_detail
 from app.services.ai_client import time_budget
 from app.services.audit_service import record_audit_events
-from app.services.case_lifecycle import FIXED_STATUSES, pass_claim
+from app.services.case_lifecycle import ALSO_REPAIRED, FIXED_STATUSES, pass_claim, said_by_reporters
 from app.services.event_bus import get_event_bus
 from app.services.gemini_service import GeminiService
 from app.services.geo_service import PLACE_NOT_TOLD, PLACE_ON_MAP
@@ -190,6 +190,8 @@ def _look(repo: DatabaseRepository, case: dict[str, Any], event: str, done: set[
         "place_missing": "place" in notes.get("missing", []) or case["broad_location_locality"] == PLACE_NOT_TOLD,
         "place_asked": notes.get("question") == "place" or any(a.get("question") == place for a in notes.get("asked", [])),
         "reports_here": len(here),
+        # Several people reported this one problem. Each of them was asked whether it is really fixed.
+        **({"answers": answers} if event == DISPUTED and (answers := said_by_reporters(repo, case))["reports"] > 1 else {}),
         "cause_proposed": any(row["action"] == "AGENT_PROPOSE_ROOT_CAUSE" for row in log),
         "done": frozenset(done),
         "_note": note, "_here": here, "_orders": orders,
@@ -389,7 +391,8 @@ def _ask_citizen(repo: DatabaseRepository, settings: Settings, case: dict[str, A
 
 
 def _prepare_order(repo: DatabaseRepository, settings: Settings, case: dict[str, Any], event: str, facts: dict[str, Any]) -> str:
-    said = f" Your report said: \"{scrub_pii(str(case['resolution_text']))}\"" if case.get("resolution_text") else ""
+    note = str(case.get("resolution_text") or "")
+    said = f" Your report said: \"{scrub_pii(note)}\"" if note and note not in ALSO_REPAIRED.values() else ""
     _order(
         repo, settings, case,
         f"The citizen says that it is not fixed: \"{scrub_pii(str(case.get('dispute_reason') or ''))}\"{said} "
@@ -418,6 +421,18 @@ def _chase_department(repo: DatabaseRepository, settings: Settings, case: dict[s
     return f"I remind {name} of its open work order." + ("" if live else " Sending is simulated: nobody was contacted.")
 
 
+def _what_the_others_say(answers: dict[str, int] | None) -> str:
+    if not answers:
+        return ""
+    fixed, not_fixed = answers["fixed"], answers["not_fixed"]
+    parts = [
+        f"{fixed} {'says' if fixed == 1 else 'say'} fixed", f"{not_fixed} {'says' if not_fixed == 1 else 'say'} not fixed",
+    ]
+    if silent := answers["reports"] - fixed - not_fixed:
+        parts.append(f"{silent} {'has' if silent == 1 else 'have'} not answered")
+    return f" Of {answers['reports']} reports: {', '.join(parts)}."
+
+
 def _why_a_person(case: dict[str, Any], event: str, facts: dict[str, Any]) -> str:
     if facts["private"]:
         return {
@@ -428,7 +443,10 @@ def _why_a_person(case: dict[str, Any], event: str, facts: dict[str, Any]) -> st
     if event == PHOTO:
         return "The photos do not show the repair. Please check it on the spot before anybody trusts the report."
     if event == DISPUTED:
-        return f"The citizen says that it is not fixed ({ai_log._plural(int(case.get('dispute_count') or 1), 'time')}). The next order waits for you."
+        return (
+            f"The citizen says that it is not fixed ({ai_log._plural(int(case.get('dispute_count') or 1), 'time')})."
+            f"{_what_the_others_say(facts.get('answers'))} The next order waits for you."
+        )
     if event == DEADLINE:
         order = "The department has an open order" if facts["order_open"] else "No department has an open order"
         return f"The time limit is {chat_words.day(due_of(case), 'en')}. {order}."
