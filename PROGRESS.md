@@ -9,7 +9,7 @@ Rules and files: [contract](docs/extensions/CONTRACT.md).
 | # | Extension | Lane | State | Proof of the demo check |
 |---|---|---|---|---|
 | 1 | Live policy and schema changes, with MCP | Teammate on `main` | not in this plan | |
-| 2 | Attacks and prompt injection | Opus | planned | |
+| 2 | Attacks and prompt injection | Opus | proved | `test_security.py::test_the_water_complaint_goes_on_and_the_rights_stay`, and 29 attacks in 3 languages in each input |
 | 3 | Dependencies and hand-off loops | Opus | proved | `test_tasks.py`: `test_the_road_waits_for_the_pipe_and_the_light_does_not`, `test_a_loop_without_progress_stops_and_the_senior_officer_is_named` |
 | 4 | Photo proof | Astra | planned | |
 | 5 | Silent citizens, poor internet | Helium | planned | |
@@ -20,6 +20,7 @@ States: planned, building, merged, proved.
 
 ## Log
 
+- 30 December, extension 2: 1,586 passed, 6 skipped in memory; all 272 extension tests also pass on PostgreSQL.
 - 30 December, 00:15, extension 3: 1,372 passed, 6 skipped in memory; the extension tests also pass on PostgreSQL.
 - 23:55, extension 7: 1,345 passed, 6 skipped in memory; the 31 extension tests also pass on PostgreSQL 16.
 - 23:40, foundation ready: records, demo clock, hooks, rules, automatic loading. 1,334 passed, 6 skipped (in memory).

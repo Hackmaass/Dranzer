@@ -18,7 +18,7 @@ from app.agents.graph import run_grievance_pipeline
 from app.agents.nodes.action_explain import write_explanation
 from app.config import Settings, get_settings
 from app.db import DatabaseRepository, get_repo
-from app.extensions import hooks, tasks
+from app.extensions import hooks, security, tasks
 from app.schemas import (
     AssignUpdateRequest,
     CategoryCorrectionRequest,
@@ -908,6 +908,8 @@ def after_photo(
             after=(after_bytes, claimed["content_type"]),
             complaint_summary=case["ai_summary"],
         )
+        if security.note(repo, "photo", compared, grievance_id=grievance_id):
+            compared = REPAIR_NOT_SEEN  # The words in the picture reached the answer, so the answer says nothing.
         yield claimed["attachment_id"], {
             "after_image_url": f"/api/grievances/{grievance_id}/media/after",
             "ai_verification_assessment": compared,

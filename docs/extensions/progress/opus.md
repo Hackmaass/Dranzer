@@ -8,12 +8,14 @@ Tick only after the tests passed. Add the commit and one line of proof.
   words. 1,345 pass in memory, 31 extension tests on PostgreSQL. The commit is "Extension 7".
 - [x] O2 Dependencies: the road waits for the pipe, the light runs beside it, A to B to A stops and names the senior officer.
   "Resolved" is refused by the office, the webhook and the agent while a task is open. 27 new tests. The commit is "Extension 3".
-- [ ] O3 Security
+- [x] O3 Security: 29 attacks in English, Marathi and Hindi in the complaint, photo, old case, note, dispute and webhook, with a
+  model that obeys them: no role, status, rule or department changes. 21 honest complaints and all 800 old records are not marked.
+  The commit is "Extension 2".
 - [ ] O4 Join and full tests
 - [ ] O5 Finish
 
 ## Now
-Next: O3. Tests on PostgreSQL run on a portable server, because Docker does not start on this computer (no WSL).
+Next: O4. Waiting for `ext/astra` and `ext/helium`; the parts that need them come after their pull requests. Tests on PostgreSQL run on a portable server, because Docker does not start on this computer (no WSL).
 
 ## Asks
 None.
@@ -35,6 +37,9 @@ Tasks, all under `/api/extensions/tasks`:
 - `POST /{case}/{task}/start`, `/progress {note, attachment_id}`, `/done {note, attachment_id}`, `/transfer {department_id, reason}`, and only for
   the district head `/decide {reason, department_id}`; without a department the task is not needed.
 - `PATCH /api/grievances/{case}/status` answers 409 with a sentence when "Resolved" comes too early.
+
+`GET /api/extensions/security/log?grievance_id=`: `at, grievance_id, source, source_title, found [{rule, asked, blocked}], complaint_kept`. Fixed
+sentences only, never the words of a person.
 
 ## Notes for Astra and Helium
 - `status_changed` gets `before` as text, the old status. It fires when `update_grievance` has the old status in `only_if`.

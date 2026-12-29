@@ -14,6 +14,7 @@ from app.security import scrub_pii
 from app.services.audit_service import record_audit_event
 from app.services.case_lifecycle import pass_claim
 from app.services.event_bus import get_event_bus
+from app.services.routing_service import gives_ai_orders
 from app.services.photo_proof import keep_photo, note_old_photo, read_photo, seen_before
 from app.services.webhook_service import COMPLETED, HELD, webhook_signature_valid
 
@@ -83,7 +84,7 @@ def _record_report(
     released = [w for w in repo.list_work_orders(case["grievance_id"]) if w["dispatch_status"] != HELD]
     newest = str(released[0]["work_order_id"]) == str(order["work_order_id"])
     resolves = newest and case["status"] == "In Progress" and not (case["sensitive"] or case["identity_hiding"])
-    resolves = resolves and not open_tasks(repo, case["grievance_id"])
+    resolves = resolves and not open_tasks(repo, case["grievance_id"]) and (cfg.case_officer or not gives_ai_orders(summary))
     if photo_id and newest:
         url = f"/api/grievances/{case['grievance_id']}/media/after"
         case = repo.update_grievance(case["grievance_id"], {"after_image_url": url}, after_attachment_id=photo_id) or case
