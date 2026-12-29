@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -28,6 +29,17 @@ def shift(repo: DatabaseRepository) -> timedelta:
 
 def now(repo: DatabaseRepository) -> datetime:
     return datetime.now(timezone.utc) + shift(repo)
+
+
+def shown(repo: DatabaseRepository) -> Callable[[datetime], datetime]:
+    """The demo time of something that was saved in real time, such as a line of the log."""
+    row = store.get(repo, _KIND, _KEY) if repo.settings.is_development_env() else None
+    moves = [(datetime.fromisoformat(move["at"]), timedelta(hours=move["hours"])) for move in (row["data"]["moves"] if row else [])]
+
+    def at(moment: datetime) -> datetime:
+        return moment + next((hours for since, hours in reversed(moves) if since <= moment), timedelta(0))
+
+    return at
 
 
 class ClockChange(BaseModel):
@@ -67,6 +79,8 @@ def move_clock(
         hours = 0.0 if body.reset else shift(repo).total_seconds() / 3600 + body.advance_hours
         if hours > MOST_HOURS:
             raise HTTPException(status_code=422, detail="The demo clock goes at most one year ahead. Reset it first.")
-        store.put(repo, _KIND, _KEY, {"hours": hours})
+        row = store.get(repo, _KIND, _KEY)
+        moves = [*(row["data"]["moves"] if row else []), {"at": datetime.now(timezone.utc).isoformat(), "hours": hours}]
+        store.put(repo, _KIND, _KEY, {"hours": hours, "moves": moves})
     checked = run_checks(repo, cfg)
     return {**_show(repo), "escalated_ids": checked["escalated_ids"]}

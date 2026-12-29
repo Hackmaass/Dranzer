@@ -14,11 +14,12 @@ Rules and files: [contract](docs/extensions/CONTRACT.md).
 | 4 | Photo proof | Astra | planned | |
 | 5 | Silent citizens, poor internet | Helium | planned | |
 | 6 | Recurring hotspots | Astra | planned | |
-| 7 | Reopening and escalation | Opus | planned | |
+| 7 | Reopening and escalation | Opus | proved | `test_escalation.py::test_the_demo_check`: dispute, clock +25 h, both steps and all deadlines under one ID |
 
 States: planned, building, merged, proved.
 
 ## Log
 
+- 23:55, extension 7: 1,345 passed, 6 skipped in memory; the 31 extension tests also pass on PostgreSQL 16.
 - 23:40, foundation ready: records, demo clock, hooks, rules, automatic loading. 1,334 passed, 6 skipped (in memory).
 - Branch prepared from `continuationmain` at `ca85338`; brief and harness added.

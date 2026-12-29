@@ -201,8 +201,11 @@ def reopen_for_citizen(
     if case["status"] == "Disputed" and case.get("dispute_reason") == reason:
         return case  # The same request again, for example after a lost connection.
     if int(case.get("dispute_count") or 0) >= MAX_DISPUTES:
+        from app.extensions.escalation import refused_dispute
+
+        refused_dispute(repo, case, reason)
         raise LifecycleError(
-            f"This case has already been reopened {MAX_DISPUTES} times. Please wait for an officer to review it directly."
+            f"This case has already been reopened {MAX_DISPUTES} times. A person has been asked to look at it."
         )
     count = int(case.get("dispute_count") or 0) + 1
     with repo.transaction():
