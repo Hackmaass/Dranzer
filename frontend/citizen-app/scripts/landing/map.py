@@ -18,7 +18,7 @@ from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import linemerge, polygonize, unary_union
 
 HERE = Path(__file__).resolve()
-APP, DATA = HERE.parents[2], HERE.parents[3] / "data"
+APP, DATA = HERE.parents[2], HERE.parents[4] / "data"
 CACHE = Path(sys.argv[1])
 AREA = "area(3601991143)->.a;"  # Nanded district
 ASK = {

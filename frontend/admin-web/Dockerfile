@@ -2,10 +2,10 @@ FROM node:22-alpine AS builder
 
 WORKDIR /app
 
-COPY admin-web/package*.json ./
+COPY frontend/admin-web/package*.json ./
 RUN if [ -f package-lock.json ]; then npm ci; else npm install; fi
 
-COPY admin-web/ ./
+COPY frontend/admin-web/ ./
 
 ARG VITE_API_BASE_URL=http://localhost:8000
 ENV VITE_API_BASE_URL=$VITE_API_BASE_URL

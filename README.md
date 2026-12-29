@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="citizen-app/assets/takrarsathi-logo.png" alt="Takrarsathi logo" width="88" />
+  <img src="frontend/citizen-app/assets/takrarsathi-logo.png" alt="Takrarsathi logo" width="88" />
 </p>
 
 > **Hand-over guide:** start with [HANDOFF.md](HANDOFF.md). All work is on `main`. The Android APK behind the QR code below is an earlier build and still has the old name, Nivaran.
@@ -102,8 +102,8 @@ flowchart LR
 
 | Part | Built with | Job |
 |---|---|---|
-| Citizen app, [`citizen-app/`](citizen-app) | Expo 58, React Native, TypeScript | Three languages, voice, photo, location, following a case |
-| Officer dashboard, [`admin-web/`](admin-web) | React 19, Vite, Tailwind CSS, Leaflet | Complaints, decisions, delays, map and decision log, updated live |
+| Citizen app, [`frontend/citizen-app/`](frontend/citizen-app) | Expo 58, React Native, TypeScript | Three languages, voice, photo, location, following a case |
+| Officer dashboard, [`frontend/admin-web/`](frontend/admin-web) | React 19, Vite, Tailwind CSS, Leaflet | Complaints, decisions, delays, map and decision log, updated live |
 | Backend, [`backend/`](backend) | Python 3.12, FastAPI, LangGraph | Login, rules, the five-step pipeline, all APIs |
 | Database, [`database/`](database) | PostgreSQL with pgvector | Cases, contact details, decision log and text vectors in one place |
 | Reading, sorting and comparing | Sarvam Prism (danger & sorting), Sarvam-105B (chat replies), Gemini 3.5 Flash-Lite & Embedding 2 | Sorts complaints, reads photos, writes officer explanations, finds similar reports |
@@ -402,11 +402,11 @@ cd backend && uv sync && uv run uvicorn app.main:app --reload --port 8000
 ```
 
 ```bash
-cd admin-web && npm ci && npm run dev
+cd frontend/admin-web && npm ci && npm run dev
 ```
 
 ```bash
-cd citizen-app && npm ci && EXPO_PUBLIC_API_URL=http://localhost:8000 npx expo start --web
+cd frontend/citizen-app && npm ci && EXPO_PUBLIC_API_URL=http://localhost:8000 npx expo start --web
 ```
 
 > [!WARNING]
@@ -419,7 +419,7 @@ cd citizen-app && npm ci && EXPO_PUBLIC_API_URL=http://localhost:8000 npx expo s
 
 ## Android app (development, build & install)
 
-The citizen app is built with **Expo SDK 58**, **React Native**, and **TypeScript** (`citizen-app/`).
+The citizen app is built with **Expo SDK 58**, **React Native**, and **TypeScript** (`frontend/citizen-app/`).
 
 | Setting | Value |
 |---|---|
@@ -448,12 +448,12 @@ The citizen app is built with **Expo SDK 58**, **React Native**, and **TypeScrip
 </table>
 
 **3. Build a new APK:**
-- Automatically runs whenever changes under `citizen-app/**` are merged into `main`.
+- Automatically runs whenever changes under `frontend/citizen-app/**` are merged into `main`.
 - Manually: GitHub → **Actions** → **Android APK Build (Expo EAS)** → **Run workflow** (uses the `EXPO_TOKEN` repository secret).
 - Or locally (requires an Expo account with access to `atharvchaskar/nivaran-citizen`):
 
 ```bash
-cd citizen-app
+cd frontend/citizen-app
 npm ci
 npx expo-doctor
 npx tsc --noEmit && npm test
@@ -464,7 +464,7 @@ eas build --platform android --profile preview
 **4. Check the Android JS bundle locally without Expo cloud:**
 
 ```bash
-cd citizen-app
+cd frontend/citizen-app
 npx expo export --platform android --output-dir .tmp-android-export
 ```
 
@@ -528,8 +528,8 @@ the file is treated as a real one. A live server needs these before it starts:
 ```bash
 cd backend && uv run pytest -q                              # no network or keys needed
 cd backend && uv run python evals/eval_suite.py --strict    # updates evals/baseline_report.json
-cd admin-web && npm run build
-cd citizen-app && npx tsc --noEmit
+cd frontend/admin-web && npm run build
+cd frontend/citizen-app && npx tsc --noEmit
 ```
 
 The same backend tests also run on a real, empty PostgreSQL on your own computer. Never point them at the live database:
@@ -583,8 +583,9 @@ If a check or a setting is wrong, the old version keeps running. Changes to docu
 ## Project layout
 
 ```text
-admin-web/       Officer dashboard
-citizen-app/     Citizen app for Android and web
+frontend/
+  admin-web/     Officer dashboard: sign-in for officers, the supervisor and field workers
+  citizen-app/   Citizen app for Android and web
 backend/
   app/
     routers/     API endpoints

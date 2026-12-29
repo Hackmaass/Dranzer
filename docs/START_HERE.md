@@ -17,8 +17,8 @@ In `.env`, empty `DATABASE_URL` and the example API keys you do not have. Set yo
 
 ```bash
 cd backend && uv sync && uv run uvicorn app.main:app --reload --port 8000
-cd admin-web && npm ci && npm run dev
-cd citizen-app && npm ci && EXPO_PUBLIC_API_URL=http://localhost:8000 npx expo start --web
+cd frontend/admin-web && npm ci && npm run dev
+cd frontend/citizen-app && npm ci && EXPO_PUBLIC_API_URL=http://localhost:8000 npx expo start --web
 ```
 
 In PowerShell, set `$env:EXPO_PUBLIC_API_URL="http://localhost:8000"` first. **Without it, the citizen app sends its
@@ -40,8 +40,8 @@ cases disappear on a restart. Ask Atharv for keys privately; they are never in G
 
 ```bash
 cd backend && uv run pytest -q
-cd admin-web && npm run build
-cd citizen-app && npx tsc --noEmit
+cd frontend/admin-web && npm run build
+cd frontend/citizen-app && npx tsc --noEmit
 ```
 
 ## Rules

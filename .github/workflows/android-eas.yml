@@ -1,6 +1,6 @@
 # Takrarsathi Android APK Build (Expo EAS)
 #
-# Automatically runs when citizen-app/** changes on main (or via workflow_dispatch).
+# Automatically runs when frontend/citizen-app/** changes on main (or via workflow_dispatch).
 # Requires the EXPO_TOKEN repository secret (expo.dev -> Account -> Access Tokens).
 # If EXPO_TOKEN is not configured yet, this workflow still succeeds and skips the
 # cloud EAS queue step with a notice so teammate pushes are never blocked.
@@ -11,7 +11,7 @@ on:
   push:
     branches: [main]
     paths:
-      - "citizen-app/**"
+      - "frontend/citizen-app/**"
       - ".github/workflows/android-eas.yml"
   workflow_dispatch:
 
@@ -27,7 +27,7 @@ jobs:
     timeout-minutes: 90
     defaults:
       run:
-        working-directory: citizen-app
+        working-directory: frontend/citizen-app
     steps:
       - uses: actions/checkout@v4
 
@@ -35,7 +35,7 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: citizen-app/package-lock.json
+          cache-dependency-path: frontend/citizen-app/package-lock.json
 
       - run: npm ci
       - run: npx tsc --noEmit

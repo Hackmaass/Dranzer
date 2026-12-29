@@ -53,7 +53,7 @@ def my_address() -> str:
 def install(uv: str, npm: str) -> None:
     """Only what is missing, or older than its list."""
     work = [([uv, "sync", "--frozen"], ROOT / "backend")]
-    for folder in (ROOT / "admin-web", ROOT / "citizen-app"):
+    for folder in (ROOT / "frontend" / "admin-web", ROOT / "frontend" / "citizen-app"):
         done = folder / "node_modules" / ".package-lock.json"
         if not done.exists() or done.stat().st_mtime < (folder / "package-lock.json").stat().st_mtime:
             work.append(([npm, "ci", "--no-audit", "--no-fund"], folder))
@@ -127,12 +127,12 @@ def main() -> int:
             "ALLOWED_ORIGINS": f"http://localhost:{DASHBOARD},http://localhost:{APP},http://{host}:{APP}",
         },
     )
-    start([npm, "run", "dev", "--", "--strictPort"], "admin-web", {"VITE_API_BASE_URL": f"http://localhost:{SERVER}"})
+    start([npm, "run", "dev", "--", "--strictPort"], "frontend/admin-web", {"VITE_API_BASE_URL": f"http://localhost:{SERVER}"})
     app_settings = {"EXPO_PUBLIC_API_URL": api, "EXPO_NO_TELEMETRY": "1"}
     if phone:
         app_settings["REACT_NATIVE_PACKAGER_HOSTNAME"] = host  # The address in the code that Expo Go scans.
     # With the keyboard, Expo shows the code to scan. Ctrl+C then ends Expo, and this script stops the rest.
-    start([npx, "expo", "start", "--port", str(APP)], "citizen-app", app_settings, keyboard=phone and not check)
+    start([npx, "expo", "start", "--port", str(APP)], "frontend/citizen-app", app_settings, keyboard=phone and not check)
 
     print("\nStarting. The first time, this takes a minute or two ...", flush=True)
     if '"status"' not in page(f"http://localhost:{SERVER}/api/health"):

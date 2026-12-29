@@ -1,6 +1,6 @@
 # Offline outbox for the citizen UI
 
-1. Copy `extension-console/outbox.js` into `citizen-app` as-is (zero imports, works with `<script>` or `import`).
+1. Copy `extension-console/outbox.js` into `frontend/citizen-app` as-is (zero imports, works with `<script>` or `import`).
 2. Create one instance: `const outbox = TakrarsathiOutbox.createOutbox({ getAuthHeaders: () => ({ Authorization: "Bearer " + token }) });`.
 3. Before calling `/api/chat` (or submitting a complaint), call `await outbox.enqueue({ message_id, url, method: "POST", body })` with a stable `message_id`.
 4. Call `await outbox.flush()` right away and wire `outbox.attachOnlineListener()` so queued items send in FIFO order when the connection returns.

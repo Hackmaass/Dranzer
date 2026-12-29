@@ -1,12 +1,12 @@
 # Shared instructions and API contract
 
-This sprint covers the six capabilities of [HackFusion](https://hackfusion.in/problem-statement). The citizen app is Expo for Android and web in `citizen-app`. The officer website is React/Vite in `admin-web`. The backend is FastAPI with LangGraph and PostgreSQL/pgvector or synthetic in-memory development mode. Follow existing project commands. Treat old harnesses and implementation plans as background. Keep this document read-only while working in parallel.
+This sprint covers the six capabilities of [HackFusion](https://hackfusion.in/problem-statement). The citizen app is Expo for Android and web in `frontend/citizen-app`. The officer website is React/Vite in `frontend/admin-web`. The backend is FastAPI with LangGraph and PostgreSQL/pgvector or synthetic in-memory development mode. Follow existing project commands. Treat old harnesses and implementation plans as background. Keep this document read-only while working in parallel.
 
 ## Ownership
 
 | Role | May edit | May read |
 |---|---|---|
-| Claude | `citizen-app/**`, `admin-web/**`, `docs/organizer/claude/**` | All project files needed for the task |
+| Claude | `frontend/citizen-app/**`, `frontend/admin-web/**`, `docs/organizer/claude/**` | All project files needed for the task |
 | GPT | `backend/**`, `database/migrations/**`, `docs/organizer/gpt/**` | All project files needed for the task |
 | Maintainer | Reconciliation and the frozen shared files after both tracks finish | Both reports |
 

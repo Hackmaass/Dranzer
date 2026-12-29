@@ -39,8 +39,8 @@
 ```bash
 cd backend && .venv/Scripts/python -m pytest -q -n 4      # needs pytest-xdist
 cd backend && .venv/Scripts/python evals/eval_suite.py --strict
-cd admin-web && npm run build
-cd citizen-app && npx --no-install tsc --noEmit
+cd frontend/admin-web && npm run build
+cd frontend/citizen-app && npx --no-install tsc --noEmit
 ```
 
 ## Definition of done

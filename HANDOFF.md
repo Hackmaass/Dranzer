@@ -126,7 +126,7 @@ server and builds the app, but the two websites stay as they were. Choose one:
 
 1. Open a pull request and let Atharv merge it on GitHub. Free and simplest.
 2. Atharv upgrades Vercel to Pro (paid) and invites you.
-3. Publish `citizen-app/` and `admin-web/` from your own Vercel account. Set `VITE_API_BASE_URL` for the dashboard, and
+3. Publish `frontend/citizen-app/` and `frontend/admin-web/` from your own Vercel account. Set `VITE_API_BASE_URL` for the dashboard, and
    add both new addresses to the server's allowed list in `.github/scripts/prepare_env.sh`.
 
 **If Atharv hands over ownership completely:** transfer the repository (Settings, General, Transfer ownership). Its keys
@@ -161,14 +161,14 @@ needed.
 | Logins and roles | `backend/app/services/officer_accounts.py`, `roles.py` |
 | Update calls | `backend/app/services/update_calls.py` |
 | API addresses | `backend/app/routers/`, `backend/app/main.py` |
-| Dashboard screens | `admin-web/src/` |
-| App screens | `citizen-app/src/screens/` |
+| Dashboard screens | `frontend/admin-web/src/` |
+| App screens | `frontend/citizen-app/src/screens/` |
 | Deploy and Android build | `.github/workflows/` |
 
 ```bash
 cd backend && uv run pytest -q
-cd admin-web && npm run build
-cd citizen-app && npx tsc --noEmit && npm test
+cd frontend/admin-web && npm run build
+cd frontend/citizen-app && npx tsc --noEmit && npm test
 ```
 
 - **A push or merge into `main` changes the live system.** GitHub runs all checks first; if one fails, the server is not
@@ -179,7 +179,7 @@ cd citizen-app && npx tsc --noEmit && npm test
 
 ## 8. Android app
 
-- **New build:** merge a change in `citizen-app/` into `main`, or Actions, Android APK Build (Expo EAS), Run workflow.
+- **New build:** merge a change in `frontend/citizen-app/` into `main`, or Actions, Android APK Build (Expo EAS), Run workflow.
   The run waits for Expo and ends with the install link. A red run means the build failed.
 - **Install:** open the link on the phone, tap Install. If Android warns about an unknown app: Settings, allow this
   source, go back, Install. No Expo account is needed.
@@ -235,5 +235,5 @@ show, and how to deploy: [FOR_THE_UI.md](docs/extensions/FOR_THE_UI.md).
 5. Incoming calls, with the teammate. The call can use the same chat: get a token from
    `POST /api/auth/citizen/anonymous`, send `POST /api/chat` with `message_id`, `language` (`mr`, `hi`, `en`) and
    `text` or `button`, and speak the reply.
-6. Your own ideas. For the dashboard design, change `admin-web/src` freely; keep the role rules on the server, the
+6. Your own ideas. For the dashboard design, change `frontend/admin-web/src` freely; keep the role rules on the server, the
    "AI suggestion, not verified" mark and the "opened in Gmail / WhatsApp" wording.

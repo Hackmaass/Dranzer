@@ -55,7 +55,7 @@ def test_places_still_resolve():
 
 def test_no_taluka_list_or_centre_is_repeated_in_the_code():
     rare = re.compile(r"Himayatnagar|Dharmabad|हिमायतनगर|19\.1383")
-    folders = [ROOT / "backend" / "app", ROOT / "admin-web" / "src", ROOT / "citizen-app" / "src"]
+    folders = [ROOT / "backend" / "app", ROOT / "frontend" / "admin-web" / "src", ROOT / "frontend" / "citizen-app" / "src"]
     files = [p for f in folders for p in f.rglob("*") if p.suffix in {".py", ".ts", ".tsx"}]
     assert len(files) > 60
     assert [p.name for p in files if rare.search(p.read_text(encoding="utf-8"))] == []

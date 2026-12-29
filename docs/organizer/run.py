@@ -10,7 +10,7 @@ ROOT = HERE.parents[1]
 PREFIX = {"claude": "C", "gpt": "G"}
 DEFAULT_BASE = "origin/feat/nivaran-organizer-first"
 PATHS = {
-    "claude": ("admin-web/", "citizen-app/", "docs/organizer/claude/"),
+    "claude": ("frontend/admin-web/", "frontend/citizen-app/", "docs/organizer/claude/"),
     "gpt": ("backend/", "database/migrations/", "docs/organizer/gpt/"),
 }
 
@@ -48,8 +48,8 @@ def run(folder, *args):
 
 def check(role):
     if role == "claude":
-        run("admin-web", "npm", "run", "build")
-        run("citizen-app", "npx", "--no-install", "tsc", "--noEmit")
+        run("frontend/admin-web", "npm", "run", "build")
+        run("frontend/citizen-app", "npx", "--no-install", "tsc", "--noEmit")
         print("Build checks only. Record device and browser tests separately.")
         return
     with tempfile.TemporaryDirectory() as temp:

@@ -13,7 +13,7 @@ Read this first, whichever lane you are. Source: [EXTENSIONS.pdf](EXTENSIONS.pdf
 | Astra | `ext/astra` | 4 photo proof, 6 hotspots | `backend/app/extensions/{evidence,hotspots}/`, `backend/tests/extensions/test_{evidence,hotspots,attack}*.py` |
 | Helium | `ext/helium` | 5 silence and offline, demo console, demo script | `backend/app/extensions/silence/`, `extension-console/`, `backend/tests/extensions/test_silence*.py`, `docs/extensions/DEMO.md` |
 
-- **Nobody edits `admin-web/` or `citizen-app/`.** Another teammate owns the UI on `continuationmain` and also edits
+- **Nobody edits `frontend/admin-web/` or `frontend/citizen-app/`.** Another teammate owns the UI on `continuationmain` and also edits
   `case_officer.py`, `policy_gate.py`, `photo_proof.py`, `field.py`, `webhooks.py`. Opus touches those only for a one-line hook.
 - Need a change in a file that is not yours? Write it under "Asks" in your progress file and in the pull request. Do not make it.
 - Edit only your own file in `docs/extensions/progress/`. Only Opus edits `PROGRESS.md`.

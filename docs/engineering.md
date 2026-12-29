@@ -9,9 +9,9 @@ This guide covers environment configuration, database seeding, automated verific
 | Tool | Minimum Version | Used For |
 | :--- | :--- | :--- |
 | **Python + `uv`** | Python `3.12+`, `uv` latest | FastAPI backend, LangGraph agents, pytest suite |
-| **Node.js & npm** | Node `20+` (`22` in Docker) | Officer Command Centre (`admin-web`) & Expo tooling (`citizen-app`) |
+| **Node.js & npm** | Node `20+` (`22` in Docker) | Officer Command Centre (`frontend/admin-web`) & Expo tooling (`frontend/citizen-app`) |
 | **Docker & Compose** | Docker `24+` | Production parity multi-container deployment |
-| **Expo EAS CLI** | `>= 12.0.0` (`eas-cli`) | Cloud Android `.apk` builds (`citizen-app/eas.json`) |
+| **Expo EAS CLI** | `>= 12.0.0` (`eas-cli`) | Cloud Android `.apk` builds (`frontend/citizen-app/eas.json`) |
 
 ---
 
@@ -100,7 +100,7 @@ uv run python scripts/verify_live_stack.py
 
 ```bash
 # Officer Command Centre TypeScript + Vite production bundle
-cd admin-web
+cd frontend/admin-web
 npm run build
 
 # Citizen Android App strict TypeScript check
@@ -116,7 +116,7 @@ npx tsc --noEmit
 
 `docker-compose.yml` builds two containers:
 - `nivaran-backend` (`backend/Dockerfile`): `uv run --no-sync uvicorn app.main:app --host 0.0.0.0 --port 8000` with healthcheck on `/api/health`
-- `takrarsathi-admin-web` (`admin-web/Dockerfile`): multi-stage Node 22 build served via Nginx (`try_files $uri $uri/ /index.html` on `:80`, mapped to host `:5173`)
+- `takrarsathi-admin-web` (`frontend/admin-web/Dockerfile`): multi-stage Node 22 build served via Nginx (`try_files $uri $uri/ /index.html` on `:80`, mapped to host `:5173`)
 
 Caddy terminates TLS automatically for `nivaran.3.105.246.159.sslip.io`, routing `/api/*` and `/uploads/*` to `localhost:8000` and all dashboard routes to `localhost:5173`.
 
@@ -124,14 +124,14 @@ Standard zero-touch update command on EC2 (`~/Hackfusion-4.0`):
 ```bash
 cd ~/Hackfusion-4.0 && git pull --ff-only origin main && VITE_API_BASE_URL="https://nivaran.3.105.246.159.sslip.io" docker compose up -d --build
 ```
-*(When building `admin-web` cleanly on a new domain, pass `VITE_API_BASE_URL` or update the Caddyfile and `.env` pointing to the HTTPS API domain.)*
+*(When building `frontend/admin-web` cleanly on a new domain, pass `VITE_API_BASE_URL` or update the Caddyfile and `.env` pointing to the HTTPS API domain.)*
 
-### B. Android `.apk` Build via Expo EAS (`citizen-app/eas.json`)
+### B. Android `.apk` Build via Expo EAS (`frontend/citizen-app/eas.json`)
 
-`citizen-app/eas.json` configures internal Android APK distribution (`expo-audio`, `expo-image-picker`, `expo-location` permissions declared cleanly in `citizen-app/app.json`) pointing `EXPO_PUBLIC_API_URL` directly to the live production backend:
+`frontend/citizen-app/eas.json` configures internal Android APK distribution (`expo-audio`, `expo-image-picker`, `expo-location` permissions declared cleanly in `frontend/citizen-app/app.json`) pointing `EXPO_PUBLIC_API_URL` directly to the live production backend:
 
 ```bash
-cd citizen-app
+cd frontend/citizen-app
 npx eas login
 npx eas build -p android --profile preview
 ```
@@ -146,16 +146,16 @@ npx eas build:list --platform android --limit 5
 ## 6. Automated CI/CD, Team Deployment Cycle & Current Status
 
 ### A. What Is Completed & Live Right Now
-- **Production Officer Frontend (`https://nivaran-command-centre.vercel.app`):** Hosted on Vercel (`admin-web/` root directory, `VITE_API_BASE_URL=https://nivaran.3.105.246.159.sslip.io`) with automatic GitHub PR previews and production deploys on merge to `main`.
+- **Production Officer Frontend (`https://nivaran-command-centre.vercel.app`):** Hosted on Vercel (`frontend/admin-web/` root directory, `VITE_API_BASE_URL=https://nivaran.3.105.246.159.sslip.io`) with automatic GitHub PR previews and production deploys on merge to `main`.
 - **Production API & Fallback Web (`https://nivaran.3.105.246.159.sslip.io`):** Running 24/7 on AWS EC2 (`ubuntu@3.105.246.159`, locked via Elastic IP on `i-0a261fca98b8184e9`, repo directory `/home/ubuntu/Hackfusion-4.0`) with `APP_ENV=production`, `ALLOWED_ORIGINS` allowing Vercel, Supabase PostgreSQL + `pgvector` (`30` categories, `800` embedded historical rows), Gemini, ElevenLabs, and Langfuse enabled.
 - **Merged Features Live on Production:**
-  - **PR #1 (`NickXBT/officer-dashboard-redesign`):** Complete UI/UX redesign across both `admin-web` and `citizen-app`.
+  - **PR #1 (`NickXBT/officer-dashboard-redesign`):** Complete UI/UX redesign across both `frontend/admin-web` and `frontend/citizen-app`.
   - **PR #2 (`fix/wp-01a-officer-auth`):** Server-enforced Officer Passcode login (`POST /api/auth/officer-login`), fail-closed `validate_security_config()`, rate limiting (`TRUSTED_PROXY_IPS=172.18.0.1`), and officer session isolation (`51` pytest checks).
 - **Production Guardrails in `docker-compose.yml` & `ci-cd.yml`:**
   - Containers enforce `restart: unless-stopped`, memory/CPU bounds (`1200m` / `1.5` CPU on `backend`, `192m` / `0.5` CPU on `admin-web`), and bounded `json-file` log rotation (`20m` x `3`), with `.dockerignore` shrinking build context.
   - `ci-cd.yml` runs MIT Gitleaks secret scanning (`.gitleaks.toml`), `60` pytests/evals, migration/startup preflight, selective container rebuilds (skipping unused rebuilds), automated `docker image/builder prune`, and supports seamless custom-DNS cutover via repository variable `API_BASE_URL` (defaulting to `https://nivaran.3.105.246.159.sslip.io`).
 - **Automated Web CI/CD Active:** [`.github/workflows/ci-cd.yml`](../.github/workflows/ci-cd.yml) is wired with GitHub repository secrets (`EC2_HOST`, `EC2_USER`, `EC2_SSH_KEY`) and a read-only GitHub Deploy Key (`ec2-takrarsathi-readonly`) on EC2 so the private repo pulls over SSH cleanly.
-- **Automated Android CI/CD Active:** [`.github/workflows/android-eas.yml`](../.github/workflows/android-eas.yml) runs `npx tsc --noEmit` on `citizen-app/**` changes and automatically queues EAS preview `.apk` builds using `EXPO_TOKEN`.
+- **Automated Android CI/CD Active:** [`.github/workflows/android-eas.yml`](../.github/workflows/android-eas.yml) runs `npx tsc --noEmit` on `frontend/citizen-app/**` changes and automatically queues EAS preview `.apk` builds using `EXPO_TOKEN`.
 
 ### B. How Teammates Deploy Directly (No PR Gate, No EC2 Keys Needed)
 All collaborators on `Atharvchaskar008/Takrarsathi` (`Atharvchaskar008`, `NickXBT`, `prathamesh-lang`, `Hackmaass`) can push directly to `main` — no GitHub Organization, SSH key, or server `.env` file needed locally.
@@ -166,18 +166,18 @@ All collaborators on `Atharvchaskar008/Takrarsathi` (`Atharvchaskar008`, `NickXB
    ```
 2. **Verify locally before pushing (same checks enforced by CI & Vercel):**
    - Backend: `cd backend && uv run --frozen pytest -q`
-   - Officer Web: `cd admin-web && npm run build`
-   - Citizen App: `cd citizen-app && npx tsc --noEmit`
+   - Officer Web: `cd frontend/admin-web && npm run build`
+   - Citizen App: `cd frontend/citizen-app && npx tsc --noEmit`
 3. **Push directly to `Atharvchaskar008/Takrarsathi:main`:**
    ```bash
    git push origin main
    ```
-   - **Vercel** builds `admin-web/` and deploys [`https://nivaran-command-centre.vercel.app`](https://nivaran-command-centre.vercel.app) (~20s; keeps prior site live if build fails).
+   - **Vercel** builds `frontend/admin-web/` and deploys [`https://nivaran-command-centre.vercel.app`](https://nivaran-command-centre.vercel.app) (~20s; keeps prior site live if build fails).
    - **GitHub Actions (`CI & Deploy`)** runs all 3 verification checks first and deploys `backend` to EC2 (`~/Hackfusion-4.0`, `git pull --ff-only origin main` + `docker compose up -d --build`) only if all 3 pass.
    - *(Commits touching only `*.md`, `docs/**`, or `LICENSE` skip EC2 rebuilds via `paths-ignore`. Use **GitHub → Actions → CI & Deploy → Run workflow** for manual deploys. Never push to a personal fork's `main` expecting production deploy, and never edit tracked files directly on EC2.)*
-4. **Deploying Android `.apk` Updates (`citizen-app/`):**
-   - **Automated:** Pushing changes inside `citizen-app/**` to `main` (or manual **Actions → Android APK Build (Expo EAS) → Run workflow**) triggers `npx tsc --noEmit` and queues `eas build --platform android --profile preview --non-interactive --no-wait` via `EXPO_TOKEN`.
-   - **Manual CLI (for teammates invited on `expo.dev`):** Run `cd citizen-app && eas login && eas build -p android --profile preview`, then update the `.apk` link in [`README.md`](../README.md).
+4. **Deploying Android `.apk` Updates (`frontend/citizen-app/`):**
+   - **Automated:** Pushing changes inside `frontend/citizen-app/**` to `main` (or manual **Actions → Android APK Build (Expo EAS) → Run workflow**) triggers `npx tsc --noEmit` and queues `eas build --platform android --profile preview --non-interactive --no-wait` via `EXPO_TOKEN`.
+   - **Manual CLI (for teammates invited on `expo.dev`):** Run `cd frontend/citizen-app && eas login && eas build -p android --profile preview`, then update the `.apk` link in [`README.md`](../README.md).
 
 ### C. Required Secrets & Infrastructure Inventory (Values Never Committed)
 - **GitHub Repository Secrets (`Settings -> Secrets and variables -> Actions`):**

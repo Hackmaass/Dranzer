@@ -49,10 +49,20 @@ Keep the file private: it contains citizens' contact details.
 
 The app has new native parts (secure sign-in storage, speech, icons), so an old installed build will not get them.
 
-## 4. The browser version of the citizen app
+## 4. The two websites on Vercel
 
-It is the Vercel project `takrarsathi-nanded` (folder `citizen-app`, settings in `citizen-app/vercel.json`), at
-https://nivaran-nanded.vercel.app. The deploy adds this address to `ALLOWED_ORIGINS` on the server. With another address,
+Both apps moved into `frontend/` on 30 December. Each Vercel project needs its new folder once, under Settings > Build and Deployment >
+**Root Directory**. Until then its next build fails and the old website stays online.
+
+| Website | Root Directory | Other settings |
+|---|---|---|
+| Officer dashboard, https://nivaran-command-centre.vercel.app | `frontend/admin-web` | `vercel.json` in that folder. `VITE_API_BASE_URL` is needed only for another server |
+| Citizen app, https://nivaran-nanded.vercel.app | `frontend/citizen-app` | `vercel.json` in that folder |
+
+On the free plan Vercel publishes only commits of the account owner: see "The websites and your commits" in
+[HANDOFF.md](../../HANDOFF.md).
+
+The deploy adds the address of the citizen app to `ALLOWED_ORIGINS` on the server. With another address,
 change it in `.github/scripts/prepare_env.sh` too, or the browser refuses to talk to the server.
 
 ## If something goes wrong

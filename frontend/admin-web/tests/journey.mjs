@@ -13,7 +13,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { caller, check, chromium, option, PASSCODE, ROOT, serve, startServer } from "../../tests/browser.mjs";
+import { caller, check, chromium, option, PASSCODE, ROOT, serve, startServer } from "../../../tests/browser.mjs";
 
 const API = "http://127.0.0.1:18557";
 const WEB = "http://127.0.0.1:18558";
@@ -46,7 +46,7 @@ let web = option("--web");
 if (!web) {
   web = path.join(SHOTS, "web");
   const built = spawnSync(`npx vite build --outDir "${web}" --emptyOutDir`, {
-    cwd: path.join(ROOT, "admin-web"), shell: true, stdio: "inherit", env: { ...process.env, VITE_API_BASE_URL: API },
+    cwd: path.join(ROOT, "frontend/admin-web"), shell: true, stdio: "inherit", env: { ...process.env, VITE_API_BASE_URL: API },
   });
   check(built.status === 0, "The dashboard build failed.");
 }

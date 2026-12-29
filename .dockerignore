@@ -3,7 +3,7 @@
 .env
 .env.*
 !.env.example
-citizen-app
+frontend/citizen-app
 docs
 **/.venv
 **/node_modules

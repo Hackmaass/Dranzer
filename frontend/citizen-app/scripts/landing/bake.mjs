@@ -2,7 +2,7 @@
 import { writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { chromium } from "../../../tests/browser.mjs";
+import { chromium } from "../../../../tests/browser.mjs";
 
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 const { build } = createRequire(here("../../../admin-web/package.json"))("esbuild");

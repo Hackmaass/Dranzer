@@ -135,8 +135,8 @@ Keep this handoff outside the repository while running the existing scope checks
 
 | Layer | Implementation and first files to read |
 |---|---|
-| Citizen | Expo / React Native, Android and web. `citizen-app/src/api/client.ts` and `screens/ChatIntakeScreen.tsx`, `MyTicketsScreen.tsx`, `TicketDetailScreen.tsx` under `citizen-app/src`. Existing typed intake, recording, draft and tracking need integration with the revised API. |
-| Officer | React / Vite in `admin-web/src/pages`. Start with `QueuePage`, `CaseDetailPage`, `OfficersTeamsPage`, `DuplicatesPage`, `SlaAlertsPage` and `AuditLogsPage`. Existing dashboard includes maps, history, outreach and an assistant. Verify access on all of them. |
+| Citizen | Expo / React Native, Android and web. `frontend/citizen-app/src/api/client.ts` and `screens/ChatIntakeScreen.tsx`, `MyTicketsScreen.tsx`, `TicketDetailScreen.tsx` under `frontend/citizen-app/src`. Existing typed intake, recording, draft and tracking need integration with the revised API. |
+| Officer | React / Vite in `frontend/admin-web/src/pages`. Start with `QueuePage`, `CaseDetailPage`, `OfficersTeamsPage`, `DuplicatesPage`, `SlaAlertsPage` and `AuditLogsPage`. Existing dashboard includes maps, history, outreach and an assistant. Verify access on all of them. |
 | API and persistence | FastAPI, `backend/app/main.py`, `security.py`, `schemas.py`, `db.py` and `routers/`. PostgreSQL with pgvector when configured, synthetic in-memory mode for local checks. Optional Redis REST cache covers public reference reads for 60 seconds. Routing and policy read source data directly. |
 | Workflow | `backend/app/agents/graph.py` runs intake → retrieval and duplicate detection → policy gate → deadline watchdog → action and explanation. Inspect `agents/nodes/`, `services/routing.py`, `draft_review.py`, `gemini_service.py`, `sla_service.py` and `webhook_service.py`. Preserve the early privacy check before retrieval. |
 | Actions | Assignment, notification outbox, simulated work orders, dispute/confirmation, event stream, audit and deadline sweeper exist. A simulated dispatch is evidence of a mock action only. Verify delivery receipts, deduplication and supervisor acknowledgement separately. |
@@ -283,8 +283,8 @@ After backend changes, repeat the same check against the recorded base. If the r
 
 ```sh
 CLIENT_BASE=$(git rev-parse HEAD)
-(cd admin-web && npm ci)
-(cd citizen-app && npm ci)
+(cd frontend/admin-web && npm ci)
+(cd frontend/citizen-app && npm ci)
 python docs/organizer/run.py check claude --base "$CLIENT_BASE"
 ```
 
@@ -301,7 +301,7 @@ For combined verification, review the whole diff and run the underlying tests di
   uv run --frozen python -m evals.eval_suite --strict --json-out "$checks/gates.json"
   uv run --frozen python -m evals.field_check
   uv run --frozen python -m evals.routing_replay
-  cd ../admin-web
+  cd ../frontend/admin-web
   npm run build
   cd ../citizen-app
   npx --no-install tsc --noEmit

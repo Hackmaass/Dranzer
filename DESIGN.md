@@ -3,10 +3,10 @@
 Takrarsathi looks like the things a district already trusts: the blue enamel plate on a street corner and the stone beside the road.
 Flat paint, one deep blue, square-cut white sheets, one typeface. It is formal, but not pale: the colours that mean something are
 at full strength, and nothing else has a colour. The front page has the district itself as a relief model, and the model always
-says something: where complaints are, where one of them is now, what is fixed. The tokens live in `citizen-app/src/theme.ts`;
+says something: where complaints are, where one of them is now, what is fixed. The tokens live in `frontend/citizen-app/src/theme.ts`;
 change them there, not in a screen.
 
-The officer dashboard uses the same tokens (`admin-web/src/index.css`).
+The officer dashboard uses the same tokens (`frontend/admin-web/src/index.css`).
 
 ## Not here
 
@@ -29,7 +29,7 @@ is for a name that a person looks for: the open case, and the six common problem
 The mark is the letter त under the yellow cap of a kilometre stone. The name beside it reads तक्रारसाथी in Marathi and Hindi and Takrarsathi in English.
 
 - Letters are white on blue or ink on white. The cap stays yellow, except in the one-colour Android icon.
-- `citizen-app/scripts/logo/logo.py` draws it and `logo.mjs` paints every size. Change it there, not in a picture.
+- `frontend/citizen-app/scripts/logo/logo.py` draws it and `logo.mjs` paints every size. Change it there, not in a picture.
 
 ## The kilometre stone
 
@@ -84,7 +84,7 @@ buttons. The Android app uses the phone's own letters.
 - The front page opens and ends on deep blue; the steps between stand on a light page, and the ground changes softly.
 - The front page has one scene (three.js): the map. Scrolling flies the camera: the whole district, a street light in Kinwat, the
   office in Nanded, the real road back, Kinwat again, the hotspots of one kind of problem, and the whole district fixed. The card
-  with the days goes with the complaint. The page scrolls as always; only the picture follows. See `citizen-app/src/landing/`;
+  with the days goes with the complaint. The page scrolls as always; only the picture follows. See `frontend/citizen-app/src/landing/`;
   the camera positions are in `world/tour.ts`.
 - The land rises once when the page opens, then the rivers run, then the points come in. After that only the points that wait move.
 - With "reduce motion" on, each scene is a still picture. Without WebGL a picture of the map stands there.
@@ -142,9 +142,9 @@ Buttons say what happens. The front page says that this is a prototype with samp
 |---|---|
 | Letters | Anek Devanagari, Ek Type, SIL Open Font Licence (`public/fonts/AnekDevanagari-OFL.txt`) |
 | Icons | Lucide, ISC licence, drawn once as pictures |
-| Logo | Drawn in code for this project: `citizen-app/scripts/logo` |
-| Small stones | Drawn in code for this project: `node citizen-app/scripts/landing/bake.mjs` |
-| Borders, rivers, roads | OpenStreetMap contributors, Open Database Licence, by `citizen-app/scripts/landing/map.py` |
+| Logo | Drawn in code for this project: `frontend/citizen-app/scripts/logo` |
+| Small stones | Drawn in code for this project: `node frontend/citizen-app/scripts/landing/bake.mjs` |
+| Borders, rivers, roads | OpenStreetMap contributors, Open Database Licence, by `frontend/citizen-app/scripts/landing/map.py` |
 | Hills | NASA SRTM, from the open Terrain Tiles on AWS, by the same script |
-| The district under the counts | The same open data, by `citizen-app/scripts/landing/rooms.py` |
-| Still of the map | Taken from the front page: `public/landing/map.webp`, `admin-web/public/map.webp` |
+| The district under the counts | The same open data, by `frontend/citizen-app/scripts/landing/rooms.py` |
+| Still of the map | Taken from the front page: `public/landing/map.webp`, `frontend/admin-web/public/map.webp` |

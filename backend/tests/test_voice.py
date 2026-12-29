@@ -130,7 +130,7 @@ def test_a_help_number_is_said_digit_by_digit_and_from_a_file(folder, settings, 
 def test_the_app_bridges_a_long_wait_with_a_stored_sentence():
     from pathlib import Path
 
-    app = Path(voice_store.__file__).resolve().parents[3] / "citizen-app" / "src" / "i18n" / "translations.ts"
+    app = Path(voice_store.__file__).resolve().parents[3] / "frontend" / "citizen-app" / "src" / "i18n" / "translations.ts"
     words = app.read_text(encoding="utf-8")
     for language, (sentence, *_) in chat_words.book()["sentences"]["moment"].items():
         assert f'oneMoment: "{sentence}"' in words, language

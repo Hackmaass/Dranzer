@@ -20,9 +20,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { caller, check, chromium, option, PASSCODE, ROOT, serve, startServer, wait } from "../../tests/browser.mjs";
+import { caller, check, chromium, option, PASSCODE, ROOT, serve, startServer, wait } from "../../../tests/browser.mjs";
 
-const APP = path.join(ROOT, "citizen-app");
+const APP = path.join(ROOT, "frontend/citizen-app");
 const API = "http://127.0.0.1:18555";
 const WEB = "http://127.0.0.1:18556";
 const call = caller(API);
