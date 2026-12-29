@@ -1844,10 +1844,11 @@ class DatabaseRepository:
 
     def append_audit_log(self, entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Lines of the log in this order, with one question to the database."""
+        entries = [{"created_at": datetime.now(timezone.utc), **entry} for entry in entries]
         if self._pool is not None:
             columns = (
                 "grievance_id", "actor", "agent_or_user_name", "model_name", "confidence_score", "action",
-                "policy_rule_applied", "decision_summary", "metadata", "prev_hash", "entry_hash",
+                "policy_rule_applied", "decision_summary", "metadata", "prev_hash", "entry_hash", "created_at",
             )
             one = f"({', '.join(['%s'] * len(columns))})"
             values = [
@@ -1864,7 +1865,7 @@ class DatabaseRepository:
 
         with self._lock:
             rows = [
-                {"id": len(self._audit_logs) + n, **entry, "created_at": datetime.now(timezone.utc)}
+                {"id": len(self._audit_logs) + n, **entry}
                 for n, entry in enumerate(entries, start=1)
             ]
             self._audit_logs.extend(rows)

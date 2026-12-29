@@ -3,11 +3,25 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from datetime import datetime, timezone
 import hashlib
 import json
 from typing import Any
 
 from app.db import DatabaseRepository
+
+# In front of the code of every line that also covers the model, how sure it was, and the time. Older lines have none.
+_FULL = "v2:"
+
+
+def _later_fields(row: dict[str, Any]) -> dict[str, Any]:
+    """The three fields that the first version left out, written so that the database gives the same text back."""
+    sure = row["confidence_score"]
+    return {
+        "model_name": row["model_name"],
+        "confidence_score": None if sure is None else float(sure),
+        "created_at": row["created_at"].astimezone(timezone.utc).isoformat(),
+    }
 
 
 def compute_entry_hash(
@@ -20,6 +34,7 @@ def compute_entry_hash(
     policy_rule_applied: str,
     decision_summary: str,
     metadata: dict[str, Any] | None = None,
+    later_fields: dict[str, Any] | None = None,
 ) -> str:
     """Compute a canonical SHA-256 digest linking each audit entry to the prior entry."""
     canonical = json.dumps(
@@ -32,11 +47,12 @@ def compute_entry_hash(
             "policy_rule_applied": policy_rule_applied,
             "decision_summary": decision_summary,
             "metadata": metadata or {},
+            **(later_fields or {}),
         },
         sort_keys=True,
         default=str,
     )
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    return (_FULL if later_fields else "") + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def record_audit_events(repo: DatabaseRepository, grievance_id: str, entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -49,9 +65,10 @@ def record_audit_events(repo: DatabaseRepository, grievance_id: str, entries: li
         rows = []
         for entry in entries:
             row = {"model_name": None, "confidence_score": None, **entry, "metadata": entry.get("metadata") or {}}
-            row.update(grievance_id=grievance_id, prev_hash=prev_hash)
+            row.update(grievance_id=grievance_id, prev_hash=prev_hash, created_at=datetime.now(timezone.utc))
+            later = _later_fields(row)
             row["entry_hash"] = prev_hash = compute_entry_hash(
-                **{key: row[key] for key in row if key not in ("model_name", "confidence_score")}
+                **{key: row[key] for key in row if key not in later}, later_fields=later
             )
             rows.append(row)
         return repo.append_audit_log(rows)
@@ -94,6 +111,7 @@ def verify_audit_chain(entries_asc: Iterable[dict[str, Any]]) -> bool:
             policy_rule_applied=row["policy_rule_applied"],
             decision_summary=row["decision_summary"],
             metadata=row.get("metadata") or {},
+            later_fields=_later_fields(row) if str(row.get("entry_hash")).startswith(_FULL) else None,
         )
         if row.get("entry_hash") != recomputed:
             return False
