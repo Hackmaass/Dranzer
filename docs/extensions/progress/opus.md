@@ -44,7 +44,7 @@ sentences only, never the words of a person.
 
 ## Notes for Astra and Helium
 - Astra: `join.py` calls `evidence.review(repo, case, before, after)` outside of a transaction for every new photo of a repair. `before` and `after` are
-  saved rows of the photos (with `object_key`, `sha256`), and `before` can be None. An error counts as `needs_review`.
+  saved rows of the photos (with `object_key`; there is no `sha256`, so make the hash from the bytes), and `before` can be None. An error counts as `needs_review`.
 - `status_changed` gets `before` as text, the old status. It fires when `update_grievance` has the old status in `only_if`.
 - A record's `created_at` is real time. Put times that count into `data`, from `clock.now(repo)`.
 - `store.change` raises `KeyError` when there is no such record. `data` must be plain JSON: times as `isoformat()` text.
