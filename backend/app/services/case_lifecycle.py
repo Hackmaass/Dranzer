@@ -72,6 +72,8 @@ def _ask_the_others(repo: DatabaseRepository, case: dict[str, Any]) -> None:
             continue
         language = str(other.get("original_language") or "en")
         updated = pass_claim(repo, other, ALSO_REPAIRED.get(language, ALSO_REPAIRED["en"]), others=False)
+        if not updated:
+            continue  # Its own tasks are not finished.
         record_audit_events(repo, other["grievance_id"], [ai_log.line(
             ai_log.ACTION, "LINKED_REPORTER_ASKED",
             f"The work on {case['grievance_id']} is reported as done. This is a report of the same problem, so I ask this "
@@ -85,7 +87,11 @@ def _ask_the_others(repo: DatabaseRepository, case: dict[str, Any]) -> None:
 
 def pass_claim(repo: DatabaseRepository, case: dict[str, Any], note: str, *, others: bool = True) -> dict[str, Any] | None:
     """The department's report counts: the citizen is asked to confirm. None when the case has changed since.
-    Run it in a transaction."""
+    Run it in a transaction. Also None while a required task is open or the photo is doubtful."""
+    from app.extensions.join import must_wait
+
+    if must_wait(repo, case["grievance_id"]):
+        return None
     updated = repo.update_grievance(
         case["grievance_id"],
         {

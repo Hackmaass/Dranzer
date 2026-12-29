@@ -71,7 +71,11 @@ def record_audit_events(repo: DatabaseRepository, grievance_id: str, entries: li
                 **{key: row[key] for key in row if key not in later}, later_fields=later
             )
             rows.append(row)
-        return repo.append_audit_log(rows)
+        saved = repo.append_audit_log(rows)
+    from app.extensions.security import heard_in_log
+
+    heard_in_log(repo, grievance_id, entries)
+    return saved
 
 
 def record_audit_event(

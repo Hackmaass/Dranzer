@@ -18,7 +18,7 @@ from app.agents.graph import run_grievance_pipeline
 from app.agents.nodes.action_explain import write_explanation
 from app.config import Settings, get_settings
 from app.db import DatabaseRepository, get_repo
-from app.extensions import hooks
+from app.extensions import hooks, join, security, tasks
 from app.schemas import (
     AssignUpdateRequest,
     CategoryCorrectionRequest,
@@ -908,6 +908,8 @@ def after_photo(
             after=(after_bytes, claimed["content_type"]),
             complaint_summary=case["ai_summary"],
         )
+        if security.note(repo, "photo", compared, grievance_id=grievance_id):
+            compared = REPAIR_NOT_SEEN  # The words in the picture reached the answer, so the answer says nothing.
         yield claimed["attachment_id"], {
             "after_image_url": f"/api/grievances/{grievance_id}/media/after",
             "ai_verification_assessment": compared,
@@ -958,16 +960,26 @@ def update_grievance_status(
             status_code=status.HTTP_409_CONFLICT, detail="The citizen closed this case. Only the citizen can reopen it."
         )
 
-    with after_photo(repo, cfg, existing, body.after_attachment_id, officer) as (photo_id, photo), repo.transaction():
-        updated = repo.update_grievance(
-            grievance_id, {**updates, **photo}, after_attachment_id=photo_id, only_if=as_read(existing)
-        )
-        if not updated:
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=CHANGED)
-        after_officer_change(repo, cfg, updated, who=officer.signature, note=note)
-    if photo_id and body.status == "Resolved":
+    supervisor = officer.may("supervise")
+    with after_photo(repo, cfg, existing, body.after_attachment_id, officer) as (photo_id, photo):
+        doubt = join.review_photo(repo, existing, photo_id) and not supervisor
+        with repo.transaction():
+            if body.status == "Resolved" and doubt and not tasks.refusal(repo, grievance_id):
+                # The photo and the note are kept, but the case stays open until a supervisor has looked.
+                updates = {"status": "In Review", **({"resolution_text": note} if note else {})}
+            elif body.status == "Resolved" and not photo_id and (why := join.must_wait(repo, grievance_id, supervisor=supervisor)):
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=why)
+            elif body.status == "Resolved" and (why := tasks.refusal(repo, grievance_id)):
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=why)
+            updated = repo.update_grievance(
+                grievance_id, {**updates, **photo}, after_attachment_id=photo_id, only_if=as_read(existing)
+            )
+            if not updated:
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=CHANGED)
+            after_officer_change(repo, cfg, updated, who=officer.signature, note=note)
+    if photo_id and updated["status"] == "Resolved":
         case_officer.wake(repo, cfg, grievance_id, case_officer.PHOTO)
-    get_event_bus().publish_grievance_event("grievance_updated", updated, f"{grievance_id} status updated to {body.status}.")
+    get_event_bus().publish_grievance_event("grievance_updated", updated, f"{grievance_id} status updated to {updated['status']}.")
     return for_office(repo, [updated], officer.scope)[0]
 
 
