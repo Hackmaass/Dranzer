@@ -14,7 +14,7 @@ import logging
 from typing import Any
 
 from app.db import DatabaseRepository
-from app.extensions import clock, store
+from app.extensions import clock, policy_link, store
 from app.extensions.tasks import refusal
 from app.services import ai_log
 from app.services.audit_service import record_audit_events
@@ -108,6 +108,13 @@ def doubtful(repo: DatabaseRepository, grievance_id: str, *, person: bool = Fals
     return decision["decision"] != "accept" if decision else review["data"].get("held") in ({"doubt"} if person else {"doubt", "unclear"})
 
 
-def must_wait(repo: DatabaseRepository, grievance_id: str, *, person: bool = False, supervisor: bool = False) -> str | None:
-    """Why this case cannot be reported as resolved yet, or None. A supervisor is the person who checks a doubtful photo."""
-    return refusal(repo, grievance_id) or (DOUBT if not supervisor and doubtful(repo, grievance_id, person=person) else None)
+def must_wait(
+    repo: DatabaseRepository, grievance_id: str, *, person: bool = False, supervisor: bool = False, own_work: bool = True
+) -> str | None:
+    """Why this case cannot be reported as resolved yet, or None. A supervisor is the person who checks a doubtful photo.
+    ``own_work=False``: the work was proved on a linked case, so this one needs no photo of its own."""
+    if (why := refusal(repo, grievance_id)) or supervisor:
+        return why
+    if doubtful(repo, grievance_id, person=person):
+        return DOUBT
+    return policy_link.lacks_proof(repo, grievance_id) if own_work else None

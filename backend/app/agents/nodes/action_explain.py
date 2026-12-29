@@ -59,7 +59,7 @@ def write_explanation(repo: DatabaseRepository, settings: Settings, state: Griev
     lines = case_brief.read_lines(asking.result())
     changes: dict[str, Any] = {} if text == fixed else {"ai_explanation": text}
     if lines:
-        notes = state["case_notes"]
+        notes = {**state["case_notes"], **((repo.get_grievance(gid) or {}).get("case_notes") or {})}
         brief = case_brief.with_ai(notes["brief"], lines, settings.gemini_model)
         changes.update(ai_summary=brief["what"], case_notes={**notes, "brief": brief})
     if not changes:

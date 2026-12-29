@@ -32,6 +32,16 @@ def apply_schema(conn: psycopg.Connection) -> None:
     print(f"Applied schema from {schema_path}")
 
 
+def policy_is_live(conn: psycopg.Connection) -> bool:
+    """Extension 1 replaced the original types while the system ran. Seeding again must not bring the old rules back."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT to_regclass('extension_records') IS NOT NULL")
+        if not cur.fetchone()[0]:
+            return False
+        cur.execute("SELECT EXISTS (SELECT 1 FROM extension_records WHERE kind = 'policy_active')")
+        return bool(cur.fetchone()[0])
+
+
 def seed_departments(conn: psycopg.Connection, data_dir: Path) -> int:
     path = data_dir / "department_directory.csv"
     with path.open("r", encoding="utf-8-sig", newline="") as f:
@@ -278,8 +288,11 @@ def main() -> None:
         if args.apply_schema:
             apply_schema(conn)
         register_vector(conn)
-        seed_departments(conn, settings.data_dir)
-        seed_categories(conn, settings.data_dir)
+        if policy_is_live(conn):
+            print("A live policy is active, so its departments and types stay as they are.")
+        else:
+            seed_departments(conn, settings.data_dir)
+            seed_categories(conn, settings.data_dir)
         seed_historical_grievances(conn, settings.data_dir)
 
         if not args.skip_embeddings:

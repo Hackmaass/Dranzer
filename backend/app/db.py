@@ -137,6 +137,16 @@ class _SteadyPool(ConnectionPool):
             self.putconn(conn)
 
 
+_DEPARTMENT_COLUMNS = (
+    "department_id", "department_name", "service_scope", "jurisdiction_type", "jurisdiction_mapping", "contact_email_demo",
+    "contact_channel", "mock_webhook_id", "is_real_contact", "notes",
+)
+_CATEGORY_COLUMNS = (
+    "category_id", "category", "subcategory", "responsible_department_id", "responsible_department", "default_assignee",
+    "sla_days", "sensitive", "identity_hiding", "default_priority", "auto_resolution_allowed", "policy_note",
+)
+
+
 class DatabaseRepository:
     """Unified repository over PostgreSQL+pgvector or an in-memory CSV-seeded fallback."""
 
@@ -235,7 +245,7 @@ class DatabaseRepository:
         names = (
             "_vault", "_duplicate_groups", "_grievances", "_work_orders", "_audit_logs", "_notifications",
             "_submission_keys", "_supervisor_alerts", "_media_attachments", "_chats", "_officers", "_officer_sessions",
-            "_extension_records",
+            "_extension_records", "_categories", "_departments",
         )
         copy = {}
         for name in names:
@@ -332,10 +342,37 @@ class DatabaseRepository:
     # Categories & Departments
     # ------------------------------------------------------------------
     def get_categories(self) -> list[dict[str, Any]]:
+        """The types that a new complaint can have. ``get_category`` also finds one that a later policy took back."""
         if self._pool is not None:
             with self._connection() as conn:
-                return conn.execute("SELECT * FROM categories ORDER BY category_id").fetchall()
-        return sorted(self._categories.values(), key=lambda x: x["category_id"])
+                rows = conn.execute("SELECT * FROM categories ORDER BY category_id").fetchall()
+        else:
+            rows = sorted(self._categories.values(), key=lambda x: x["category_id"])
+        return [row for row in rows if not row.get("withdrawn")]
+
+    def replace_policy(self, departments: list[dict[str, Any]], categories: list[dict[str, Any]]) -> None:
+        """Extension 1: a whole new directory and category master at once. Run it in ``transaction()``.
+
+        Nothing is deleted, because old cases point to their type and department. A type that is not in the new master is
+        only marked as withdrawn."""
+        if self._pool is not None:
+            with self._connection() as conn, conn.cursor() as cur:
+                for table, key, columns, rows in (
+                    ("departments", "department_id", _DEPARTMENT_COLUMNS, departments),
+                    ("categories", "category_id", _CATEGORY_COLUMNS, categories),
+                ):
+                    cur.executemany(
+                        f"INSERT INTO {table} ({', '.join(columns)}) VALUES ({', '.join(['%s'] * len(columns))})"
+                        f" ON CONFLICT ({key}) DO UPDATE SET {', '.join(f'{c} = EXCLUDED.{c}' for c in columns[1:])}",
+                        [[row[column] for column in columns] for row in rows],
+                    )
+                cur.execute("UPDATE categories SET withdrawn = NOT (category_id = ANY(%s))", ([c["category_id"] for c in categories],))
+            return
+        with self._lock:
+            self._departments.update({row["department_id"]: {c: row[c] for c in _DEPARTMENT_COLUMNS} for row in departments})
+            now = {row["category_id"]: {c: row[c] for c in _CATEGORY_COLUMNS} for row in categories}
+            gone = {key: {**row, "withdrawn": True} for key, row in self._categories.items() if key not in now}
+            self._categories.update({**now, **gone})
 
     def get_category(self, category_id: str) -> dict[str, Any] | None:
         if self._pool is not None:

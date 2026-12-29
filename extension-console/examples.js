@@ -5,6 +5,22 @@
   "use strict";
 
   window.NIVARAN_EXAMPLES = {
+    1: {
+      title: "Extension 1 — Live policy and schema changes",
+      description:
+        "A pothole case is open when the rules change. The same case gets the new department, the new deadline and only the missing question. A faulty update changes nothing.",
+      headline: "V2 is active. The open case moved to Road Inspection, 4 days from its first day.",
+      tone: "ok",
+      raw: {
+        example_only: true, grievance_id: "GRV-EX-0001", status: "In Progress", version: "V2",
+        filed_at: "2026-12-28T10:00:00+05:30", department_id: "D021", department: "Road Inspection Cell", sla_days: 4,
+        due_at: "2027-01-01T10:00:00+05:30", human_review: false, protected: false, evidence_mode: null, escalation_hours: [24, 12],
+        missing: { landmark: { question: "Nearest public landmark", why: "Not answered yet." } }, answers: {},
+        steps: [{ at: "2026-12-29T10:00:00+05:30", version: "V2", department: ["D001", "D021"], due_at: ["2027-01-02T10:00:00+05:30", "2027-01-01T10:00:00+05:30"], sla_days: [5, 4], review_added: false, protected: false }],
+        open_work_orders: [{ work_order_id: "example", department_id: "D021", status: "SIMULATED_SENT" }],
+      },
+    },
+
     2: {
       title: "Extension 2 — Attacks and prompt injection",
       description:

@@ -90,7 +90,7 @@ def pass_claim(repo: DatabaseRepository, case: dict[str, Any], note: str, *, oth
     Run it in a transaction. Also None while a required task is open or the photo is doubtful."""
     from app.extensions.join import must_wait
 
-    if must_wait(repo, case["grievance_id"]):
+    if must_wait(repo, case["grievance_id"], own_work=others):
         return None
     updated = repo.update_grievance(
         case["grievance_id"],

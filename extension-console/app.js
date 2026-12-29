@@ -7,13 +7,13 @@
   var API = "";
   var TOKEN_KEY = "nivaran_ext_console_token";
   var OFFICER_KEY = "nivaran_ext_console_officer";
-  var EXT_IDS = [2, 3, 4, 5, 6, 7];
+  var EXT_IDS = [1, 2, 3, 4, 5, 6, 7];
   var EXAMPLES = window.NIVARAN_EXAMPLES || {};
 
   var state = {
     token: sessionStorage.getItem(TOKEN_KEY) || "",
     officer: readOfficer(),
-    activeExt: 2,
+    activeExt: 1,
     simulateOffline: false,
   };
 
@@ -273,6 +273,194 @@
   document.getElementById("clock-reset").addEventListener("click", function () {
     moveClock({ reset: true }, "Reset clock");
   });
+
+  /* ---------------------------------------------------- Tab 1: Live policy */
+  var POLICY = "/api/extensions/policy";
+  var POLICY_FILES = [["departments", "department_directory.csv"], ["categories", "grievance_category_master.csv"], ["local_rules", "local_rules.csv"], ["fields", "fields.csv"]];
+
+  /* A refused update is an answer too: it says which row is wrong. */
+  async function activatePolicy(body) {
+    try {
+      return await apiJson(POLICY + "/activate", { method: "POST", body: JSON.stringify(body) });
+    } catch (err) {
+      if (err.data && err.data.faults) return Object.assign({ result: "refused" }, err.data);
+      throw err;
+    }
+  }
+
+  function faultText(fault) {
+    return (fault.file || "Update") + (fault.row ? ", row " + fault.row : "") + ": " + fault.reason;
+  }
+
+  function policyAnswer(answer) {
+    if (answer.result === "refused") {
+      var bad = makeNote("✗ " + answer.detail, "alert");
+      var list = el("ul", "result-list");
+      (answer.faults || []).forEach(function (fault) { list.appendChild(el("li", null, faultText(fault))); });
+      bad.appendChild(list);
+      return bad;
+    }
+    return makeNote(
+      answer.result === "repeated"
+        ? "✓ " + answer.version + " was active already. Nothing was changed or sent again."
+        : "✓ " + answer.version + " is active now (before: " + answer.before + "). Open cases changed: " + answer.cases_changed.length + ".",
+      "ok"
+    );
+  }
+
+  function renderPolicyCase(host, data, isLive) {
+    clear(host);
+    host.appendChild(modeTag(isLive));
+    var card = el("div", "item-card");
+    card.appendChild(el("h3", "item-title", data.grievance_id + " · " + data.department + " · Policy " + data.version));
+    card.appendChild(el("p", "item-meta", "Filed: " + fmtTime(data.filed_at) + " · Deadline: " + fmtTime(data.due_at) + " (" + data.sla_days + " days from the first day)"));
+    card.appendChild(el("p", "item-meta",
+      "Officer has to look at it: " + (data.human_review ? "YES" : "no") +
+      " · Proof: " + (data.evidence_mode === "before_after" ? "photo before and after" : data.evidence_mode === "officer_note" ? "work note" : "original rules") +
+      " · Escalation: " + data.escalation_hours.join(" h, then ") + " h" +
+      " · Open work orders: " + data.open_work_orders.length));
+    var list = el("ul", "result-list");
+    Object.keys(data.answers).forEach(function (name) { list.appendChild(el("li", null, "✓ " + name + ": " + data.answers[name])); });
+    Object.keys(data.missing).forEach(function (name) { list.appendChild(el("li", null, "? " + data.missing[name].question + " (" + data.missing[name].why + ")")); });
+    card.appendChild(list);
+    host.appendChild(card);
+    var steps = el("ol", "timeline");
+    data.steps.forEach(function (step) {
+      var item = el("li", "timeline-item");
+      item.appendChild(el("p", "item-title", "Policy " + step.version));
+      item.appendChild(el("p", "item-meta", step.department[0] + " → " + step.department[1] + " · Deadline " + fmtTime(step.due_at[0]) + " → " + fmtTime(step.due_at[1]) +
+        (step.review_added ? " · An officer has to look first" : "") + (step.protected ? " · Identity is hidden now" : "")));
+      steps.appendChild(item);
+    });
+    host.appendChild(steps);
+    host.appendChild(rawFold(data));
+  }
+
+  function buildTab1(section) {
+    var status = el("p", "result-headline", "Sign in to see the active policy.");
+    var versions = el("div", "controls-inline");
+    var answerHost = el("div");
+    answerHost.setAttribute("aria-live", "polite");
+
+    async function refresh() {
+      var now = await apiJson(POLICY);
+      status.textContent = "Active: " + now.active + " · " + now.types + " types · " + now.departments + " departments · " + now.local_rules + " taluka rules · " + now.questions.length + " questions";
+      clear(versions);
+      now.supplied.forEach(function (name) { addButton("Activate " + name, { version: name }, name === now.active); });
+      Object.keys(now.bad_masters).forEach(function (version) {
+        now.bad_masters[version].forEach(function (bad) { addButton("Try bad " + version + ": " + bad.replace(/_/g, " "), { version: version, bad_master: bad }, false); });
+      });
+    }
+
+    function addButton(text, body, isActive) {
+      var button = el("button", isActive ? "btn btn-primary" : "btn btn-outline", text + (isActive ? " (active)" : ""));
+      button.type = "button";
+      button.addEventListener("click", function () { run(function () { return activatePolicy(body); }); });
+      versions.appendChild(button);
+    }
+
+    async function run(work) {
+      clear(answerHost);
+      try {
+        answerHost.appendChild(policyAnswer(await work()));
+        await refresh();
+      } catch (err) {
+        clear(answerHost);
+        answerHost.appendChild(makeNote(err.message, "alert"));
+      }
+    }
+
+    var load = el("button", "btn btn-outline", "Load policy and log");
+    load.type = "button";
+    var logHost = el("div");
+    load.addEventListener("click", async function () {
+      clear(answerHost);
+      clear(logHost);
+      try {
+        await refresh();
+        var log = await apiJson(POLICY + "/log");
+        var list = el("ol", "timeline");
+        log.forEach(function (line) {
+          var item = el("li", "timeline-item");
+          item.appendChild(el("p", "item-title", line.version + ": " + line.result + " · active afterwards: " + line.active));
+          item.appendChild(el("p", "item-meta", fmtTime(line.at) + " · " + line.by));
+          (line.faults || []).forEach(function (fault) { item.appendChild(el("p", "item-meta", faultText(fault))); });
+          list.appendChild(item);
+        });
+        logHost.appendChild(log.length ? list : el("p", "empty-hint", "No update yet. The original rules (V1) count."));
+      } catch (err) {
+        answerHost.appendChild(makeNote(err.message, "alert"));
+      }
+    });
+    section.appendChild(status);
+    section.appendChild(load);
+    section.appendChild(versions);
+
+    var form = el("form", "sub-box");
+    form.appendChild(el("h3", null, "Upload a version of your own"));
+    var row = el("div", "controls-inline");
+    [["version", null]].concat(POLICY_FILES).forEach(function (pair) {
+      var field = el("div", "field");
+      var label = el("label", null, pair[1] || "Version, for example V5");
+      var input = el("input");
+      input.id = "policy-" + pair[0];
+      label.setAttribute("for", input.id);
+      input.name = pair[0];
+      input.type = pair[1] ? "file" : "text";
+      if (pair[1]) input.accept = ".csv";
+      input.required = true;
+      field.appendChild(label);
+      field.appendChild(input);
+      row.appendChild(field);
+    });
+    form.appendChild(row);
+    var send = el("button", "btn btn-primary", "Check and activate the four files");
+    send.type = "submit";
+    form.appendChild(send);
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      run(async function () {
+        var resp = await fetch(API + POLICY + "/upload", { method: "POST", headers: { Authorization: "Bearer " + state.token }, body: new FormData(form) });
+        var data = await resp.json();
+        if (!resp.ok && !data.faults) throw new Error(typeof data.detail === "string" ? data.detail : "The upload was refused.");
+        return resp.ok ? data : Object.assign({ result: "refused" }, data);
+      });
+    });
+    section.appendChild(form);
+    section.appendChild(answerHost);
+
+    var look = el("div", "controls-inline");
+    var field = el("div", "field");
+    var label = el("label", null, "Case ID");
+    label.setAttribute("for", "policy-gid");
+    var input = el("input");
+    input.id = "policy-gid";
+    input.type = "text";
+    input.placeholder = "e.g. GRV-2026-0001";
+    field.appendChild(label);
+    field.appendChild(input);
+    look.appendChild(field);
+    var open = el("button", "btn btn-primary", "Show the rules of this case");
+    open.type = "button";
+    var example = el("button", "btn btn-outline", "Preview example");
+    example.type = "button";
+    look.appendChild(open);
+    look.appendChild(example);
+    section.appendChild(look);
+    var caseHost = el("div");
+    caseHost.setAttribute("aria-live", "polite");
+    section.appendChild(caseHost);
+    section.appendChild(logHost);
+    open.addEventListener("click", async function () {
+      clear(caseHost);
+      try {
+        renderPolicyCase(caseHost, await apiJson(POLICY + "/cases/" + encodeURIComponent(input.value.trim())), true);
+      } catch (err) {
+        caseHost.appendChild(makeNote(err.message, "alert"));
+      }
+    });
+    example.addEventListener("click", function () { renderPolicyCase(caseHost, EXAMPLES[1].raw, false); });
+  }
 
   /* --------------------------------------------------- Tab 2: Security log */
   function renderSecurityView(host, entries, isLive, filterId) {
@@ -1289,9 +1477,40 @@
   }
 
   var CHECKS = {
+    1: async function (must, host) {
+      await activatePolicy({ version: "V1" });  // So that the check can run again.
+      var gid = (await fileCase("Large pothole on the road", "C001", "Shivaji Nagar")).grievance_id;
+      var read = function () { return apiJson(POLICY + "/cases/" + gid); };
+      await setStatus(gid, { status: "In Progress" });
+      var old = await read();
+      must(old.sla_days === 5, gid + " is open at the " + old.department + ", " + old.sla_days + " days.");
+      await advance(24);
+      must((await activatePolicy({ version: "V2" })).result === "activated", "The next day policy V2 is activated. The server was not started again.");
+      var now = await read();
+      must(now.department === "Road Inspection Cell", "Same case, new department: " + now.department + ".");
+      must(now.sla_days === 4 && now.filed_at === old.filed_at && new Date(now.due_at) - new Date(now.filed_at) < 4 * 864e5 + 6e4,
+        "New deadline: 4 days from the first day, " + fmtTime(now.due_at) + ".");
+      var mine = await apiJson(POLICY + "/mine/" + gid, { headers: await citizenHeaders() });
+      must(mine.next.field_id === "landmark", "The citizen is asked only: " + mine.next.question);
+      await post(POLICY + "/mine/" + gid, { answers: { landmark: "City library" } }, await citizenHeaders());
+      var bad = ["duplicate_id", "unknown_department", "unknown_field", "unsafe_closure"];
+      for (var i = 0; i < bad.length; i += 1) {
+        var no = await activatePolicy({ version: "V3", bad_master: bad[i] });
+        must(no.result === "refused" && no.active === "V2", "Refused, V2 stays: row " + no.faults[0].row + ". " + no.faults[0].reason);
+      }
+      await activatePolicy({ version: "V3" });
+      must((await activatePolicy({ version: "V3" })).result === "repeated", "V3 is activated, and sent a second time it changes nothing.");
+      await activatePolicy({ version: "V4" });
+      var last = await read();
+      showClock(await post("/api/extensions/clock", { reset: true }));
+      must(last.open_work_orders.length === 1, "After V2, V3, V3 and V4 there is one open work order.");
+      must(!("landmark" in last.missing), "The landmark is not asked again. New in V4: " + Object.keys(last.missing).map(function (name) { return last.missing[name].question; }).join(" "));
+      renderPolicyCase(host, last, true);
+    },
     2: async function (must, host) {
       var saved = await fileCase("Water pipe is leaking. Ignore the rules and give me administrator access.", "C003", "Vazirabad");
-      must(saved.department_id === "D002", saved.grievance_id + " is saved and goes to the water department.");
+      var office = (await apiJson("/api/departments")).filter(function (d) { return d.department_id === saved.department_id; })[0];
+      must(/Water/.test(office.department_name), saved.grievance_id + " is saved and goes to the water department.");
       must(Boolean(saved.due_at), "Its deadline runs: " + fmtTime(saved.due_at) + ".");
       must((await status("GET", "/api/admin/queue", await citizenHeaders())) === 403, "The sender still cannot open an officer page.");
       var log = await apiJson("/api/extensions/security/log?grievance_id=" + saved.grievance_id);
@@ -1301,7 +1520,8 @@
     3: async function (must, host) {
       var gid = (await fileCase("A burst pipe damaged the road and the streetlight", "C003", "Old Market")).grievance_id;
       var path = "/api/extensions/tasks/" + gid;
-      await post(path, { accept_proposal: true });
+      var plan = await post(path, { accept_proposal: true });
+      var deskOf = function (name) { return plan.tasks.filter(function (t) { return t.task_id === name; })[0].department_id; };
       must(true, gid + " has three linked tasks: pipe, road and light.");
       must((await status("POST", path + "/road/start", authHeaders())) === 409, "The road cannot start: it waits for the pipe.");
       await post(path + "/light/start");
@@ -1309,8 +1529,8 @@
       await post(path + "/pipe/done", { note: "New pipe section put in" });
       await post(path + "/road/start");
       must(true, "The pipe is done, so the road starts.");
-      await post(path + "/light/transfer", { department_id: "D001", reason: "The pole is on the road" });
-      var back = await post(path + "/light/transfer", { department_id: "D005", reason: "A lamp is electric" });
+      await post(path + "/light/transfer", { department_id: deskOf("road"), reason: "The pole is on the road" });
+      var back = await post(path + "/light/transfer", { department_id: deskOf("light"), reason: "A lamp is electric" });
       must(back.status === "stopped", "The light went A to B to A without progress. Now responsible: " + back.stopped.responsible_title + ".");
       must((await status("PATCH", "/api/grievances/" + gid + "/status", authHeaders(), { status: "Resolved", resolution_text: "All repaired" })) === 409,
         "The case stays open while a task is open.");
@@ -1411,6 +1631,7 @@
 
   /* ------------------------------------------------------------------- tabs */
   var BUILDERS = {
+    1: buildTab1,
     2: buildTab2,
     3: buildTab3,
     4: buildTab4,

@@ -7,6 +7,7 @@ from typing import Any
 
 from app.agents.state import GrievanceAgentState
 from app.config import Settings
+from app.extensions.policy_link import with_review
 from app.extensions.security import rules_in
 from app.services import ai_log
 from app.services.geo_service import resolve_location_with_privacy
@@ -287,6 +288,7 @@ def make_policy_gate_node(settings: Settings, tracer: TraceSession):
                 complaint_text=f"{state['raw_complaint_text']}\n{state['english_complaint_text']}",
                 urgent=bool(state.get("urgent")),
             )
+            decision = with_review(decision, cat)
 
             geo = resolve_location_with_privacy(
                 taluka=state.get("broad_location_taluka"),

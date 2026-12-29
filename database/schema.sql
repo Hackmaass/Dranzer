@@ -340,6 +340,9 @@ CREATE TABLE IF NOT EXISTS extension_records (
 ALTER TABLE extension_records ENABLE ROW LEVEL SECURITY;
 CREATE INDEX IF NOT EXISTS idx_extension_records_case ON extension_records(grievance_id, kind);
 
+-- Extension 1: a new category master can leave out a type that old cases still use. It stays, but takes no new complaint.
+ALTER TABLE categories ADD COLUMN IF NOT EXISTS withdrawn BOOLEAN NOT NULL DEFAULT FALSE;
+
 -- ------------------------------------------------------------------------------
 -- 9c. The Chat and the Officer's Notes (migration 005)
 -- ------------------------------------------------------------------------------

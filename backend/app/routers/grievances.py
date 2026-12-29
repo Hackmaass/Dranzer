@@ -18,7 +18,7 @@ from app.agents.graph import run_grievance_pipeline
 from app.agents.nodes.action_explain import write_explanation
 from app.config import Settings, get_settings
 from app.db import DatabaseRepository, get_repo
-from app.extensions import hooks, join, security, tasks
+from app.extensions import hooks, join, policy, policy_link, security, tasks
 from app.schemas import (
     AssignUpdateRequest,
     CategoryCorrectionRequest,
@@ -495,7 +495,7 @@ def _file_grievance(
         own_words=own_words,
         danger_category_id=danger.category_id,
     )
-    cat = repo.get_category(route.category_id) or cat
+    cat = policy_link.for_place(repo, repo.get_category(route.category_id) or cat, taluka)
     if danger or route.hold_reason or cat["sensitive"] or not cat["auto_resolution_allowed"]:
         answered = None  # A person looks at it.
     if cat["sensitive"] or cat["identity_hiding"] or route.hold_reason:
@@ -636,6 +636,7 @@ def _file_grievance(
         raise
 
     persisted = final_state["persisted_grievance"]
+    policy.keep_answers(repo, persisted, body.details)
     hooks.fire("case_filed", repo, cfg, persisted)
     if explain_later:
         explain_later(lambda: _after_filing(repo, cfg, final_state))
@@ -789,6 +790,7 @@ def correct_grievance_category(
     cat = repo.get_category(body.category_id)
     if not cat:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unknown category_id")
+    cat = policy_link.for_place(repo, cat, existing["broad_location_taluka"])
     if existing["status"] == "Closed":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This case is already closed.")
     if cat["category_id"] == existing["category_id"]:
@@ -866,6 +868,7 @@ def correct_grievance_category(
             },
         )
     if updated:
+        policy.look_again(repo, updated)  # Another type can ask for other details.
         get_event_bus().publish_grievance_event(
             "grievance_updated", updated, f"{grievance_id} moved to {cat['subcategory']}."
         )
