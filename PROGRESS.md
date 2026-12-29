@@ -23,13 +23,11 @@ States: planned, building, merged, proved.
 - **The real dashboard** has no page for the seven extensions yet: the UI teammate works with [FOR_THE_UI.md](docs/extensions/FOR_THE_UI.md) and
   [API.md](docs/extensions/API.md). Until then the [console](docs/extensions/DEMO.md) shows all seven, on a computer only: the live server does not serve it.
 - The chat of the real app already asks the new questions of extension 1.
-- The pull request from `extensions` to `main` waits for a decision. Merging it changes the live system.
-- Pull request 8 (new name, `rebrand/takrarsathi`) and this branch change the same lines in `observability.py` and `webhook_service.py`. Whichever goes
-  into `main` second has to join these two files by hand. It was tried in a copy: [how](docs/extensions/FOR_THE_UI.md).
 - Photos were tested with drawn pictures only. Try some real ones before the demo.
 
 ## Log
 
+- 30 December, in `main`: the extensions, the new UI and the new name are joined. 1,813 passed, 7 skipped in memory; 7 of 7 demo checks passed.
 - 30 December, extension 1: 1,702 passed, 7 skipped in memory. On PostgreSQL 16 all extension tests and the tests of cases and delivery pass.
   7 of 7 demo checks passed in `scripts/extension_demo.py` and in the console in a real browser. A trial join with pull request 8: all tests pass,
   the dashboard builds, the citizen app has no type error, 7 of 7 demo checks pass.

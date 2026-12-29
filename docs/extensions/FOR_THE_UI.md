@@ -1,17 +1,11 @@
-# For the UI teammate: join, show, deploy
+# For the UI teammate: show, deploy
 
-The backend of all seven extensions is on `extensions` (pull request 6). Every route with a real answer: [API.md](API.md).
+The backend of all seven extensions is in `main`. Every route with a real answer: [API.md](API.md).
 
-## 1. Join your UI with this branch
-Pull request 8 (`rebrand/takrarsathi`) and this branch touch two files in the same lines. This join was tried on 30 December in a copy: all tests
-pass, the dashboard builds, the citizen app has no type error, 7 of 7 demo checks pass.
+## 1. Before you start
+The new UI, the new name and the extensions are already joined in `main`.
 
-1. Merge pull request 8 into `main`, or make your UI branch from it.
-2. In a new branch, not on `main`: `git merge origin/extensions`. Git stops at two files.
-3. `backend/app/services/observability.py`: keep our line `name=self.name,`. Further up, change the default name
-   `"nivaran_grievance_pipeline"` to `"takrarsathi_grievance_pipeline"`.
-4. `backend/app/services/webhook_service.py`: keep our four lines (`payload = ...` to `mail["Message-ID"] = ...`) and write `@takrarsathi>` in place of `@nivaran>`.
-5. Check: `cd backend`, `uv run --with pytest-xdist pytest -q -n 4`, then `uv run python scripts/extension_demo.py`. It must end with `7 of 7`.
+Check after each change: `cd backend`, `uv run --with pytest-xdist pytest -q -n 4`, then `uv run python scripts/extension_demo.py`. It must end with `7 of 7`.
 
 If you change officer photos or statuses: do not go around `PATCH /api/grievances/{case}/status`. It keeps a case open that must not be closed yet.
 

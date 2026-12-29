@@ -26,9 +26,9 @@ is for a name that a person looks for: the open case, and the six common problem
 
 ## The logo
 
-The kilometre stone has a yellow light. The name beside it reads तक्रारसाथी in Marathi and Hindi and Takrarsathi in English.
+The mark is the letter त under the yellow cap of a kilometre stone. The name beside it reads तक्रारसाथी in Marathi and Hindi and Takrarsathi in English.
 
-- Letters are white on blue or ink on white. The light stays yellow, except in the one-colour Android icon.
+- Letters are white on blue or ink on white. The cap stays yellow, except in the one-colour Android icon.
 - `citizen-app/scripts/logo/logo.py` draws it and `logo.mjs` paints every size. Change it there, not in a picture.
 
 ## The kilometre stone
@@ -142,7 +142,7 @@ Buttons say what happens. The front page says that this is a prototype with samp
 |---|---|
 | Letters | Anek Devanagari, Ek Type, SIL Open Font Licence (`public/fonts/AnekDevanagari-OFL.txt`) |
 | Icons | Lucide, ISC licence, drawn once as pictures |
-| Logo | Drawn in code for this project: `citizen-app/scripts/logo`. The letters वारण are Anek Devanagari |
+| Logo | Drawn in code for this project: `citizen-app/scripts/logo` |
 | Small stones | Drawn in code for this project: `node citizen-app/scripts/landing/bake.mjs` |
 | Borders, rivers, roads | OpenStreetMap contributors, Open Database Licence, by `citizen-app/scripts/landing/map.py` |
 | Hills | NASA SRTM, from the open Terrain Tiles on AWS, by the same script |

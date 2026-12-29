@@ -1,4 +1,4 @@
-/* Standalone offline outbox for Nivaran complaints.
+/* Standalone offline outbox for Takrarsathi complaints.
  * Zero imports: copy this single file into the citizen app as-is.
  * Keeps unsent complaints in IndexedDB with their original message_id,
  * sends them in order when online, prevents two tabs racing, and wipes
@@ -11,16 +11,16 @@
     module.exports = api;
   }
   if (root) {
-    root.NivaranOutbox = api;
+    root.TakrarsathiOutbox = api;
   }
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
 
-  var DEFAULT_DB = "nivaran-outbox";
+  var DEFAULT_DB = "takrarsathi-outbox";
   var STORE = "items";
   var META = "meta";
   var DEFAULT_LEASE_MS = 15000;
-  var LOCK_NAME = "nivaran-outbox-flush";
+  var LOCK_NAME = "takrarsathi-outbox-flush";
 
   function makeId() {
     if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -65,7 +65,7 @@
     var opts = options || {};
     var idbFactory = opts.indexedDB || (typeof indexedDB !== "undefined" ? indexedDB : null);
     if (!idbFactory) {
-      throw new Error("IndexedDB is required for NivaranOutbox");
+      throw new Error("IndexedDB is required for TakrarsathiOutbox");
     }
     var dbName = opts.dbName || DEFAULT_DB;
     var leaseMs = typeof opts.leaseMs === "number" ? opts.leaseMs : DEFAULT_LEASE_MS;

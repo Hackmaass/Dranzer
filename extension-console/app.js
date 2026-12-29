@@ -1,14 +1,14 @@
-/* Nivaran Extension Demo Console — plain JS, no build step, no outside files.
+/* Takrarsathi Extension Demo Console — plain JS, no build step, no outside files.
  * Security rule: NEVER use innerHTML. Every server string goes through textContent.
  */
 (function () {
   "use strict";
 
   var API = "";
-  var TOKEN_KEY = "nivaran_ext_console_token";
-  var OFFICER_KEY = "nivaran_ext_console_officer";
+  var TOKEN_KEY = "takrarsathi_ext_console_token";
+  var OFFICER_KEY = "takrarsathi_ext_console_officer";
   var EXT_IDS = [1, 2, 3, 4, 5, 6, 7];
-  var EXAMPLES = window.NIVARAN_EXAMPLES || {};
+  var EXAMPLES = window.TAKRARSATHI_EXAMPLES || {};
 
   var state = {
     token: sessionStorage.getItem(TOKEN_KEY) || "",
@@ -18,8 +18,8 @@
   };
 
   var outbox =
-    window.NivaranOutbox && typeof indexedDB !== "undefined"
-      ? window.NivaranOutbox.createOutbox({
+    window.TakrarsathiOutbox && typeof indexedDB !== "undefined"
+      ? window.TakrarsathiOutbox.createOutbox({
           getAuthHeaders: function () {
             return citizenHeaders();
           },
@@ -84,7 +84,7 @@
    * the server hides the words of an anonymous report, and then there is less to show. */
   var DEMO_PHONE = "+919800000001";
   var DEMO_CODE = "123456";
-  var CITIZEN_KEY = "nivaran_ext_console_citizen";
+  var CITIZEN_KEY = "takrarsathi_ext_console_citizen";
   async function citizenHeaders() {
     var token = sessionStorage.getItem(CITIZEN_KEY);
     if (!token) {

@@ -26,7 +26,7 @@ for a person, and a second report of the same problem.
 | 3:30 | Dashboard: mark a case Resolved with a note. App: **खरंच झालं का?** Tap **नाही**. | "Only the citizen closes a case. Say it is not fixed and the same case opens again." |
 | 3:50 | **Delays** page, then the list. | "Late cases are found early and the district head sees them." |
 
-## Extra scenes for the stage: "Departments say fixed. Nivaran checks."
+## Extra scenes for the stage: "Departments say fixed. Takrarsathi checks."
 
 These run on the laptop with `uv run start.py`, not on the live server. Sign in as `collector`.
 

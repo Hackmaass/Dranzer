@@ -37,8 +37,8 @@ The other files in `docs/` are records of earlier work. Where they disagree with
 | Server health | https://nivaran.3.105.246.159.sslip.io/api/health |
 | Code (private) | https://github.com/Atharvchaskar008/Takrarsathi |
 
-The code on `main` at `f5d2ddf` passed all 8 checks: secret scan, backend tests, dashboard build, app type check,
-server deploy, Android build and both websites. Calls and work-order emails are in test mode
+All work is on `main`; every other branch is merged into it. On 30 December the server had the new name, Takrarsathi, but both
+websites on Vercel and the APK were still earlier builds with the old name, Nivaran. Calls and work-order emails are in test mode
 (`notification_mode: mock`).
 
 ## 3. What is done
@@ -53,7 +53,7 @@ server deploy, Android build and both websites. Calls and work-order emails are 
 - [x] Computer update calls and work-order email (simulated), "Open in Gmail" and "Send on WhatsApp".
 - [x] Every AI action logged as `AI_SYSTEM`, with Langfuse traces without personal data.
 - [x] Android build, two websites and server all published by GitHub and Vercel.
-- [x] 1,080 backend tests. Test with 30 new complaints: 26 sorted as expected, 4 held for an officer.
+- [x] 1,813 backend tests. Test with 30 new complaints: 26 sorted as expected, 4 held for an officer.
 - [x] Organiser requirements: 21 work, 4 partly, 0 missing.
 
 ## 4. What is open
@@ -70,7 +70,7 @@ server deploy, Android build and both websites. Calls and work-order emails are 
 | Known limits | The type shown before "yes" can differ from the filed type (an officer then checks). SMS or calls could repeat if saving fails before Twilio answers. Another person's name typed in a complaint is not always hidden. A dispute is not checked by a different officer |
 | Voice quality | Tested with computer voices only |
 
-### Is it really repaired? (on `continuationmain`)
+### Is it really repaired?
 
 - **Everybody who reported it is asked.** When work on one case is reported as done, the linked reports are asked too. Each
   keeps its own answer. The case page and "Similar reports" show how many said yes and no.
@@ -90,13 +90,13 @@ server deploy, Android build and both websites. Calls and work-order emails are 
 
 ### Case Officer agent (switched off)
 
-Built on `continuationmain`, not live. With `CASE_OFFICER=true` one agent stays with a case after filing. It wakes when a
+In `main`, switched off. With `CASE_OFFICER=true` one agent stays with a case after filing. It wakes when a
 case is filed, the department reports work, a photo pair does not match, the deadline is close or the citizen says "not
 fixed". It picks its next step from ten allowed ones, and the fixed rules in `backend/app/agents/nodes/policy_gate.py`
 check each one. It cannot close or reject a case, and protected cases only go to a person. If the AI fails or picks a
 step that is refused twice, the fixed steps take over. Allowed and refused steps are both in the log.
 
-- Without the setting nothing changes. The deploy script does not set it, so a merge alone does not switch it on.
+- Without the setting nothing changes. The deploy script does not set it, so a deploy alone does not switch it on.
 - A department report counts only after the agent has read it: the case stays "In Progress" for a moment.
 - To play the department on your computer, from `backend`:
   `python -m scripts.department_says GRV-2026-0001-ABCD "Work done."` (it needs `WORK_ORDER_WEBHOOK_SECRET` on both sides).
@@ -225,8 +225,8 @@ Only on the server, in its `.env`: `DATABASE_URL`, the Supabase keys, `ELEVENLAB
 
 ## 11. Next tasks
 
-**First:** the seven extensions of the organisers are on the branch `extensions`. How to join them with the new UI, what the
-dashboard has to show, and how to deploy: [FOR_THE_UI.md](docs/extensions/FOR_THE_UI.md).
+**First:** the seven extensions of the organisers are in `main`, but the dashboard has no page for them yet. What it has to
+show, and how to deploy: [FOR_THE_UI.md](docs/extensions/FOR_THE_UI.md).
 
 1. Install the APK on a phone and try voice, photo and location.
 2. Add `GOOGLE_MAPS_API_KEY` and check one public trace link.

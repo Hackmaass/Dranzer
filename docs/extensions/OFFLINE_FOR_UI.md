@@ -1,12 +1,12 @@
 # Offline outbox for the citizen UI
 
 1. Copy `extension-console/outbox.js` into `citizen-app` as-is (zero imports, works with `<script>` or `import`).
-2. Create one instance: `const outbox = NivaranOutbox.createOutbox({ getAuthHeaders: () => ({ Authorization: "Bearer " + token }) });`.
+2. Create one instance: `const outbox = TakrarsathiOutbox.createOutbox({ getAuthHeaders: () => ({ Authorization: "Bearer " + token }) });`.
 3. Before calling `/api/chat` (or submitting a complaint), call `await outbox.enqueue({ message_id, url, method: "POST", body })` with a stable `message_id`.
 4. Call `await outbox.flush()` right away and wire `outbox.attachOnlineListener()` so queued items send in FIFO order when the connection returns.
 5. Do not change `message_id` on retry: the server answers each ID once, so a lost response never creates a second case.
 6. Two tabs are safe: `flush()` uses Web Locks plus an IndexedDB claim lease so both tabs never send the head item together.
-7. If the page closes mid-send, the item stays in IndexedDB (`nivaran-outbox`, store `items`) and sends on reopen.
+7. If the page closes mid-send, the item stays in IndexedDB (`takrarsathi-outbox`, store `items`) and sends on reopen.
 8. **After sending (2xx):** `outbox.js` deletes the item automatically so private complaint text is not kept on the device.
 9. **At logout:** always call `await outbox.clear()` (and `outbox.detachOnlineListener()`) to wipe every unsent private draft and counter.
 10. Show the user a plain offline note ("Saved on this phone, waiting to send") while `outbox.list()` is non-empty.

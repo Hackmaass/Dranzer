@@ -2,7 +2,7 @@
   <img src="citizen-app/assets/takrarsathi-logo.png" alt="Takrarsathi logo" width="88" />
 </p>
 
-> **Hand-over guide:** start with [HANDOFF.md](HANDOFF.md). All 8 checks on `main` (`f5d2ddf`) pass — including the live server, both websites, and the Android APK build (QR code below).
+> **Hand-over guide:** start with [HANDOFF.md](HANDOFF.md). All work is on `main`. The Android APK behind the QR code below is an earlier build and still has the old name, Nivaran.
 
 <h1 align="center">Takrarsathi</h1>
 
@@ -538,11 +538,11 @@ The same backend tests also run on a real, empty PostgreSQL on your own computer
 cd backend && TEST_POSTGRES_URL=postgresql://postgres@127.0.0.1:5432/postgres TEST_POSTGRES_DISPOSABLE=1 uv run pytest -q
 ```
 
-Results on 27 December 2026 (`CI & Deploy` run `52124325242` and final harness evaluation):
+Results on 27 December 2026 (`CI & Deploy` run `52124325242` and final harness evaluation). The backend tests ran again on 30 December, on one computer:
 
 | Check | Result |
 |---|---|
-| Backend tests (`uv run --frozen pytest -q`) | **1,080 passed, 6 skipped** |
+| Backend tests (`uv run --frozen pytest -q`) | **1,813 passed, 7 skipped** |
 | Citizen app checks (`tsc --noEmit`, `npm test`, `expo export --platform android`) | Passed |
 | Officer dashboard build (`npm run build`) | Passed |
 | Final 30-complaint test (15 typed, 10 photo, 5 spoken, 3 languages) | 26 sorted as expected, 4 safely held for an officer |

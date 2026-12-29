@@ -1,6 +1,6 @@
 # Claude master prompt · citizen app and officer dashboard
 
-You own the two Nivaran clients. Work in `work/claude-clients` from `origin/feat/nivaran-organizer-first`. Read `docs/organizer/CONTRACT.md` first. Check git status, read the problem and inspect the actual app, API schemas and existing tests before editing. Follow only your ownership paths in the contract. Keep AWS untouched. Work on code now.
+You own the two Takrarsathi clients. Work in `work/claude-clients` from `origin/feat/nivaran-organizer-first`. Read `docs/organizer/CONTRACT.md` first. Check git status, read the problem and inspect the actual app, API schemas and existing tests before editing. Follow only your ownership paths in the contract. Keep AWS untouched. Work on code now.
 
 Treat the packets below as a harness. For each packet write a short executable task prompt in `docs/organizer/claude/<packet>.md` with the objective, observed starting behavior, exact files, user flow, cases to test, commands and definition of done. Then execute that packet yourself. Prove behavior with a test or a recorded manual observation. Fix failures before moving on. Maintain `docs/organizer/claude/STATUS.md` with evidence and unresolved API requests. If blocked, label it and continue independent work. Resume at the first unverified item on a subsequent run. Do not claim to run another agent or to deliver an untested feature.
 
@@ -24,7 +24,7 @@ Demonstrate cluster confirmation and dismissal while preserving every ticket. Sh
 
 ## C4 · Inclusive visual pass
 
-Use [DREAMON](https://github.com/Atharvchaskar008/YCCE-HACKKUMBH2026_DREAMON) as inspiration for spacing, quiet navigation and readable data. Make Nivaran's own palette with canvas #F6F7FB, ink #152337, indigo #273C87 and rust #A34317. Use strong Devanagari-capable typography, tabular numbers, status icons with words, a visible focus ring and accessible contrast. One primary action per view. Reserve dimensions for media, use skeletons, reduce motion on request, keep transitions short. Optimistic UI is for reversible local preferences only. No optimistic receipt, assignment or closure.
+Use [DREAMON](https://github.com/Atharvchaskar008/YCCE-HACKKUMBH2026_DREAMON) as inspiration for spacing, quiet navigation and readable data. Make Takrarsathi's own palette with canvas #F6F7FB, ink #152337, indigo #273C87 and rust #A34317. Use strong Devanagari-capable typography, tabular numbers, status icons with words, a visible focus ring and accessible contrast. One primary action per view. Reserve dimensions for media, use skeletons, reduce motion on request, keep transitions short. Optimistic UI is for reversible local preferences only. No optimistic receipt, assignment or closure.
 
 Check 360px phone, 768px tablet and desktop widths. Use keyboard and TalkBack checks for labels, reading order and screen-reader announcements. Keep the three language paths equally useful. Save redacted screenshots under your evidence directory.
 

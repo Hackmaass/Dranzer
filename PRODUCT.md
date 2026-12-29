@@ -39,7 +39,7 @@ Only the citizen closes a case. Say it is not fixed, and the same case opens aga
 
 ## Brand Commitments
 
-Name: Takrarsathi (तक्रारसाथी). Mark: the letter नि as a kilometre stone. Voice: short, plain words that a person says aloud.
+Name: Takrarsathi (तक्रारसाथी). Mark: the letter त under the yellow cap of a kilometre stone. Voice: short, plain words that a person says aloud.
 
 ## Evidence on Hand
 

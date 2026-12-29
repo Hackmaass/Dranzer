@@ -1,4 +1,4 @@
-# Nivaran · HackFusion workbench
+# Takrarsathi · HackFusion workbench
 
 Start from `feat/nivaran-organizer-first`. This is an integration base in a private repo. Keep `main`, AWS, EC2, EAS, storage credentials and workflows unchanged. No subscriptions, paid calls, real citizen data, real messages or public traces are needed to start.
 

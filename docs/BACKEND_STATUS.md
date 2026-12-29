@@ -1,7 +1,7 @@
 # Backend status
 
 Every backend item from GPT's plan ([GPT_HANDOFF.md](GPT_HANDOFF.md) sections 3 to 5, and packets G1 to G5 on
-`feat/takrarsathi-organizer-first`), checked against the code on `harness/build`.
+`feat/nivaran-organizer-first`), checked against the code on `harness/build`.
 
 **Done** has a test or a measurement. **Partial** says what is missing. **Missing** is not built.
 

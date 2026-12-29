@@ -1,4 +1,4 @@
-# Nivaran · what a judge should be able to see
+# Takrarsathi · what a judge should be able to see
 
 Review date 26 December 2026. The comparison starts at main commit `b6fd0e3`. This branch is a prototype under review. No AWS or hosting changes.
 
@@ -6,7 +6,7 @@ Review date 26 December 2026. The comparison starts at main commit `b6fd0e3`. Th
 
 When a person reports a broken water pipe, the difficult part often starts after they get a reference number. Who owns the repair? Has somebody accepted it? What if the report goes to the wrong office? Who notices if the deadline is tomorrow? What if the citizen returns and says the leak is still there?
 
-Nivaran should do what a careful grievance officer would do. Listen in the citizen's language, show what was understood, identify who can help, record an action, watch the deadline and keep a route back to a person. Assignment is a step toward a repair. Calling it resolved at that point breaks trust.
+Takrarsathi should do what a careful grievance officer would do. Listen in the citizen's language, show what was understood, identify who can help, record an action, watch the deadline and keep a route back to a person. Assignment is a step toward a repair. Calling it resolved at that point breaks trust.
 
 [HackFusion's brief](https://hackfusion.in/problem-statement) allows a college or district. [The supplied notes](../../data/README_dataset_notes.txt) describe Nanded as an illustrative district. The challenge does not require all of Maharashtra. Demonstrate the 16 sample talukas, 30 service rows and 20 directory entries. Keep local aliases, jurisdiction, permitted services, assignees and deadlines configurable. For another district, replace a reviewed directory and geographic definitions. Do not tell a citizen in another district that their case reached a Nanded office.
 

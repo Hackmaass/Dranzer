@@ -20,7 +20,6 @@ const PICTURES = [
   [`${app}/assets/android-icon-monochrome.png`, 1024, 1024, "mark-white", 0.46],
   [`${app}/assets/favicon.png`, 64, 64, "tile-round", 1],
   [`${app}/assets/mark.png`, 192, 228, "mark-light", 1],
-  [`${app}/assets/word.png`, 0, 228, "word-light", 1],
   [`${office}/favicon.png`, 64, 64, "tile-round", 1],
 ];
 
@@ -35,5 +34,4 @@ for (const [file, wide, height, name, fill, paint] of PICTURES) {
   await page.screenshot({ path: file, omitBackground: true });
 }
 fs.copyFileSync(path.join(from, "mark-light.svg"), `${office}/logo.svg`);
-fs.copyFileSync(path.join(from, "word-light.svg"), `${office}/word.svg`);
 await browser.close();

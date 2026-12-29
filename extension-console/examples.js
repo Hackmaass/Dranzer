@@ -4,7 +4,7 @@
 (function () {
   "use strict";
 
-  window.NIVARAN_EXAMPLES = {
+  window.TAKRARSATHI_EXAMPLES = {
     1: {
       title: "Extension 1 — Live policy and schema changes",
       description:

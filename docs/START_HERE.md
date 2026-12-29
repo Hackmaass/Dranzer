@@ -1,6 +1,6 @@
 # Start here
 
-For a teammate who continues Takrarsathi. Work on the branch `harness/build`. It is far ahead of `main`.
+For a teammate who continues Takrarsathi. Work on `main`: every other branch is merged into it.
 
 ## Run it in 10 minutes
 
@@ -8,7 +8,6 @@ You need Python 3.12 or newer, [uv](https://docs.astral.sh/uv/) and Node 22 or n
 
 ```bash
 git clone https://github.com/Atharvchaskar008/Takrarsathi.git && cd Takrarsathi
-git switch harness/build
 cp .env.example .env
 ```
 

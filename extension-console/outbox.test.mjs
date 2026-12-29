@@ -96,7 +96,7 @@ function makeSharedIndexedDB() {
   };
 }
 
-/* Mock idempotent server matching Nivaran's contract: same message_id -> one case, one number. */
+/* Mock idempotent server matching Takrarsathi's contract: same message_id -> one case, one number. */
 function makeServer({ dropFirstResponse = false } = {}) {
   const byMessageId = new Map();
   let calls = 0;
