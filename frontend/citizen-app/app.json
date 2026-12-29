@@ -11,6 +11,7 @@
     },
     "android": {
       "package": "com.nivaran.citizen",
+      "allowBackup": false,
       "versionCode": 2,
       "permissions": [
         "RECORD_AUDIO",

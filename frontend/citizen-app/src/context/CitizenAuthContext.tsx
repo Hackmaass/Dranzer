@@ -13,6 +13,7 @@ import {
   getDefaultApiBaseUrl,
   registerCitizenAuthBridge,
 } from "../api/client";
+import { forgetUnsent } from "../chat/outbox";
 import { readSession, writeSession } from "./sessionStore";
 
 /** "unverified": the person gave a number, but no code checked it. */
@@ -79,6 +80,7 @@ export function CitizenAuthProvider({ children }: { children: React.ReactNode })
 
   useEffect(() => {
     if (!ready) return;
+    if (!token) void forgetUnsent(); // What one person wrote is never sent, or shown, as the next one.
     void writeSession(
       token && authMode ? { baseUrl, token, authMode, name: citizenName, phone: citizenPhone } : null
     );

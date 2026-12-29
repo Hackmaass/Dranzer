@@ -2,13 +2,17 @@ import { useDistrict } from "../lib/district";
 import { useEffect, useState } from "react";
 import { CircleMarker, MapContainer, Popup, TileLayer } from "react-leaflet";
 import { LoadFailed, PageSkeleton } from "../components/ui";
-import { api, type HotspotTaluka } from "../lib/api";
+import { RecurringPlaces } from "../components/RecurringPlaces";
+import { api, type Category, type HotspotTaluka, type Officer } from "../lib/api";
 
 interface HotspotMapPageProps {
   token: string;
+  officer: Officer;
+  categories: Category[];
+  notify: (text: string) => void;
 }
 
-export function HotspotMapPage({ token }: HotspotMapPageProps) {
+export function HotspotMapPage({ token, officer, categories, notify }: HotspotMapPageProps) {
   const district = useDistrict();
   const [talukas, setTalukas] = useState<HotspotTaluka[]>([]);
   const [loading, setLoading] = useState(true);
@@ -145,6 +149,7 @@ export function HotspotMapPage({ token }: HotspotMapPageProps) {
           </div>
         </div>
       </div>
+      {officer.may.includes("supervise") && <RecurringPlaces token={token} categories={categories} notify={notify} />}
     </div>
   );
 }

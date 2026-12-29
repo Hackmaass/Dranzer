@@ -476,7 +476,7 @@ function Pending({
       ) : (
         <View accessibilityLiveRegion="polite" style={styles.waiting}>
           {busy ? <ActivityIndicator color={color.ink} /> : null}
-          <Text style={ui.small}>{item.state === "waiting" ? t.waiting : item.state === "locating" ? t.locating : t.thinking}</Text>
+          <Text style={ui.small}>{item.state === "waiting" ? (item.saved ? t.waitingSaved : t.waiting) : item.state === "locating" ? t.locating : t.thinking}</Text>
         </View>
       )}
     </>

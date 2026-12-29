@@ -14,6 +14,7 @@ import {
   MapPin,
   Menu,
   PhoneCall,
+  Scale,
   ShieldCheck,
   Users,
 } from "lucide-react";
@@ -36,6 +37,7 @@ const TOOLS: Array<{ id: AdminTab; icon: typeof LayoutList }> = [
   { id: "assistant", icon: Bot },
   { id: "outreach", icon: PhoneCall },
   { id: "logins", icon: KeyRound },
+  { id: "rules", icon: Scale },
   { id: "history", icon: Database },
   { id: "audit", icon: ShieldCheck },
   { id: "proof", icon: Stamp },

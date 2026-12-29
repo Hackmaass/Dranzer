@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState, ViewTransition, type ChangeEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, ViewTransition, type ChangeEvent } from "react";
 import { AuthenticatedMediaImage } from "../components/AuthenticatedMediaImage";
 import { AgentTalk, ContactCitizen, FieldWork, InShort, WriteOutside } from "../components/CaseParts";
-import { Journey, PageSkeleton, priorityLabel, Stone } from "../components/ui";
+import { CaseExtensions } from "../components/CaseExtensions";
+import { Disclosure, Journey, PageSkeleton, priorityLabel, Stone } from "../components/ui";
 import { api, type Category, type Department, type FullTicketDossier, type Grievance, type May, type Officer } from "../lib/api";
 import { AI_LABEL, buildTeamDirectory, explainPolicyInPlainEnglish, formatAnswers, formatChannel, formatDelivery, formatLanguagePlain, formatStatusBadge, formatTimeLeft, isDone, lateAlert, maybeNoComplaint, moodOf, whyHeld, formatTime } from "../lib/plainEnglish";
 
@@ -70,20 +71,6 @@ function reveal(id: string) {
   const part = document.getElementById(id);
   part?.setAttribute("open", "");
   part?.scrollIntoView({ block: "center" });
-}
-
-function Disclosure({ id, title, note, children }: { id?: string; title: string; note?: string; children: ReactNode }) {
-  return (
-    <details id={id} className="disclosure">
-      <summary>
-        <span>
-          {title}
-          {note && <span className="ml-2 text-sm font-normal text-slate-600">{note}</span>}
-        </span>
-      </summary>
-      <div className="px-5 pb-6 text-sm sm:px-6">{children}</div>
-    </details>
-  );
 }
 
 export function CaseDetailPage({
@@ -213,14 +200,14 @@ export function CaseDetailPage({
   };
 
   /** Runs a change, keeps the queue in step, and reports failure where the officer is looking. */
-  const run = async (change: () => Promise<Grievance>, done: string) => {
+  const run = async (change: () => Promise<Grievance>, done: string | ((updated: Grievance) => string)) => {
     setBusy(true);
     setFormError(null);
     try {
       const updated = await change();
       onTicketUpdated({ ...updated, anonymized_alias: g.anonymized_alias });
       if (movedAway(updated)) return true;
-      notify(done);
+      notify(typeof done === "string" ? done : done(updated));
       await load();
       return true;
     } catch (err) {
@@ -244,7 +231,8 @@ export function CaseDetailPage({
           resolution_text: answer.trim() || undefined,
           after_attachment_id: photoId || undefined,
         }),
-      done
+      // A doubtful photo holds the case back, and the citizen is told nothing yet.
+      (updated) => (status === "Resolved" && updated.status !== "Resolved" ? "Not marked as fixed yet: the photo is in doubt and has to be checked." : done)
     );
     if (saved) {
       setAnswer("");
@@ -428,6 +416,7 @@ export function CaseDetailPage({
           </section>
 
           <section className="panel divide-y divide-slate-200" aria-label="More about this case">
+            <CaseExtensions token={token} grievance={g} officer={me} departments={departments} notify={notify} onChanged={load} />
             {dossier.duplicate_cluster && (
               <Disclosure title="Similar reports nearby" note={`${Math.max(0, dossier.duplicate_cluster.tickets.length - 1)} more`}>
                 {formatAnswers(dossier.duplicate_cluster) && (

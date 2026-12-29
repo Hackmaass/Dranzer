@@ -1,8 +1,9 @@
 import * as Location from "expo-location";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, citizenApi, type ChatBody, type ChatMessage, type ChatTurn } from "../api/client";
+import { ApiError, citizenApi, type ChatBody, type ChatMessage, type ChatTurn, type ErrorKind } from "../api/client";
 import { useCitizenAuth } from "../context/CitizenAuthContext";
 import type { AppLanguage } from "../i18n/translations";
+import { dropUnsent, forgetUnsent, readUnsent, saveUnsent } from "./outbox";
 import type { VoiceClip } from "./recorder";
 
 export interface Photo {
@@ -23,6 +24,8 @@ export interface Outgoing extends Saying {
   id: string;
   state: "sending" | "locating" | "waiting" | "failed";
   error?: unknown;
+  /** It is on this device too, so closing the app does not lose it. */
+  saved?: boolean;
 }
 
 const newId = () => `m-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
@@ -44,7 +47,8 @@ async function whereAmI(): Promise<Partial<ChatBody>> {
 
 /**
  * The conversation. A message stays in `outgoing` until the server has answered it. Without internet it is sent again
- * by itself with the same id, and the server answers the same id only once, so nothing is ever filed twice.
+ * by itself with the same id, and the server answers the same id only once, so nothing is ever filed twice. It is also kept
+ * on the device until then: whoever closes the app without internet finds it again, and it goes out in the same order.
  */
 export function useChat(language: AppLanguage, active: boolean, offline: boolean) {
   const { baseUrl, authMode, getSessionId, isSessionCurrent, getActiveToken } = useCitizenAuth();
@@ -58,11 +62,21 @@ export function useChat(language: AppLanguage, active: boolean, offline: boolean
 
   useEffect(() => {
     alive.current = true;
+    const back = readUnsent().then((items) => {
+      if (!alive.current) return;
+      for (const { speak: _speak, failed, ...item } of items) {
+        if (item.photo) photos.current[item.id] = item.photo.uri;
+        const again: Outgoing = { ...item, saved: true, state: failed ? "failed" : "waiting", error: failed && new ApiError(failed) };
+        if (failed) setOutgoing((all) => [...all, again]);
+        else void enqueue(again, false); // Nobody expects a voice now.
+      }
+    });
+    queue.current = back; // What is said now comes after what was said before.
     return () => {
       alive.current = false;
       wake.current?.();
     };
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The internet is back: do not make the person wait for the next try.
   useEffect(() => {
@@ -91,6 +105,11 @@ export function useChat(language: AppLanguage, active: boolean, offline: boolean
   const update = (id: string, change: Partial<Outgoing>) =>
     alive.current && setOutgoing((all) => all.map((item) => (item.id === id ? { ...item, ...change } : item)));
 
+  const keep = async ({ id, text, button, label, clip, photo }: Outgoing, speak: boolean, failed?: ErrorKind) => {
+    const saved = await saveUnsent({ id, text, button, label, clip, photo, speak, failed });
+    if (saved) update(id, { saved });
+  };
+
   /** Try until the server answers. Null: refused, or the person left. */
   const deliver = async (item: Outgoing, speak: boolean): Promise<ChatTurn | null> => {
     const session = getSessionId();
@@ -117,13 +136,16 @@ export function useChat(language: AppLanguage, active: boolean, offline: boolean
         }
         const turn = await citizenApi.sendChat(baseUrl, token, body);
         if (!alive.current || !isSessionCurrent(session)) return null;
-        setMessages((all) => [...(all ?? []), ...turn.messages]);
+        void dropUnsent(item.id);
+        // The answer may be here already: it was read with the chat after the connection broke.
+        setMessages((all) => [...(all ?? []), ...turn.messages.filter((message) => !all?.some((known) => known.id === message.id))]);
         setOutgoing((all) => all.filter((other) => other.id !== item.id));
         return turn;
       } catch (error) {
         const kind = error instanceof ApiError ? error.kind : "offline";
         if (kind !== "offline" && kind !== "server" && kind !== "changed" && kind !== "tooMany") {
           update(item.id, { state: "failed", error });
+          if (kind !== "session") void keep(item, speak, kind);
           return null;
         }
         update(item.id, { state: "waiting", error });
@@ -139,6 +161,7 @@ export function useChat(language: AppLanguage, active: boolean, offline: boolean
   const say = (saying: Saying, speak = false): Promise<ChatTurn | null> => {
     const item: Outgoing = { ...saying, id: newId(), state: "sending" };
     if (saying.photo) photos.current[item.id] = saying.photo.uri;
+    void keep(item, speak);
     return enqueue(item, speak);
   };
 
@@ -152,6 +175,7 @@ export function useChat(language: AppLanguage, active: boolean, offline: boolean
         if (!turn?.messages.at(-1)?.needs) return turn;
         const place: Outgoing = { button: "here", label: "", id: newId(), state: "locating" };
         setOutgoing((all) => [...all, place]);
+        void keep(place, speak);
         return (await deliver(place, speak)) ?? turn;
       })
       .finally(() => {
@@ -165,6 +189,7 @@ export function useChat(language: AppLanguage, active: boolean, offline: boolean
     const token = getActiveToken();
     if (!token) return;
     await citizenApi.eraseChat(baseUrl, token);
+    void forgetUnsent();
     setOutgoing([]);
     await refresh();
   };
@@ -175,8 +200,14 @@ export function useChat(language: AppLanguage, active: boolean, offline: boolean
     photos: photos.current,
     say,
     erase,
-    tryAgain: (item: Outgoing) => void enqueue({ ...item, state: "sending" }, false),
-    remove: (item: Outgoing) => setOutgoing((all) => all.filter((other) => other.id !== item.id)),
+    tryAgain: (item: Outgoing) => {
+      void keep(item, false);
+      void enqueue({ ...item, state: "sending" }, false);
+    },
+    remove: (item: Outgoing) => {
+      void dropUnsent(item.id);
+      setOutgoing((all) => all.filter((other) => other.id !== item.id));
+    },
   };
 }
 

@@ -1,5 +1,7 @@
 # Offline outbox for the citizen UI
 
+The citizen app has its own outbox now: `frontend/citizen-app/src/chat/outbox.ts` (Android) and `outbox.web.ts` (browser, encrypted). This page is about `extension-console/outbox.js`, which the console uses.
+
 1. Copy `extension-console/outbox.js` into `frontend/citizen-app` as-is (zero imports, works with `<script>` or `import`).
 2. Create one instance: `const outbox = TakrarsathiOutbox.createOutbox({ getAuthHeaders: () => ({ Authorization: "Bearer " + token }) });`.
 3. Before calling `/api/chat` (or submitting a complaint), call `await outbox.enqueue({ message_id, url, method: "POST", body })` with a stable `message_id`.

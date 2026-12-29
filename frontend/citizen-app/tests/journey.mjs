@@ -11,7 +11,7 @@
  *   --web <folder>    use a browser build made earlier with EXPO_PUBLIC_API_URL=http://127.0.0.1:18555
  *   --photo <file>    a photo of a public problem, for the way "photo"
  *   --only mr,hi      these languages
- *   --ways text,talk  these ways: text, tile, question, photo, voice, talk
+ *   --ways text,talk  these ways: text, tile, question, unsent, photo, voice, talk
  *
  * Needs Google Chrome and `npm install --no-save playwright-core` (or PLAYWRIGHT_CORE=<folder of the package>).
  */
@@ -29,6 +29,8 @@ const call = caller(API);
 
 const WORDS = {
   mr: {
+    menu: "मेनू", logOut: "लॉग आउट", deleted: /तर तो पुसला जाईल/,
+    saved: /हे इथे जपून ठेवलं आहे/, reminder: "अजून तुमच्या उत्तराची वाट", remindedOn: /शेवटची आठवण/,
     language: "मराठी", name: "तुमचं नाव (हवं तर)", phone: "मोबाईल नंबर", go: "पुढे जा", type: "इथे लिहा", send: "पाठवा",
     list: "माझ्या तक्रारी", back: "चॅटवर परत", landmark: "हनुमान मंदिराच्या मागे", noNet: "इंटरनेट नाही", closed: "बंद",
     problem: "आमच्या गावात शाळेजवळचे रस्त्यावरचे दिवे बंद आहेत", place: "तरोडा गाव, नांदेड", since: "चार दिवस झाले",
@@ -39,6 +41,8 @@ const WORDS = {
     realQuestion: "पाण्याची तक्रार कोणता विभाग बघतो?", realAnswer: "पाणीपुरवठा विभाग", moment: "एक मिनिट हं, बघते.",
   },
   hi: {
+    menu: "मेनू", logOut: "लॉग आउट", deleted: /तो वह मिट जाएगा/,
+    saved: /यह यहाँ सुरक्षित रखा है/, reminder: "अब भी आपके जवाब का इंतज़ार", remindedOn: /पिछली बार याद दिलाया/,
     language: "हिन्दी", name: "आपका नाम (चाहें तो)", phone: "मोबाइल नंबर", go: "आगे बढ़ें", type: "यहाँ लिखें", send: "भेजें",
     list: "मेरी शिकायतें", back: "चैट पर वापस", landmark: "हनुमान मंदिर के पीछे", noNet: "इंटरनेट नहीं है", closed: "बंद",
     problem: "स्कूल के पास सड़क की लाइट बंद है", place: "तरोडा गाँव, नांदेड", since: "चार दिन से",
@@ -49,6 +53,8 @@ const WORDS = {
     realQuestion: "पानी की शिकायत कौन सा विभाग देखता है?", realAnswer: "जल आपूर्ति विभाग", moment: "एक मिनट, देखती हूँ।",
   },
   en: {
+    menu: "Menu", logOut: "Log out", deleted: /it is deleted/,
+    saved: /This is saved here/, reminder: "still waiting for your answer", remindedOn: /Last reminder/,
     language: "English", name: "Your name (if you like)", phone: "Mobile number", go: "Continue", type: "Type here", send: "Send",
     list: "My complaints", back: "Back to the chat", landmark: "Behind the Hanuman temple", noNet: "No internet", closed: "Closed",
     problem: "The street lights near the school are off", place: "Taroda village, Nanded", since: "for four days",
@@ -64,7 +70,7 @@ const REAL = process.argv.includes("--real");
 const SHOTS = path.resolve(option("--shots") ?? path.join(os.tmpdir(), "takrarsathi-journey"));
 const LANGUAGES = option("--only")?.split(",") ?? Object.keys(WORDS);
 const PHOTO = option("--photo");
-const WAYS = option("--ways")?.split(",") ?? (REAL ? ["text", "tile", "question", ...(PHOTO ? ["photo"] : []), "voice", "talk"] : ["text", "tile", "question"]);
+const WAYS = option("--ways")?.split(",") ?? (REAL ? ["text", "tile", "question", ...(PHOTO ? ["photo"] : []), "voice", "talk"] : ["text", "tile", "question", "unsent"]);
 
 /** Taps and types like a person, and knows from the server's answer which question is open. */
 class Person {
@@ -294,6 +300,71 @@ async function question(person) {
   return `${kept.grievance_id} (${kept.category_id})`;
 }
 
+/** Words and a photo without internet: both are there after a restart, in order, encrypted, sent once, and gone after "Log out". */
+async function unsent(person) {
+  const { page, words } = person;
+  const blocked = `${API}/**`;
+  const rows = () => page.evaluate(() => new Promise((resolve) => {
+    const request = indexedDB.open("takrarsathi-outbox-v1", 1);
+    request.onsuccess = () => {
+      const all = request.result.transaction("unsent").objectStore("unsent").getAll();
+      all.onsuccess = () => {
+        request.result.close();
+        resolve(all.result.map((row) => ({ keys: Object.keys(row).sort().join(), text: new TextDecoder().decode(row.data) })));
+      };
+    };
+  }));
+  const until = async (count) => {
+    for (let i = 0; i < 100; i++, await wait(100)) if ((await rows()).length === count) return;
+    throw new Error(`${(await rows()).length} messages are kept, not ${count}`);
+  };
+  const write = async (text) => {
+    await page.getByLabel(words.type).fill(text);
+    await page.getByRole("button", { name: words.send, exact: true }).click();
+  };
+  const token = await person.token();
+  await page.context().route(blocked, (route) => route.abort());
+  await write(words.problem);
+  const picture = Buffer.from(await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 80;
+    canvas.getContext("2d").fillRect(10, 10, 40, 40);
+    return canvas.toDataURL("image/png").split(",")[1];
+  }), "base64");
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: words.photo, exact: true }).click();
+  await (await chooser).setFiles({ name: "photo.png", mimeType: "image/png", buffer: picture });
+  await until(2);
+  for (const row of await rows()) check(row.keys === "at,data,id,iv,scope" && !row.text.includes(words.problem) && !row.text.includes("data:image"), "The outbox can be read");
+
+  const sent = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.url().startsWith(`${API}/api/chat`)) sent.push(request.postDataJSON());
+  });
+  await page.reload();
+  await page.getByText(words.problem).first().waitFor();
+  await person.shot("3-both-waiting");
+  await page.context().unroute(blocked);
+  await until(0);
+  const arrived = [...new Map(sent.map((body) => [body.message_id, body])).values()];
+  check(arrived.length === 2 && arrived[0].text === words.problem && arrived[1].attachment_id, `Sent: ${JSON.stringify(arrived)}`);
+  const said = (await call("/api/chat?language=en", { token })).messages.filter((m) => m.from === "me").map((m) => m.id);
+  check(arrived.every(({ message_id }) => said.filter((id) => id === message_id).length === 1), `In the chat: ${said}`);
+
+  await page.context().route(blocked, (route) => route.abort());
+  await write(words.landmark);
+  await until(1);
+  await page.getByRole("button", { name: words.menu, exact: true }).click();
+  await page.getByRole("button", { name: words.logOut, exact: true }).click();
+  await page.getByText(words.deleted).waitFor();
+  await person.shot("4-log-out");
+  await page.getByRole("button", { name: words.logOut, exact: true }).click();
+  await page.locator(".ld-hero .ld-go").waitFor();
+  await until(0);
+  await page.context().unroute(blocked);
+  return "2 messages, the third one was deleted with the login";
+}
+
 async function register(person) {
   const { page, words } = person;
   // The internet goes away exactly when the person says yes. The yes waits, and files once.
@@ -302,7 +373,13 @@ async function register(person) {
   await person.tap("yes", { andWait: false });
   await page.getByText(words.noNet).first().waitFor();
   await person.shot("5-no-internet");
+  // The app is closed and opened again before the internet is back. The page itself loads, the service does not answer.
+  await page.context().route(`${API}/**`, (route) => route.abort());
   await page.context().setOffline(false);
+  await page.reload();
+  await page.getByText(words.saved).waitFor();
+  await person.shot("5-opened-again");
+  await page.context().unroute(`${API}/**`);
   await person.answered(before);
   check(person.last.case, `Not filed: ${JSON.stringify(person.last)}`);
 }
@@ -336,6 +413,17 @@ async function followAndClose(person) {
   });
   await person.comesBack("fixed"); // Nobody has to ask "What happened to my complaint?"
   await person.shot("8-is-it-fixed");
+  // A day of silence: one reminder in the chat, with the same buttons, and one on the complaint.
+  await call("/api/extensions/clock", { method: "POST", token: officer, body: { advance_hours: 25 } });
+  await person.comesBack("fixed");
+  check(person.last.text.includes(words.reminder), `No reminder: ${JSON.stringify(person.last)}`);
+  await person.shot("8-reminded");
+  await page.getByRole("button", { name: words.list }).click();
+  await page.getByText(words.remindedOn).waitFor();
+  await person.fits("The reminder in the list");
+  await person.shot("8-reminded-list");
+  await page.getByRole("button", { name: words.back, exact: true }).click();
+  await call("/api/extensions/clock", { method: "POST", token: officer, body: { reset: true } });
   await person.tap("fixed");
   const closed = (await call("/api/grievances/my", { token }))[0];
   check(closed.status === "Closed", `Status is ${closed.status}`);
@@ -360,6 +448,7 @@ async function journey(page, language, way) {
   await page.addInitScript(MICROPHONE);
   person = await start(page, language, way);
   if (way === "question") return question(person);
+  if (way === "unsent") return unsent(person);
   if (way === "talk") await talk(person);
   else {
     await tell(person, way);
@@ -394,7 +483,7 @@ try {
       const began = Date.now();
       const result = await journey(page, language, way);
       check(!faults.length, faults.join("\n"));
-      console.log(`${language} by ${way}: ${way === "question" ? "answered, kept" : "filed, followed"} and closed ${result} in ${Math.round((Date.now() - began) / 1000)} s`);
+      console.log(`${language} by ${way}: ${way === "unsent" ? "kept and sent" : way === "question" ? "answered, kept and closed" : "filed, followed and closed"} ${result} in ${Math.round((Date.now() - began) / 1000)} s`);
     } catch (error) {
       failed += 1;
       await page.screenshot({ path: path.join(SHOTS, `${language}-${way}-FAILED.png`) });

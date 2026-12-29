@@ -39,6 +39,7 @@ const OfficersTeamsPage = lazy(() =>
 );
 const OutreachHubPage = lazy(() => import("./pages/OutreachHubPage").then((m) => ({ default: m.OutreachHubPage })));
 const ProofPage = lazy(() => import("./pages/ProofPage").then((m) => ({ default: m.ProofPage })));
+const RulesPage = lazy(() => import("./pages/RulesPage").then((m) => ({ default: m.RulesPage })));
 const SlaAlertsPage = lazy(() => import("./pages/SlaAlertsPage").then((m) => ({ default: m.SlaAlertsPage })));
 
 /** Every page and case has an address, so refresh, Back and shared links work. */
@@ -102,10 +103,10 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
     try {
       const [qData, catData, deptData] = await Promise.all([
         api.getQueue(activeToken),
-        categoriesRef.current.length
+        silent && categoriesRef.current.length // New rules bring new types and offices, so a real reload reads them again.
           ? Promise.resolve(categoriesRef.current)
           : api.getCategories(activeToken),
-        departmentsRef.current.length
+        silent && departmentsRef.current.length
           ? Promise.resolve(departmentsRef.current)
           : api.getDepartments(activeToken),
       ]);
@@ -115,8 +116,8 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
       else setQueue(qData);
       setLoaded(true);
       setLoadFailed(false);
-      if (!categoriesRef.current.length) setCategories(catData);
-      if (!departmentsRef.current.length) setDepartments(deptData);
+      setCategories(catData);
+      setDepartments(deptData);
     } catch (err) {
       if (!isSessionCurrent(reqSession)) return;
       setLoadFailed(true);
@@ -465,13 +466,14 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
               categories={categories}
               departments={departments}
               liveVersion={liveVersion}
-              isSupervisor={officer.may.includes("supervise")}
+              officer={officer}
               onOpenCaseId={openCase}
               onRefreshParent={() => handleRefreshFromChild(true)}
               onSelectTicket={(g) => openCase(g.grievance_id)}
             />
           )}
-          {activeTab === "map" && <HotspotMapPage token={token} />}
+          {activeTab === "map" && <HotspotMapPage token={token} officer={officer} categories={categories} notify={notify} />}
+          {activeTab === "rules" && <RulesPage token={token} onActivated={() => void loadCore(false)} />}
           {activeTab === "history" && (
             <HistoryDatasetPage
               token={token}

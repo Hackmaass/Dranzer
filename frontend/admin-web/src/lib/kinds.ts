@@ -1,6 +1,6 @@
 import {
   Accessibility, Bus, CloudRainWind, Construction, Droplets, GraduationCap, HandHeart, HeartPulse, Landmark, Lightbulb,
-  PawPrint, ShieldCheck, ShoppingBasket, Siren, Sprout, Trash2, Trees, Waves, Zap, type LucideIcon,
+  MonitorSmartphone, PawPrint, ShieldCheck, ShoppingBasket, Siren, Sprout, TrafficCone, Trash2, Trees, Waves, Zap, type LucideIcon,
 } from "lucide-react";
 
 /** The picture of each kind of work. It has no colour of its own: a colour always means the state of a complaint. */
@@ -22,6 +22,14 @@ const DEPARTMENTS: Record<string, LucideIcon> = {
   D017: ShieldCheck,
   D018: ShieldCheck,
   D019: CloudRainWind,
+  D021: Construction,
+  D022: Droplets,
+  D023: Waves,
+  D024: Trees,
+  D025: Accessibility,
+  D026: HeartPulse,
+  D027: MonitorSmartphone,
+  D028: TrafficCone,
 };
 
 /** Two problems look different from the rest of their department. */

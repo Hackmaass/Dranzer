@@ -13,25 +13,27 @@ If you change officer photos or statuses: do not go around `PATCH /api/grievance
 The citizen chat asks the new questions of extension 1, also with buttons, in three languages. Reminders, escalations, held photos and attack checks run
 in the server. The chat has the Marathi and Hindi names of the new types and departments.
 
-One small thing: "My complaints" in the citizen app has its own list of names (`CATEGORY` and `DEPARTMENT` in `frontend/citizen-app/src/i18n/translations.ts`).
-The types `C031` to `C060` and departments `D021` to `D028` are not in it and appear in English. Copy their names from `data/local_names.json`.
+## 3. Where each extension is on the screen
+| Extension | Dashboard | Citizen app |
+|---|---|---|
+| 1 Rules | Page "Rules" (supervisors): V1 to V4, upload, faults, log. Case page: "Changed rules and details" | The chat asks for the missing details |
+| 2 Attacks | Case page and "Decision log": "Orders to the AI that were blocked" | |
+| 3 Linked tasks | Case page: "Work of several offices". "Delays": the open tasks of the own office, also of cases of another office | |
+| 4 Photo proof | Case page: "Is the repair photo real?" | |
+| 5 Silence and offline | Case page: "Waiting for the citizen". "Delays": who has not answered | Unsent messages stay on the device (`src/chat/outbox*.ts`). Reminders in the chat and in "My complaints" |
+| 6 Recurring places | "District map", below the map (supervisors) | |
+| 7 Escalation | Case page: "Who has it, and until when". "Delays": "Passed up to a higher officer" | |
 
-## 3. What the dashboard still has to show
-In this order. The [console](../../extension-console/app.js) has working code for each call.
+All calls are in `frontend/admin-web/src/lib/extensions.ts`. Both apps are tested in a real browser, with their own server and made-up data:
+`node tests/journey.mjs` in `frontend/admin-web` and in `frontend/citizen-app`.
 
-| # | Where | What | Route |
-|---|---|---|---|
-| 1 | New page "Rules", for supervisors | active version, a button for V2, V3 and V4, upload of four files, log, and the faults with file, row and reason | `policy`, `/log`, `/activate`, `/upload` |
-| 2 | Case page | what an update changed: department, deadline, missing details | `policy/cases/{case}` |
-| 3 | Case page | timeline with level, owner and all deadlines | `escalation/{case}/timeline` |
-| 4 | Case page | linked tasks: ready, waiting, stopped, with the buttons | `tasks/{case}` |
-| 5 | Case page | photo review: matched, suspicious, uncertain, and the decision | `evidence/{case}` |
-| 6 | Map page | recurring places with case numbers, dates, what speaks against it, "Plan an inspection" | `hotspots` |
-| 7 | Case page or a log page | blocked orders inside a text | `security/log` |
-| 8 | List | silent citizens, unfinished urgent reports as a number | `silence` |
-| 9 | Citizen app | send again after a lost connection: [OFFLINE_FOR_UI.md](OFFLINE_FOR_UI.md) | `chat` |
+- A reminder about a report that was begun in the chat and not sent comes from the chat itself (`_watch_report` in `chat_service.py`). The routes
+  `silence/drafts` are for other clients.
+- On a computer the key of the unsent messages is gone with the browser tab, like the login. On a phone both stay.
+- Unsent messages go out when the app is open. Neither app sends in the background.
+- A free question to the citizen (`POST silence/{case}/ask`) has no button. The dashboard asks through "Contact the citizen", and the chat takes the answer.
 
-The live server does not serve the console and the demo clock. Until page 1 exists, the rules on the live server can be changed only through the API.
+The live server does not serve the console and the demo clock.
 
 ## 4. Deploy
 - A push to `main` runs the tests, makes a copy of the database, applies migrations `020` and `021`, and restarts the server

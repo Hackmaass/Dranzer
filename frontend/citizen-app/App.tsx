@@ -2,7 +2,7 @@ import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useEffect, useState } from "react";
 import { BackHandler, Modal, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
-import { citizenApi, watchConnection, type CategoryItem } from "./src/api/client";
+import { citizenApi, watchConnection, type CategoryItem, type OpenQuestion } from "./src/api/client";
 import { useChat } from "./src/chat/useChat";
 import { Brand } from "./src/components/Brand";
 import { Icon } from "./src/components/Icon";
@@ -58,10 +58,10 @@ function CitizenShell() {
   }, [connect]);
 
   useEffect(() => {
-    if (!offline) return;
+    if (!offline && categories.length) return; // Opened without internet, the names of the types still have to come.
     const timer = setInterval(() => void connect(), 5000);
     return () => clearInterval(timer);
-  }, [offline, connect]);
+  }, [offline, categories.length, connect]);
 
   if (!ready || !languageReady) return <View style={styles.app} />;
   const shared = { language, onChangeLanguage: chooseLanguage, offline, categories };
@@ -85,6 +85,7 @@ function Home({
   categories: CategoryItem[];
 }) {
   const t = TRANSLATIONS[language];
+  const { baseUrl, getActiveToken } = useCitizenAuth();
   const [list, setList] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [menu, setMenu] = useState(false);
@@ -95,7 +96,24 @@ function Home({
   const chat = useChat(language, chatOpen, offline);
   // Work that is done waits for the person's yes. The newest card of each complaint knows it.
   const stages = new Map(chat.messages?.flatMap((m) => (m.case ? [[m.case.grievance_id, m.case.stage] as const] : [])));
-  const turns = [...stages.values()].filter((stage) => stage === "fixed").length;
+  const [questions, setQuestions] = useState<OpenQuestion[]>([]);
+  const newest = chat.messages?.at(-1)?.id; // Every change of a case, and every reminder, is a message in the chat.
+  useEffect(() => {
+    const token = getActiveToken();
+    if (!token || !newest) return;
+    let here = true;
+    citizenApi
+      .getOpenQuestions(baseUrl, token)
+      .then((all) => here && setQuestions(all))
+      .catch(() => undefined); // The next message tries again.
+    return () => {
+      here = false;
+    };
+  }, [baseUrl, getActiveToken, newest, list, selected]);
+  const turns = new Set([
+    ...[...stages].filter(([, stage]) => stage === "fixed").map(([id]) => id),
+    ...questions.filter((q) => q.question !== "fixed").map((q) => q.grievance_id),
+  ]).size;
 
   useEffect(() => {
     if (!list || selected) return;
@@ -165,6 +183,7 @@ function Home({
                 language={language}
                 categories={categories}
                 news={chat.messages?.length}
+                questions={questions}
                 selected={selected}
                 onSelect={setSelected}
                 onNew={wide ? undefined : () => setList(false)}
@@ -174,7 +193,7 @@ function Home({
         </View>
       </View>
       {menu ? (
-        <Menu language={language} onChangeLanguage={onChangeLanguage} onErase={chat.erase} onClose={() => setMenu(false)} />
+        <Menu language={language} onChangeLanguage={onChangeLanguage} onErase={chat.erase} unsent={chat.outgoing.length > 0} onClose={() => setMenu(false)} />
       ) : null}
     </SafeAreaView>
   );
@@ -184,18 +203,21 @@ function Menu({
   language,
   onChangeLanguage,
   onErase,
+  unsent,
   onClose,
 }: {
   language: AppLanguage;
   onChangeLanguage: (language: AppLanguage) => void;
   onErase: () => Promise<void>;
+  /** A message still waits on this device. Logging out deletes it. */
+  unsent: boolean;
   onClose: () => void;
 }) {
   const { signOut, authMode } = useCitizenAuth();
   const t = TRANSLATIONS[language];
   const [asking, setAsking] = useState<"erase" | "logOut" | null>(null);
 
-  const logOut = () => (authMode === "registered" ? signOut() : setAsking("logOut"));
+  const logOut = () => (authMode === "registered" && !unsent ? signOut() : setAsking("logOut"));
   const confirm = () => {
     if (asking === "logOut") return signOut();
     void onErase().catch(() => {}).finally(onClose);
@@ -207,7 +229,7 @@ function Menu({
       <Arrive y={320} style={styles.sheet}>
         {asking ? (
           <>
-            <Text style={ui.body}>{asking === "erase" ? t.eraseNote : t.logOutNote}</Text>
+            <Text style={ui.body}>{asking === "erase" ? t.eraseNote : [unsent && t.logOutUnsent, authMode !== "registered" && t.logOutNote].filter(Boolean).join(" ")}</Text>
             <Button kind="primary" label={asking === "erase" ? t.eraseChat : t.logOut} onPress={confirm} />
           </>
         ) : (

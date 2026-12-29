@@ -1,11 +1,11 @@
 import React, { useState } from "react";
 import { Linking, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import { citizenApi, type CategoryItem, type CitizenGrievance } from "../api/client";
+import { citizenApi, type CategoryItem, type CitizenGrievance, type OpenQuestion } from "../api/client";
 import { AuthenticatedTicketImage } from "../components/AuthenticatedTicketImage";
 import { ListenButton } from "../components/ListenButton";
 import { Stone, stoneWords, Way } from "../components/Milestone";
 import { KindIcon, Plate } from "../components/Plate";
-import { Button, Fact, Notice } from "../components/ui";
+import { Button, Fact, Notice, ReminderNote } from "../components/ui";
 import { useReader } from "../chat/useTalk";
 import { useCitizenAuth } from "../context/CitizenAuthContext";
 import {
@@ -26,11 +26,12 @@ interface TicketDetailScreenProps {
   ticket: CitizenGrievance;
   language: AppLanguage;
   categories: CategoryItem[];
+  question?: OpenQuestion;
   onBack: () => void;
   onChanged: (updated: CitizenGrievance) => void;
 }
 
-export function TicketDetailScreen({ ticket, language, categories, onBack, onChanged }: TicketDetailScreenProps) {
+export function TicketDetailScreen({ ticket, language, categories, question, onBack, onChanged }: TicketDetailScreenProps) {
   const { baseUrl, getSessionId, isSessionCurrent, getActiveToken } = useCitizenAuth();
   const t = TRANSLATIONS[language];
   const reader = useReader(language);
@@ -120,6 +121,7 @@ export function TicketDetailScreen({ ticket, language, categories, onBack, onCha
         {(done === "thanks" && stage === "closed") || (done === "reopened" && stage === "reopened") ? <Notice tone="info">{t[done]}</Notice> : null}
         {late ? <Notice tone="attention">{t.late}</Notice> : null}
 
+        {question ? <ReminderNote question={question} language={language} /> : null}
         {stage === "fixed" && !reopening ? (
           <View style={{ gap: 8 }}>
             <Button kind="primary" label={answered ? t.yesAnswered : t.yesFixed} busy={busy} onPress={() => void answer("confirm")} />

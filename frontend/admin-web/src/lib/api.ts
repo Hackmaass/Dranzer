@@ -645,14 +645,15 @@ export interface Drill {
   cases: DrillCase[];
 }
 
-async function request<T>(
+export async function request<T>(
   path: string,
   token: string | null,
   init: RequestInit = {}
 ): Promise<T> {
   const res = await fetchWithAuthRetry(path, token, init);
   if (!res.ok) {
-    throw new Error(await parseErrorMessage(res));
+    const { faults } = ((await res.clone().json().catch(() => null)) ?? {}) as { faults?: unknown }; // Of a refused file.
+    throw Object.assign(new Error(await parseErrorMessage(res)), Array.isArray(faults) ? { faults } : {});
   }
   return (res.status === 204 ? undefined : await res.json()) as T;
 }

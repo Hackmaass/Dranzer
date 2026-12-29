@@ -25,7 +25,7 @@ from fastapi import HTTPException, status
 
 from app.config import Settings
 from app.db import DatabaseRepository
-from app.extensions import policy, policy_link
+from app.extensions import policy, policy_link, silence
 from app.extensions.policy import words as policy_words
 from app.routers.grievances import (
     confirm_or_dispute_resolution,
@@ -285,12 +285,70 @@ def _tell_news(state: dict[str, Any], user: AuthenticatedUser, language: str, cf
         turn._show_case(cases[gid])
         state["messages"] = [*state["messages"], turn.reply_message()][-_KEEP_MESSAGES:]
         told[gid] = now[gid]
-    return bool(unknown or changed)
+    busy = fresh and state["draft"] and state["step"] not in ("", "hello", "stopped", *_ABOUT_A_CASE)
+    reminded = _remind(state, user, language, cfg, repo, cases, {} if busy else now, set(changed))
+    return bool(unknown or changed or reminded)
+
+
+def _remind(
+    state: dict[str, Any], user: AuthenticatedUser, language: str, cfg: Settings, repo: DatabaseRepository,
+    cases: dict[str, dict[str, Any]], now: dict[str, str], just_told: set[str],
+) -> bool:
+    """A reminder of extension 5 appears here once, with the buttons of its question."""
+    said, new = state.setdefault("reminded", {}), False
+    waits = [(gid, "fixed" if news == "fixed" else "missing_detail") for gid, news in now.items() if news == "fixed" or news.startswith("asks_")]
+    if state["draft"] and state.get("unfinished"):  # Also "in the middle" of it: this reminder comes after a day without a word.
+        waits.append((f"draft:{state['unfinished'][0]}", "unfinished_report"))
+    for target, question in waits:
+        key = silence.open_reminder(repo, target, question)
+        if not key or said.get(target) == key:
+            continue
+        said[target], new = key, True
+        if target in just_told:
+            continue  # The question itself was told a moment ago.
+        body = ChatRequest(message_id=f"news-{uuid.uuid4().hex}", language=language, button="status")  # type: ignore[arg-type]
+        turn = _Turn(body, user, cfg, repo, state)
+        turn.parts.append(silence.CHAT_TEXT[question][language])
+        if question == "unfinished_report":
+            # "stopped": what the person says next is not taken as the answer to a question of days ago.
+            state.update(step="stopped", about="", question=turn.parts[-1])
+            turn.reply["buttons"] = [turn._button("resume"), turn._button("stop")]
+        else:
+            if state["step"] in _ABOUT_A_CASE:
+                state.update(step="", about="", question="")
+            turn._show_case(cases[target], ask_only=True)
+        state["messages"] = [*state["messages"], turn.reply_message()][-_KEEP_MESSAGES:]
+    return new
+
+
+def _watch_report(repo: DatabaseRepository, state: dict[str, Any], turn: _Turn, language: str, *, pause: bool) -> Callable[[], None] | None:
+    """A report that was begun and not sent is waited for from the last message on. Returns what to save after the chat."""
+    draft, before = turn.complaint, state.get("unfinished")
+    now = [draft["id"], bool(draft["danger"]), turn._hidden()] if draft else None
+    state["unfinished"] = now
+    if now == before and not pause:
+        return None
+
+    def save() -> None:
+        try:
+            if before:
+                silence.stop_waiting(repo, f"draft:{before[0]}", "unfinished_report")
+            if now:
+                silence.start_waiting(
+                    repo, target_id=f"draft:{now[0]}", question="unfinished_report", language=language, urgent=now[1], protected=now[2])
+        except Exception as exc:  # The message is saved and answered. Only its reminder is lost.
+            logger.error("The wait for an unfinished report was not saved (%s)", type(exc).__name__)
+
+    return save
 
 
 def erase(user: AuthenticatedUser, repo: DatabaseRepository) -> None:
     """Forget the conversation. Filed cases stay, because an officer works on them."""
-    repo.delete_chat(to_auth_uuid(user.user_id))
+    owner = to_auth_uuid(user.user_id)
+    _, state = repo.get_chat(owner) or (0, {})
+    repo.delete_chat(owner)
+    if state.get("unfinished"):
+        silence.stop_waiting(repo, f"draft:{state['unfinished'][0]}", "unfinished_report")
 
 
 def answer(body: ChatRequest, user: AuthenticatedUser, cfg: Settings, repo: DatabaseRepository) -> dict[str, Any]:
@@ -302,8 +360,10 @@ def answer(body: ChatRequest, user: AuthenticatedUser, cfg: Settings, repo: Data
         if ids is not None:
             messages = [m for m in state["messages"] if m["id"] in ids]
         else:
+            last = datetime.fromisoformat(state["messages"][-1]["at"])
             turn = _Turn(body, user, cfg, repo, state)
             messages = turn.run()
+            watch = _watch_report(repo, state, turn, body.language, pause=datetime.now(timezone.utc) - last > timedelta(hours=1))
             state.setdefault("told", {}).update(turn.shown)
             state["messages"] = [*state["messages"], *messages][-_KEEP_MESSAGES:]
             state["answers"] = [*state["answers"], [body.message_id, [m["id"] for m in messages]]][-_KEEP_ANSWERS:]
@@ -311,6 +371,8 @@ def answer(body: ChatRequest, user: AuthenticatedUser, cfg: Settings, repo: Data
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT, detail="Another message arrived first. Please send it again."
                 )
+            if watch:
+                watch()
     return {"messages": messages, "speech": _speech(messages, body, cfg)}
 
 

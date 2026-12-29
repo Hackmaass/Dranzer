@@ -1,0 +1,196 @@
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { Disclosure, LoadFailed, PageSkeleton } from "../components/ui";
+import { extensions, faultsOf, messageOf, type Activated, type Fault, type PolicyOverview, type PolicyTry } from "../lib/extensions";
+import { formatTime } from "../lib/plainEnglish";
+
+const FILES = [
+  ["departments", "Offices (department_directory.csv)"],
+  ["categories", "Types of complaint (grievance_category_master.csv)"],
+  ["local_rules", "Rules for single talukas (local_rules.csv)"],
+  ["fields", "Questions to the citizen (fields.csv)"],
+] as const;
+const many = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : more}`;
+
+/** The outcome of the last try: what changed, or every row that is wrong. */
+type Outcome = { good: Activated } | { refused: string; faults: Fault[] };
+
+export function RulesPage({ token, onActivated }: { token: string; onActivated: () => void }) {
+  const [rules, setRules] = useState<PolicyOverview | null>(null);
+  const [log, setLog] = useState<PolicyTry[]>([]);
+  const [failed, setFailed] = useState(false);
+  const [chosen, setChosen] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const result = useRef<HTMLDivElement>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const [now, tries] = await Promise.all([extensions.rules(token), extensions.rulesLog(token)]);
+      setRules(now);
+      setLog(tries);
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    }
+  }, [token]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  useEffect(() => {
+    if (outcome) result.current?.focus();
+  }, [outcome]);
+
+  const change = async (work: () => Promise<Activated>) => {
+    setBusy(true);
+    setOutcome(null);
+    try {
+      setOutcome({ good: await work() });
+      setChosen("");
+      onActivated();
+    } catch (err) {
+      setOutcome({ refused: messageOf(err), faults: faultsOf(err) });
+    } finally {
+      await load();
+      setBusy(false);
+    }
+  };
+
+  if (!rules) return failed ? <LoadFailed title="Rules" what="The rules" onRetry={() => void load()} /> : <PageSkeleton />;
+
+  const upload = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    void change(() => extensions.uploadRules(token, form));
+  };
+
+  return (
+    <div className="space-y-8 text-sm">
+      <header className="room">
+        <h1 className="page-title">Rules</h1>
+        <p className="prose-line mt-1 text-slate-600">
+          Which office does what, how many days it has, and what the citizen is asked. New rules count at once, also for open complaints.
+        </p>
+      </header>
+
+      <section className="panel p-5 sm:p-6" aria-labelledby="rules-now">
+        <h2 id="rules-now" className="section-title">Rules {rules.active} count now</h2>
+        <p className="mt-1">
+          {rules.types} types of complaint, {rules.departments} offices, {many(rules.local_rules, "rule", "rules")} for single talukas and {many(rules.questions.length, "extra question", "extra questions")}.
+          {rules.since && ` Since ${formatTime(rules.since)}.`}
+        </p>
+        <div className="mt-5 flex flex-wrap items-end gap-4">
+          <div>
+            <p className="label" id="rules-choose">Change to</p>
+            <div className="segments" role="group" aria-labelledby="rules-choose">
+              {rules.supplied.map((version) => (
+                <button key={version} type="button" className="choice" aria-pressed={(chosen || rules.active) === version} disabled={busy} onClick={() => setChosen(version)}>
+                  {version}
+                </button>
+              ))}
+            </div>
+          </div>
+          <button type="button" className="btn btn-primary" disabled={busy || !chosen || chosen === rules.active} onClick={() => void change(() => extensions.useRules(token, chosen))}>
+            {busy ? "Checking the rules" : chosen && chosen !== rules.active ? `Use ${chosen}` : "Choose other rules"}
+          </button>
+        </div>
+        <p className="mt-3 text-slate-600">All four files are checked first. If one row is wrong, nothing changes.</p>
+      </section>
+
+      {outcome && (
+        <div ref={result} tabIndex={-1} role={"good" in outcome ? "status" : "alert"} className="panel overflow-hidden outline-none">
+          {"good" in outcome ? (
+            <p className="bg-emerald-50 p-5 text-emerald-900 sm:px-6">
+              <strong className="font-semibold">
+                {outcome.good.result === "repeated" ? `${outcome.good.version} counted already. Nothing changed.` : `${outcome.good.version} counts now, instead of ${outcome.good.before}.`}
+              </strong>{" "}
+              {outcome.good.result === "activated" &&
+                `${many(outcome.good.cases_checked ?? 0, "open complaint was", "open complaints were")} checked, ${outcome.good.cases_changed ?? 0} changed.${outcome.good.cases_waiting ? ` ${outcome.good.cases_waiting} follow in the next minutes.` : ""}`}
+            </p>
+          ) : (
+            <>
+              <p className="bg-rose-50 p-5 font-semibold text-rose-800 sm:px-6">{outcome.refused}</p>
+              <Faults faults={outcome.faults} />
+            </>
+          )}
+        </div>
+      )}
+
+      <section className="panel divide-y divide-slate-200" aria-label="More about the rules">
+        <Disclosure title="Upload new rules" note="Four files">
+          <form className="space-y-4" onSubmit={upload}>
+            <label className="block max-w-40">
+              <span className="label">Version</span>
+              <input name="version" className="field" required pattern="V[0-9]{1,4}" placeholder="V5" />
+            </label>
+            <div className="grid gap-4 sm:grid-cols-2">
+              {FILES.map(([name, title]) => (
+                <label key={name} className="block">
+                  <span className="label">{title}</span>
+                  <input name={name} type="file" accept=".csv,text/csv" className="field" required />
+                </label>
+              ))}
+            </div>
+            <button type="submit" className="btn" disabled={busy}>Check and use these files</button>
+          </form>
+        </Disclosure>
+        {Object.keys(rules.bad_masters).length > 0 && (
+          <Disclosure title="Try a faulty file" note="It is refused, and nothing changes">
+            {Object.entries(rules.bad_masters).map(([version, names]) => (
+              <div key={version} className="mb-4 last:mb-0">
+                <p className="label">{version} with a mistake</p>
+                <div className="flex flex-wrap gap-2">
+                  {names.map((name) => (
+                    <button key={name} type="button" className="btn" disabled={busy} onClick={() => void change(() => extensions.useRules(token, version, name))}>
+                      {name.replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase())}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </Disclosure>
+        )}
+        {rules.questions.length > 0 && (
+          <Disclosure title="What the citizen is asked" note={String(rules.questions.length)}>
+            <ul className="list-disc space-y-1 pl-5">{rules.questions.map((q) => <li key={q.field_id}>{q.question}</li>)}</ul>
+          </Disclosure>
+        )}
+      </section>
+
+      <section aria-labelledby="rules-log">
+        <h2 id="rules-log" className="section-title">Every try</h2>
+        {log.length === 0 ? (
+          <p className="mt-1 text-slate-600">The rules were never changed.</p>
+        ) : (
+          <ol className="@container panel mt-4 divide-y divide-slate-200">
+            {log.map((entry, n) => (
+              <li key={`${entry.at}-${n}`} className="record">
+                <span className="text-slate-600">{formatTime(entry.at)}</span>
+                <div>
+                  <p>{entry.result === "activated" ? `${entry.version} counts` : entry.result === "repeated" ? `${entry.version} counted already` : `${entry.version} was refused, ${entry.active} stayed`}</p>
+                  {!!entry.faults?.length && (
+                    <details className="mt-1">
+                      <summary className="cursor-pointer font-semibold underline underline-offset-4">{many(entry.faults.length, "mistake", "mistakes")}</summary>
+                      <Faults faults={entry.faults} />
+                    </details>
+                  )}
+                </div>
+                <span className="text-slate-600">{entry.by}</span>
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
+    </div>
+  );
+}
+
+const Faults = ({ faults }: { faults: Fault[] }) => (
+  <ul className="max-h-96 divide-y divide-slate-200 overflow-y-auto">
+    {faults.map((fault, n) => (
+      <li key={n} className="px-5 py-3 sm:px-6">
+        <p>{fault.reason}</p>
+        <p className="text-xs text-slate-600">{[fault.file, fault.row && `row ${fault.row}`, fault.column && `column ${fault.column}`].filter(Boolean).join(", ")}</p>
+      </li>
+    ))}
+  </ul>
+);

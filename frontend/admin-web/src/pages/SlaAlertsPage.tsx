@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CaseColumns, CaseRow, LoadFailed, PageSkeleton } from "../components/ui";
-import { api, type Category, type Department, type Grievance, type NotificationOutboxItem, type SupervisorAlert, type WorkOrder } from "../lib/api";
-import { formatDelivery, isLate } from "../lib/plainEnglish";
+import { remindersSent, waitsFor } from "../components/CaseExtensions";
+import { CaseTasks } from "../components/CaseTasks";
+import { CaseColumns, CaseRow, Disclosure, LoadFailed, PageSkeleton } from "../components/ui";
+import { api, type Category, type Department, type Grievance, type NotificationOutboxItem, type Officer, type SupervisorAlert, type WorkOrder } from "../lib/api";
+import { extensions, taskWord, type Escalated, type OpenTask, type SilentCitizens } from "../lib/extensions";
+import { formatDay, formatDelivery, formatTime, isLate } from "../lib/plainEnglish";
 
 interface SlaAlertsPageProps {
   token: string;
   categories: Category[];
   departments: Department[];
   liveVersion?: number;
-  isSupervisor: boolean;
+  officer: Officer;
   onOpenCaseId: (id: string) => void;
   notify: (text: string, undo?: () => void) => void;
   onRefreshParent?: () => void;
@@ -22,6 +25,9 @@ interface DelayData {
   messages: NotificationOutboxItem[];
   /** Null when the list did not load: an alert must never look as if it were not there. */
   supervisor: SupervisorAlert[] | null;
+  escalated: Escalated[] | null;
+  silent: SilentCitizens | null;
+  tasks: OpenTask[] | null;
 }
 
 export function SlaAlertsPage({
@@ -29,12 +35,13 @@ export function SlaAlertsPage({
   categories,
   departments,
   liveVersion = 0,
-  isSupervisor,
+  officer,
   onOpenCaseId,
   notify,
   onRefreshParent,
   onSelectTicket,
 }: SlaAlertsPageProps) {
+  const isSupervisor = officer.may.includes("supervise");
   const [data, setData] = useState<DelayData | null>(null);
   const [failed, setFailed] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -44,13 +51,16 @@ export function SlaAlertsPage({
 
   const load = useCallback(async () => {
     try {
-      const [sla, workOrders, messages, supervisor] = await Promise.all([
+      const [sla, workOrders, messages, supervisor, escalated, silent, tasks] = await Promise.all([
         api.getSlaAlerts(token),
         api.getWorkOrders(token),
         api.getNotifications(token),
         isSupervisor ? api.getSupervisorAlerts(token).catch(() => null) : [], // A department desk has no such list.
+        extensions.escalated(token).catch(() => null),
+        extensions.silent(token).catch(() => null),
+        extensions.openTasks(token).catch(() => null),
       ]);
-      setData({ alerts: sla.alerts.filter(isLate), stats: sla.historical_category_stats, workOrders, messages, supervisor });
+      setData({ alerts: sla.alerts.filter(isLate), stats: sla.historical_category_stats, workOrders, messages, supervisor, escalated, silent, tasks });
       setFailed(false);
     } catch {
       setFailed(true);
@@ -87,6 +97,14 @@ export function SlaAlertsPage({
   if (!data && !failed) return <PageSkeleton />;
   if (!data) return <LoadFailed title="Delays" what="The delays" onRetry={() => void load()} />;
 
+  const unfinished = data.silent?.summary.urgent_unfinished_count ?? 0;
+  const taskCases = [...new Set(data.tasks?.map((task) => task.grievance_id))];
+  const link = (id: string) => (
+    <button type="button" className="record-link" onClick={() => onOpenCaseId(id)}>
+      {id}
+    </button>
+  );
+
   const slowest = Object.entries(data.stats)
     .sort((a, b) => b[1].breach_rate - a[1].breach_rate)
     .slice(0, 6);
@@ -105,9 +123,9 @@ export function SlaAlertsPage({
         </button>
       </header>
 
-      {data.supervisor === null && (
+      {[data.supervisor, data.escalated, data.silent, data.tasks].includes(null) && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-4 rounded-lg bg-amber-50 px-6 py-4 text-sm text-amber-900">
-          <span>Alerts for the supervisor could not be loaded.</span>
+          <span>A part of this page could not be loaded, so something may be missing here.</span>
           <button type="button" className="btn" onClick={() => void load()}>
             Try again
           </button>
@@ -163,6 +181,63 @@ export function SlaAlertsPage({
           ))}
         </div>
       )}
+
+      <section className="panel divide-y divide-slate-200" aria-label="What else waits">
+        {data.tasks && (
+          <Disclosure id="open-tasks" open={!isSupervisor && taskCases.length > 0} title="Tasks shared between offices" note={`${data.tasks.length} open`}>
+            {taskCases.length === 0 && <p>No open task.</p>}
+            <ul className="divide-y divide-slate-200">
+              {taskCases.map((id) => {
+                const mine = data.tasks!.filter((task) => task.grievance_id === id);
+                return (
+                  <li key={id} className="py-3 first:pt-0">
+                    <details>
+                      <summary className="flex min-h-11 cursor-pointer flex-wrap items-center gap-x-4">
+                        <span className="font-semibold underline underline-offset-4">{id}</span>
+                        <span>{mine.map((task) => `${task.title ?? "Protected task"} (${task.late ? "late" : taskWord[task.status].toLowerCase()}, due ${formatDay(task.due_at)})`).join("; ")}</span>
+                      </summary>
+                      <div className="pt-3">
+                        <CaseTasks token={token} grievanceId={id} officer={officer} departments={departments} hideIdentity={mine[0].protected} notify={notify} />
+                      </div>
+                    </details>
+                  </li>
+                );
+              })}
+            </ul>
+          </Disclosure>
+        )}
+        {data.escalated && (
+          <Disclosure id="escalated" title="Passed up to a higher officer" note={String(data.escalated.length)}>
+            {data.escalated.length === 0 && <p>No complaint had to be passed up.</p>}
+            <ul className="max-h-96 divide-y divide-slate-200 overflow-y-auto">
+              {data.escalated.map((row) => (
+                <li key={row.grievance_id} className="py-2">
+                  {link(row.grievance_id)} is with the {row.owner.title}, due {formatTime(row.due_at)}.
+                  {row.needs_person && <strong className="font-semibold"> A person has to step in.</strong>}
+                </li>
+              ))}
+            </ul>
+          </Disclosure>
+        )}
+        {data.silent && (
+          <Disclosure id="silent" open={unfinished > 0} title="Citizens who have not answered" note={String(data.silent.items.length)}>
+            <p className="prose-line mb-3">The app reminds them after 24 and 72 hours. No complaint is closed because nobody answered.</p>
+            {unfinished > 0 && (
+              <p className="mb-3 rounded-lg bg-amber-50 p-4 text-amber-900">
+                {unfinished === 1 ? "One person has" : `${unfinished} people have`} begun an urgent report and not sent it. For their privacy nobody can read it here.
+              </p>
+            )}
+            <ul className="max-h-96 divide-y divide-slate-200 overflow-y-auto">
+              {data.silent.items.map((row) => (
+                <li key={`${row.grievance_id}-${row.question}`} className="py-2">
+                  {link(row.grievance_id)}: {waitsFor(row.question)} Asked {formatTime(row.waiting_since)}, {remindersSent(row.reminders.length)}.
+                  {row.escalated_for_person && <strong className="font-semibold"> A person should call.</strong>}
+                </li>
+              ))}
+            </ul>
+          </Disclosure>
+        )}
+      </section>
 
       <section>
         <h2 className="section-title">Problems that often run late</h2>

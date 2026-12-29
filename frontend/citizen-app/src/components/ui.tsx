@@ -10,6 +10,8 @@ import {
   type StyleProp,
   type ViewStyle,
 } from "react-native";
+import type { OpenQuestion } from "../api/client";
+import { fill, formatDate, TRANSLATIONS, type AppLanguage } from "../i18n/translations";
 import { bodyFont, color, ui } from "../theme";
 
 export function Button({
@@ -75,6 +77,23 @@ export function Notice({ tone, children }: { tone: "info" | "attention" | "dange
         {children}
       </Text>
     </View>
+  );
+}
+
+/** What we still want to know from the person, and when they were last reminded. */
+export function ReminderNote({ question, language }: { question: OpenQuestion; language: AppLanguage }) {
+  const t = TRANSLATIONS[language];
+  const last = question.reminders.at(-1);
+  return (
+    <Notice tone="attention">
+      {[
+        question.question === "fixed" ? t.remindFixed : t.remindDetail,
+        question.prompt,
+        last && `${fill(t.remindedOn, { date: formatDate(last.sent_at, language) })}.`,
+      ]
+        .filter(Boolean)
+        .join(" ")}
+    </Notice>
   );
 }
 

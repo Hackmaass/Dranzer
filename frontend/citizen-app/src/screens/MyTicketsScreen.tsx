@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { BackHandler, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
-import { citizenApi, type CategoryItem, type CitizenGrievance } from "../api/client";
+import { citizenApi, type CategoryItem, type CitizenGrievance, type OpenQuestion } from "../api/client";
 import { Icon } from "../components/Icon";
 import { Stone, Way } from "../components/Milestone";
 import { KindIcon } from "../components/Plate";
-import { Button, Notice, Skeleton } from "../components/ui";
+import { Button, Notice, ReminderNote, Skeleton } from "../components/ui";
 import { useCitizenAuth } from "../context/CitizenAuthContext";
 import {
   categoryName,
@@ -27,6 +27,8 @@ interface MyTicketsScreenProps {
   categories: CategoryItem[];
   /** Changes when the chat has news, so the list beside it is never behind. */
   news?: number;
+  /** What the person has not answered yet. */
+  questions: OpenQuestion[];
   /** The number of the complaint that is open. */
   selected: string | null;
   onSelect: (id: string | null) => void;
@@ -36,7 +38,6 @@ interface MyTicketsScreenProps {
 
 /** What waits for the person's own answer comes first, what is over comes last. */
 const TURN: Partial<Record<Stage, number>> = { fixed: 0, closed: 2 };
-const byTurn = (a: CitizenGrievance, b: CitizenGrievance) => (TURN[stageOf(a.status)] ?? 1) - (TURN[stageOf(b.status)] ?? 1);
 
 function StageTag({ stage, label }: { stage: Stage; label: string }) {
   const attention = stage === "fixed" || stage === "reopened";
@@ -55,7 +56,7 @@ function StageTag({ stage, label }: { stage: Stage; label: string }) {
   );
 }
 
-export function MyTicketsScreen({ active, language, categories, news, selected, onSelect, onNew }: MyTicketsScreenProps) {
+export function MyTicketsScreen({ active, language, categories, news, questions, selected, onSelect, onNew }: MyTicketsScreenProps) {
   const { baseUrl, getSessionId, isSessionCurrent, getActiveToken } = useCitizenAuth();
   const t = TRANSLATIONS[language];
   const [tickets, setTickets] = useState<CitizenGrievance[] | null>(null);
@@ -92,6 +93,15 @@ export function MyTicketsScreen({ active, language, categories, news, selected, 
     return () => sub.remove();
   }, [active, selected, onSelect]);
 
+  /** The two lists load at different moments. A question about a complaint that has moved on is not shown. */
+  const questionOf = (item: CitizenGrievance) => {
+    const found = questions.find((q) => q.grievance_id === item.grievance_id);
+    const stage = stageOf(item.status);
+    if (!found || stage === "closed" || (found.question === "fixed") !== (stage === "fixed")) return undefined;
+    return stage === "fixed" && !found.reminders.length ? undefined : found; // The tag says it already, until the first reminder.
+  };
+  const turn = (item: CitizenGrievance) => (questionOf(item) ? 0 : (TURN[stageOf(item.status)] ?? 1));
+
   const open = tickets?.find((item) => item.grievance_id === selected);
   if (open) {
     return (
@@ -100,6 +110,7 @@ export function MyTicketsScreen({ active, language, categories, news, selected, 
         ticket={open}
         language={language}
         categories={categories}
+        question={questionOf(open)}
         onBack={() => onSelect(null)}
         onChanged={(updated) =>
           setTickets((all) => all?.map((i) => (i.grievance_id === updated.grievance_id ? updated : i)) ?? all)
@@ -157,8 +168,9 @@ export function MyTicketsScreen({ active, language, categories, news, selected, 
 
       {tickets && tickets.length > 0 ? (
         <View style={styles.list}>
-          {[...tickets].sort(byTurn).map((item) => {
+          {[...tickets].sort((a, b) => turn(a) - turn(b)).map((item) => {
             const stage = stageOf(item.status);
+            const question = questionOf(item);
             const name = categoryName(
               item.category_id,
               language,
@@ -192,6 +204,7 @@ export function MyTicketsScreen({ active, language, categories, news, selected, 
                 <View style={styles.foot}>
                   <StageTag stage={stage} label={label} />
                   <Way stage={stage} t={t} />
+                  {question ? <ReminderNote question={question} language={language} /> : null}
                 </View>
               </Pressable>
             );

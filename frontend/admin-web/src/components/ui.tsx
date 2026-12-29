@@ -1,5 +1,5 @@
 import { Check, Lock, TriangleAlert } from "lucide-react";
-import { useEffect, useRef, ViewTransition, type CSSProperties } from "react";
+import { useEffect, useRef, ViewTransition, type CSSProperties, type ReactNode } from "react";
 import type { Category, Department, Grievance } from "../lib/api";
 import { kindOf } from "../lib/kinds";
 import { AI_LABEL, formatStatusBadge, formatTimeLeft, isAutoRouted, isDone, isLate, JOURNEY, journeyStep, maybeNoComplaint, moodOf, whyHeld } from "../lib/plainEnglish";
@@ -352,5 +352,20 @@ export function ShortcutHelp({ open, onClose }: { open: boolean; onClose: () => 
         Close
       </button>
     </dialog>
+  );
+}
+
+/** A part of a sheet that is folded until somebody needs it. `open`: it has something to decide. */
+export function Disclosure({ id, title, note, open, children }: { id?: string; open?: boolean; title: string; note?: string; children: ReactNode }) {
+  return (
+    <details id={id} className="disclosure" open={open}>
+      <summary>
+        <span>
+          {title}
+          {note && <span className="ml-2 text-sm font-normal text-slate-600">{note}</span>}
+        </span>
+      </summary>
+      <div className="px-5 pb-6 text-sm sm:px-6">{children}</div>
+    </details>
   );
 }

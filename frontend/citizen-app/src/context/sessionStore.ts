@@ -12,7 +12,7 @@ export interface SavedSession {
 const KEY = "takrarsathi.session";
 
 /** In a phone's browser the session stays. On a computer it lasts for this tab only, so a shared computer forgets it. */
-const browserStore = () => (window.matchMedia("(pointer: coarse)").matches ? window.localStorage : window.sessionStorage);
+export const browserStore = () => (window.matchMedia("(pointer: coarse)").matches ? window.localStorage : window.sessionStorage);
 
 /** The Android app uses encrypted storage. */
 export async function readSession(): Promise<SavedSession | null> {

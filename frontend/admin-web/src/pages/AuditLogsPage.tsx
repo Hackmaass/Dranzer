@@ -1,7 +1,9 @@
 import { CheckCircle2, ShieldAlert } from "lucide-react";
 import { useEffect, useState } from "react";
-import { LoadFailed } from "../components/ui";
+import { Blocked } from "../components/CaseExtensions";
+import { Disclosure, LoadFailed } from "../components/ui";
 import { api, type AuditLogEntry } from "../lib/api";
+import { extensions, type BlockedOrder } from "../lib/extensions";
 import { formatActorPlain, formatTime } from "../lib/plainEnglish";
 
 interface AuditLogsPageProps {
@@ -15,6 +17,11 @@ export function AuditLogsPage({ token }: AuditLogsPageProps) {
   const [attempt, setAttempt] = useState(0);
   const [filterId, setFilterId] = useState("");
   const [loading, setLoading] = useState(true);
+  const [blocked, setBlocked] = useState<BlockedOrder[] | "failed" | null>(null);
+
+  useEffect(() => {
+    extensions.blocked(token).then(setBlocked, () => setBlocked("failed"));
+  }, [token, attempt]);
 
   useEffect(() => {
     let active = true;
@@ -51,6 +58,23 @@ export function AuditLogsPage({ token }: AuditLogsPageProps) {
           <a href="#/proof" className="font-semibold underline underline-offset-4">Try it yourself</a>
         </p>
       </header>
+
+      {blocked && (
+        <section className="panel" aria-label="Orders to the AI that were blocked">
+          <Disclosure title="Orders to the AI that were blocked" note={blocked === "failed" ? "Not loaded" : String(blocked.length)}>
+            {blocked === "failed" ? (
+              <button type="button" className="btn" onClick={() => setAttempt((n) => n + 1)}>Try again</button>
+            ) : blocked.length === 0 ? (
+              <p>Nobody has tried to give the AI an order in a complaint.</p>
+            ) : (
+              <>
+                <p className="prose-line mb-4">Somebody wrote an order to the AI into a complaint, a photo or a message. It was not followed. The complaint was kept.</p>
+                <div className="max-h-96 overflow-y-auto"><Blocked rows={blocked} withCase /></div>
+              </>
+            )}
+          </Disclosure>
+        </section>
+      )}
 
       <div className="panel p-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">

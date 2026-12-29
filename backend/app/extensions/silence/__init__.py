@@ -54,6 +54,27 @@ _REMINDER_TEXT = {
 }
 
 
+# In the conversation of the app the question itself stands below this sentence, with its buttons. No word of a case is in it.
+CHAT_TEXT = {
+    "fixed": {
+        "mr": "मी अजून तुमच्या उत्तराची वाट बघते आहे. तुम्ही सांगितल्याशिवाय ही तक्रार बंद होणार नाही.",
+        "hi": "मैं अब भी आपके जवाब का इंतज़ार कर रही हूँ। आपके बताए बिना यह शिकायत बंद नहीं होगी।",
+        "en": "I am still waiting for your answer. This complaint is not closed until you say so.",
+    },
+    "missing_detail": {
+        "mr": "एका प्रश्नाचं उत्तर अजून बाकी आहे.",
+        "hi": "एक सवाल का जवाब अभी बाकी है।",
+        "en": "One question is still open.",
+    },
+    "unfinished_report": {
+        "mr": "तुमची तक्रार अर्धवट राहिली आहे, ती अजून पाठवलेली नाही. तुम्ही सांगितलेलं सगळं मी जपून ठेवलं आहे. पुढे चालू ठेवायचं का?",
+        "hi": "आपकी शिकायत अधूरी है, वह अभी भेजी नहीं गई है। आपने जो बताया वह सब मैंने संभालकर रखा है। क्या आगे बढ़ें?",
+        "en": "Your report is not finished, so it has not been sent yet. I kept everything you told me. Shall we go on?",
+    },
+}
+FROM_NOTES = "case_note"  # ``resume_step`` of a wait for the question that an officer put on the case.
+
+
 def _lang(value: str | None) -> str:
     code = (value or "en").strip().lower()
     return code if code in SAFE_LANGS else "en"
@@ -155,6 +176,29 @@ def mark_answered(
             store.change(repo, WAIT, rec["key"], lambda now: {**now, "status": status, "answered_at": now_iso})
             closed += 1
     return closed
+
+
+def stop_waiting(repo: DatabaseRepository, target_id: str, question: str) -> None:
+    """The same for one known question, without reading all others: the chat calls it while a person waits."""
+    now_iso = clock.now(repo).isoformat()
+    try:
+        store.change(repo, WAIT, f"{target_id}|{question}", lambda data: (
+            data if data.get("answered_at") else {**data, "status": "answered", "answered_at": now_iso}
+        ))
+    except KeyError:
+        pass  # Nobody waited.
+
+
+def _reminder_key(target_id: str, question: str, number: int, turn: int) -> str:
+    return f"{target_id}|{question}|{number}" + (f"|{turn}" if turn > 1 else "")
+
+
+def open_reminder(repo: DatabaseRepository, target_id: str, question: str) -> str | None:
+    """The key of the newest reminder about a question that is still open."""
+    row = store.get(repo, WAIT, f"{target_id}|{question}")
+    if not row or row["data"].get("answered_at") or not row["data"].get("reminders_sent"):
+        return None
+    return _reminder_key(target_id, question, int(row["data"]["reminders_sent"]), int(row["data"].get("turn") or 1))
 
 
 def waiting_for(repo: DatabaseRepository, grievance_id: str) -> dict[str, Any] | None:
@@ -313,8 +357,21 @@ def _sync_case_waits(repo: DatabaseRepository, now: datetime) -> None:
                 protected=_is_protected(case),
                 since=since,
             )
-        elif case["status"] == "Disputed":
+            continue
+        if case["status"] == "Disputed":
             mark_answered(repo, gid, question="fixed")
+        asked = str((case.get("case_notes") or {}).get("question") or "")
+        if asked and not asked.startswith("policy_"):  # Extension 1 starts and ends the wait for its own questions.
+            start_waiting(
+                repo,
+                target_id=gid,
+                question="missing_detail",
+                grievance_id=gid,
+                language=case.get("original_language") or "en",
+                urgent=_is_urgent(case),
+                protected=_is_protected(case),
+                resume_step=FROM_NOTES,
+            )
 
     # Closed cases should never stay in waiting state.
     for rec in store.find(repo, WAIT):
@@ -324,6 +381,8 @@ def _sync_case_waits(repo: DatabaseRepository, now: datetime) -> None:
         case = repo.get_grievance(gid)
         if not case or case["status"] == "Closed":
             mark_answered(repo, gid)
+        elif rec["data"].get("resume_step") == FROM_NOTES and not (case.get("case_notes") or {}).get("question"):
+            stop_waiting(repo, gid, "missing_detail")
 
 
 def _send_due_reminder(
@@ -339,7 +398,7 @@ def _send_due_reminder(
     question = data["question"]
     gid = rec["grievance_id"]
     turn = int(data.get("turn") or 1)
-    key = f"{target_id}|{question}|{number}" + (f"|{turn}" if turn > 1 else "")
+    key = _reminder_key(target_id, question, number, turn)
     protected = bool(data.get("protected")) or _is_protected(repo.get_grievance(gid) if gid else None)
     urgent = bool(data.get("urgent"))
     text = reminder_text(question=question, language=data["language"], target_id=target_id, protected=protected)

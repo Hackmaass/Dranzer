@@ -239,6 +239,14 @@ async function apiRequest<T>(
   return (await res.json()) as T;
 }
 
+export interface OpenQuestion {
+  grievance_id: string;
+  question: string;
+  prompt: string;
+  since: string;
+  reminders: { number: number; sent_at: string; text: string }[];
+}
+
 export const citizenApi = {
   checkHealth: (baseUrl: string) =>
     apiRequest<{ status: string; mode?: string }>(baseUrl, "/api/health", null),
@@ -376,6 +384,10 @@ export const citizenApi = {
 
   getMyGrievances: (baseUrl: string, token: string) =>
     apiRequest<CitizenGrievance[]>(baseUrl, "/api/grievances/my", token),
+
+  /** The questions on the own complaints that nobody has answered yet, with the reminders of 24 and 72 hours. */
+  getOpenQuestions: (baseUrl: string, token: string) =>
+    apiRequest<OpenQuestion[]>(baseUrl, "/api/extensions/silence/mine", token),
 
   disputeOrConfirm: (
     baseUrl: string,
