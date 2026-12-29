@@ -2,8 +2,8 @@
 
 Read this first, whichever lane you are. Source: [EXTENSIONS.pdf](EXTENSIONS.pdf), the organisers' brief. If this file and the brief disagree, the brief wins: say so in your progress file.
 
-**Extension 1 (live policies, with the MCP server) is not in this plan.** A teammate builds it on `main`. Do not build, change or
-test it here. Only `policy_link.py` below will touch it.
+**Extension 1 (live policies) was added on 30 December**, on this branch, by Opus: `extensions/policy/`, `policy_rules.py` and
+`policy_link.py`. The brief asks for no MCP server.
 
 ## Lanes, branches and files
 
@@ -67,8 +67,7 @@ evidence.review(repo, case, before, after) -> dict     # verdict: plausible | ne
 silence.waiting_for(repo, grievance_id) -> dict | None
 ```
 
-`policy_link.py` gives today's rules and these defaults. When the teammate's extension 1 is merged, Opus connects it there, in this
-one file. All other code asks only `policy_link`, so it works before and after.
+`policy_link.py` gives the rules of the active version, or these defaults with the original rules. All other code asks only `policy_link`.
 
 ## Check before every pull request (about a minute)
 

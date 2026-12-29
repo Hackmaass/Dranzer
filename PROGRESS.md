@@ -1,4 +1,4 @@
-# Progress: extensions 2 to 7
+# Progress: extensions 1 to 7
 
 Only the Opus lane edits this file, after every prompt and every merge. Live detail per lane:
 [opus](docs/extensions/progress/opus.md), [astra](docs/extensions/progress/astra.md), [helium](docs/extensions/progress/helium.md).
@@ -8,7 +8,7 @@ Rules and files: [contract](docs/extensions/CONTRACT.md).
 
 | # | Extension | Lane | State | Proof of the demo check |
 |---|---|---|---|---|
-| 1 | Live policy and schema changes, with MCP | Teammate on `main` | not in this plan | |
+| 1 | Live policy and schema changes, V2 to V4 | Opus | proved | `test_policy.py`, check 1 of `scripts/extension_demo.py`, and all 24,000 examples of the organisers give the expected answer (`scripts/policy_batch.py`) |
 | 2 | Attacks and prompt injection | Opus | proved | `test_security.py::test_the_water_complaint_goes_on_and_the_rights_stay`, and 29 attacks in 3 languages in each input |
 | 3 | Dependencies and hand-off loops | Opus | proved | `test_tasks.py`: `test_the_road_waits_for_the_pipe_and_the_light_does_not`, `test_a_loop_without_progress_stops_and_the_senior_officer_is_named` |
 | 4 | Photo proof | Astra | proved | `test_evidence.py::test_copies_and_similar_roads`, `test_photo_details.py`: a doubtful photo holds a real case |
@@ -20,16 +20,19 @@ States: planned, building, merged, proved.
 
 ## What is open
 
-- **Extension 1:** the teammate on `main`. Afterwards `policy_link.py` asks the new rules; nothing else has to change.
-- **The real app and dashboard** show nothing of extensions 2 to 7 yet: the UI teammate works with [API.md](docs/extensions/API.md). Until then the
-  [console](docs/extensions/DEMO.md) shows all six.
+- **The real dashboard** has no page for the seven extensions yet: the UI teammate works with [FOR_THE_UI.md](docs/extensions/FOR_THE_UI.md) and
+  [API.md](docs/extensions/API.md). Until then the [console](docs/extensions/DEMO.md) shows all seven, on a computer only: the live server does not serve it.
+- The chat of the real app already asks the new questions of extension 1.
 - The pull request from `extensions` to `main` waits for a decision. Merging it changes the live system.
 - Pull request 8 (new name, `rebrand/takrarsathi`) and this branch change the same lines in `observability.py` and `webhook_service.py`. Whichever goes
-  into `main` second has to join these two files by hand.
+  into `main` second has to join these two files by hand. It was tried in a copy: [how](docs/extensions/FOR_THE_UI.md).
 - Photos were tested with drawn pictures only. Try some real ones before the demo.
 
 ## Log
 
+- 30 December, extension 1: 1,702 passed, 7 skipped in memory. On PostgreSQL 16 all extension tests and the tests of cases and delivery pass.
+  7 of 7 demo checks passed in `scripts/extension_demo.py` and in the console in a real browser. A trial join with pull request 8: all tests pass,
+  the dashboard builds, the citizen app has no type error, 7 of 7 demo checks pass.
 - 30 December, 00:50, joined: both teammates merged (pull requests 7 and 9), 6 of 6 demo checks passed in `scripts/extension_demo.py` and in the
   console in a real browser, at laptop and phone size. 1,644 passed, 6 skipped in memory; all 330 extension tests also
   pass on PostgreSQL 16.

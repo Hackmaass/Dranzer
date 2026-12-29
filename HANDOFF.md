@@ -215,6 +215,9 @@ Only on the server, in its `.env`: `DATABASE_URL`, the Supabase keys, `ELEVENLAB
 
 ## 11. Next tasks
 
+**First:** the seven extensions of the organisers are on the branch `extensions`. How to join them with the new UI, what the
+dashboard has to show, and how to deploy: [FOR_THE_UI.md](docs/extensions/FOR_THE_UI.md).
+
 1. Install the APK on a phone and try voice, photo and location.
 2. Add `GOOGLE_MAPS_API_KEY` and check one public trace link.
 3. File up to 3 complaints marked TEST on the live site and follow one to closing.

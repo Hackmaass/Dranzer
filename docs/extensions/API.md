@@ -1,4 +1,4 @@
-# API of extensions 2 to 7
+# API of extensions 1 to 7
 
 For the UI teammate. The answers below come from `backend/scripts/extension_demo.py`. Every route needs an officer login. A case that the
 officer may not open is missing from lists, and an answer about it is refused. Times are UTC. A refusal has one sentence in `detail`.
@@ -7,6 +7,36 @@ Routes for the citizen are marked **citizen**. All other routes need an officer.
 
 ## Demo clock: `/api/extensions/clock` (district head, development only)
 `GET` gives `{"now": "...", "shifted_hours": 0.0}`. `POST` takes `{"advance_hours": 25}` or `{"reset": true}` and also gives `escalated_ids`.
+
+## Extension 1: `/api/extensions/policy`
+| Route | Who | What it does |
+|---|---|---|
+| `GET /` | officer | `{active, since, types, departments, local_rules, questions, supplied: ["V1","V2","V3","V4"], bad_masters: {"V3": [...]}, may_activate}` |
+| `GET /log` | officer | newest first: `[{at, by, version, result: "activated"/"repeated"/"refused", active, before, faults}]` |
+| `POST /activate` | supervisor | `{"version": "V2"}`. `V1` brings the original rules back. `{"version": "V3", "bad_master": "unknown_field"}` shows a refusal |
+| `POST /upload` | supervisor | form with `version` and the files `departments, categories, local_rules, fields`: all four count, or none |
+| `GET /questions?category_id=&taluka=&language=` | everybody | what the active rules ask for this type: `{version, department, sla_days, questions}` |
+| `GET /mine/{case}?language=` | **citizen** | `{version, department_id, due_at, missing: [question], next}` |
+| `POST /mine/{case}` | **citizen** | `{"answers": {"landmark": "City library", "days_seen": null}, "language": "mr"}`. `null` means "I do not know". Wrong answers are in `refused` |
+| `GET /cases/{case}` | officer | the rules of one case, below. The answers of a protected case are hidden; `?reveal=true` shows them and is logged |
+
+After an activation: `{version, before, result: "activated" | "repeated", types, departments, local_rules, questions, cases_checked, cases_changed, cases_waiting}`.
+`cases_waiting` are checked by the server in the next minutes. A faulty update gives **422**, and nothing changes:
+```json
+{"detail": "Nothing was changed. V4 stays active.", "active": "V4",
+ "faults": [{"file": "grievance_category_master.csv", "row": 8, "column": "required_fields", "reason": "C007: The question floor_number is not in fields.csv."}]}
+```
+One question: `{"field_id": "access_blocked", "question": "Is access blocked?", "type": "text | integer | boolean | choice", "constraint": "1..100",
+"choices": [{"value": true, "label": "Yes"}]}`. Show buttons when `choices` is not empty.
+
+One case for the officer. In `steps` each pair is before and after:
+```json
+{"grievance_id": "GRV-2026-0006", "status": "In Progress", "version": "V4", "filed_at": "...", "department_id": "D021", "department": "Road Inspection Cell",
+ "sla_days": 3, "due_at": "...", "human_review": false, "protected": false, "evidence_mode": "before_after", "escalation_hours": [12, 6],
+ "missing": {"access_blocked": {"question": "Is access blocked?", "why": "Not answered yet."}}, "answers": {"landmark": "City library"},
+ "steps": [{"at": "...", "version": "V2", "department": ["D001", "D021"], "due_at": ["...", "..."], "sla_days": [5, 4], "review_added": false, "protected": false}],
+ "open_work_orders": [{"work_order_id": "...", "department_id": "D021", "status": "SIMULATED_SENT"}]}
+```
 
 ## Extension 2: `GET /api/extensions/security/log?grievance_id=`
 Newest first, at most 200. Without `grievance_id`: all cases that the officer may open. There are no words of a person in it.
@@ -94,6 +124,9 @@ officer), 1 (supervisor) or 2 (senior officer).
 object. A protected case shows no words.
 
 ## Changed answers of old routes
+- `GET /api/categories` and `GET /api/departments` give the active version. The number of types and departments changes, so do not write IDs or numbers into the app.
+- A new complaint may carry `"details": {"landmark": "..."}`, the answers to the questions of extension 1. It is optional: what is missing is asked in the chat.
+- With `evidence_mode` "before_after" the "Resolved" of a case needs a photo of the repair.
 - `PATCH /api/grievances/{case}/status` with "Resolved" gives **409** while a required task is open.
 - A doubtful or unclear photo with "Resolved" gives 200, but `status` is `In Review`: the photo is kept and a supervisor has to
   look. Show the `status` of the answer, not the one that was sent. A second try without a new photo gives 409 when the photo is in doubt. A supervisor may resolve it.

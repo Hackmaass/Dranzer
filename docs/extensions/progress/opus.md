@@ -21,6 +21,9 @@ Extra work, [HARNESS_FINISH.md](../HARNESS_FINISH.md):
 - [x] F4 Six checks for everybody: a button in each tab of the console, with real answers. Tabs 4 and 6 had asked for wrong addresses.
 - [x] F5 Finish: all tests on both stores.
 
+- [x] P1 Extension 1, live policy: complete versions V2 to V4, checked as a whole, open cases looked at again, new questions in the chat,
+  check 1 in the script and the console. All 24,000 examples of the organisers match.
+
 ## Now
 Done. Waiting for a decision about the pull request to `main`.
 
