@@ -65,3 +65,11 @@ def test_officer_decision_survives_retries(repo):
     again = evidence.decide(repo, "G-1", pair, "staff-2", "reject", "Second click")
     assert again == first == check(repo, road(1), **META)
     assert first["decision"]["reason"] == "Checked on site"
+
+def test_foundation_attachment_inputs(repo, monkeypatch):
+    monkeypatch.setattr(repo, "read_attachment_bytes", lambda backend, key: encode(road(int(key))))
+    after = dict(storage_backend="memory", object_key="1")
+    result = evidence.review(repo, CASE, None, after)
+    assert result["verdict"] == "more_evidence"
+    assert evidence.review(repo, CASE, after, after)["verdict"] == "needs_review"
+

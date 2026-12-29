@@ -82,36 +82,60 @@ def _context(case, taken_at, place, matched, suspicious, uncertain):
         matched.append("The reported location is within 300 metres of the case.")
 
 
-def review(repo, case, before: bytes, after: bytes, *, taken_at=None, place=None):
+def _read(repo, photo):
+    if isinstance(photo, bytes):
+        return photo
+    if not photo:
+        return b""
+    return repo.read_attachment_bytes(photo["storage_backend"], photo["object_key"]) or b""
+
+
+def pair_id(before, after):
+    return sha256(sha256(before).digest() + sha256(after).digest()).hexdigest()
+
+
+def review(repo, case, before, after, *, taken_at=None, place=None):
     """Pass the after photo's private capture time (with timezone) and (lat, lng), if known."""
     gid = case["grievance_id"]
-    pair = sha256(sha256(before).digest() + sha256(after).digest()).hexdigest()
+    before, after = _read(repo, before), _read(repo, after)
+    pair = pair_id(before, after)
     key = f"{gid}|{pair}"
     saved = store.get(repo, "evidence", key)
     if saved:
         return saved["data"]
+    seen = photo_proof.seen_before(repo, case, after) if after else None
+    if seen == "It was sent for an earlier repair of this case.":
+        current = repo.get_grievance_media_attachment(gid, "after")
+        if current and _read(repo, current) == after:
+            # Ignore only the current indexed copy, never a second match.
+            fp = fingerprint_of(after)
+            seen = sum(same_picture(fp, row["fingerprint"]) for row in repo.list_photo_fingerprints()) > 1
+    result = assess(case, before, after, taken_at, place, seen)
+    data = dict(result, pair=pair, decision=None, reviewed_at=clock.now(repo).isoformat())
+    store.put_once(repo, "evidence", key, data, grievance_id=gid)
+    return store.get(repo, "evidence", key)["data"]
+
+
+def assess(case, before, after, taken_at, place, seen):
     matched, suspicious, uncertain = [], [], []
     old, new = _grey(before), _grey(after)
     _context(case, taken_at, place, matched, suspicious, uncertain)
     if _unclear(old) or _unclear(new):
         uncertain.append("Please provide clear, well-lit before and after photos.")
     else:
-        seen = photo_proof.seen_before(repo, case, after)
-        # The current attachment may already be indexed. Do not flag it as its own copy.
         if same_picture(fingerprint_of(before), fingerprint_of(after)):
             suspicious.append("The before and after photos look identical.")
         elif _crop(old, new):
             suspicious.append("The after photo looks like a crop of the before photo.")
-        elif seen and seen != "It was sent for an earlier repair of this case.":
-            suspicious.append("The photo resembles a previously submitted image.")
         else:
             matched.append("The images differ. No matching copy was found.")
+    if seen and not _unclear(new):
+        suspicious.append("The photo resembles a previously submitted image.")
+        if matched and matched[-1].startswith("The images differ"):
+            matched.pop()
     verdict = "needs_review" if suspicious else "more_evidence" if uncertain else "plausible"
     uncertain.append("Only a person can confirm that the reported problem was fixed.")
-    data = dict(pair=pair, verdict=verdict, matched=matched, suspicious=suspicious,
-                uncertain=uncertain, decision=None, reviewed_at=clock.now(repo).isoformat())
-    store.put_once(repo, "evidence", key, data, grievance_id=gid)
-    return store.get(repo, "evidence", key)["data"]
+    return dict(verdict=verdict, matched=matched, suspicious=suspicious, uncertain=uncertain)
 
 
 def decide(repo, gid, pair, officer_id, decision, reason):
