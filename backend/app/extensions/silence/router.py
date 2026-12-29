@@ -1,0 +1,208 @@
+"""HTTP routes for Extension 5 (silence and unfinished reports).
+
+Mounted automatically at ``/api/extensions/silence`` by ``app.extensions.load``.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Literal
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, Field
+
+from app.db import DatabaseRepository, get_repo
+from app.extensions import clock, store
+from app.extensions.silence import (
+    WAIT,
+    complete_unfinished_report,
+    get_unfinished_report,
+    mark_answered,
+    reminders_for,
+    save_unfinished_report,
+    start_waiting,
+    waiting_for,
+)
+from app.security import AuthenticatedUser, require_citizen, require_officer
+from app.services.access import can_open, officer_case
+
+router = APIRouter(tags=["extensions"])
+
+
+class AskRequest(BaseModel):
+    prompt: str = Field(default="", max_length=240)
+    language: Literal["mr", "hi", "en"] = "en"
+    urgent: bool = False
+
+
+class DraftRequest(BaseModel):
+    draft_id: str = Field(min_length=4, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    language: Literal["mr", "hi", "en"] = "mr"
+    resume_step: str = Field(min_length=1, max_length=64)
+    prompt: str = Field(default="", max_length=240)
+    answers: dict[str, Any] = Field(default_factory=dict)
+    urgent: bool = False
+    protected: bool = False
+
+
+def _format_wait_for_officer(repo: DatabaseRepository, data: dict[str, Any]) -> dict[str, Any]:
+    gid = data["grievance_id"]
+    case = repo.get_grievance(gid) if gid else None
+    protected = bool(data.get("protected"))
+    elapsed_hours = round((clock.now(repo) - _parse(data["since"])).total_seconds() / 3600, 1)
+    return {
+        "grievance_id": gid,
+        "case_status": case["status"] if case else None,
+        "question": data["question"],
+        "language": data["language"],
+        "waiting_since": data["since"],
+        "waiting_hours": max(elapsed_hours, 0.0),
+        "urgent": bool(data.get("urgent")),
+        "protected": protected,
+        "reminders_sent": int(data.get("reminders_sent") or 0),
+        "status": data["status"],
+        "stopped": data["status"] == "stopped",
+        "escalated_for_person": bool(data.get("escalated_at")),
+        "escalated_at": data.get("escalated_at"),
+        "auto_closed": False,
+        "prompt": "" if protected else data.get("prompt", ""),
+        "reminders": [
+            {
+                "number": r["number"],
+                "after_hours": r["after_hours"],
+                "sent_at": r["sent_at"],
+                "channel": r["channel"],
+                "language": r["language"],
+                "text": r["text"],
+            }
+            for r in reminders_for(repo, data["target_id"])
+        ],
+    }
+
+
+def _parse(iso: str):
+    from datetime import datetime
+
+    return datetime.fromisoformat(iso)
+
+
+@router.get("")
+def list_silent_cases(
+    officer: AuthenticatedUser = Depends(require_officer),
+    repo: DatabaseRepository = Depends(get_repo),
+) -> dict[str, Any]:
+    """List cases waiting for the citizen that this officer may open. Never exposes drafts or protected words."""
+    items: list[dict[str, Any]] = []
+    for rec in store.find(repo, WAIT):
+        data = rec["data"]
+        gid = rec["grievance_id"]
+        if not gid or data.get("answered_at") or data.get("status") not in {"waiting", "stopped"}:
+            continue
+        case = repo.get_grievance(gid)
+        if not case or case["status"] == "Closed" or not can_open(officer, case):
+            continue
+        items.append(_format_wait_for_officer(repo, data))
+    items.sort(key=lambda row: (not row["escalated_for_person"], -row["waiting_hours"]))
+    return {
+        "items": items,
+        "summary": {
+            "waiting_count": len(items),
+            "reminded_count": sum(1 for row in items if row["reminders_sent"] > 0),
+            "flagged_for_person_count": sum(1 for row in items if row["escalated_for_person"]),
+            "auto_closed_count": 0,
+        },
+    }
+
+
+@router.post("/drafts")
+def save_draft(
+    body: DraftRequest,
+    citizen: AuthenticatedUser = Depends(require_citizen),
+    repo: DatabaseRepository = Depends(get_repo),
+) -> dict[str, Any]:
+    """Save an unfinished report so the citizen can reopen it at the exact same question."""
+    return save_unfinished_report(
+        repo,
+        draft_id=body.draft_id,
+        owner_id=citizen.user_id,
+        language=body.language,
+        resume_step=body.resume_step,
+        prompt=body.prompt,
+        answers=body.answers,
+        urgent=body.urgent,
+        protected=body.protected,
+    )
+
+
+@router.get("/drafts/{draft_id}")
+def read_draft(
+    draft_id: str,
+    citizen: AuthenticatedUser = Depends(require_citizen),
+    repo: DatabaseRepository = Depends(get_repo),
+) -> dict[str, Any]:
+    """Reopen an unfinished report at the same question (owner only)."""
+    draft = get_unfinished_report(repo, draft_id=draft_id, owner_id=citizen.user_id)
+    if not draft:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Draft not found.")
+    return draft
+
+
+@router.post("/drafts/{draft_id}/complete")
+def finish_draft(
+    draft_id: str,
+    citizen: AuthenticatedUser = Depends(require_citizen),
+    repo: DatabaseRepository = Depends(get_repo),
+) -> dict[str, Any]:
+    """Mark an unfinished draft submitted and stop all reminders for it."""
+    if not complete_unfinished_report(repo, draft_id=draft_id, owner_id=citizen.user_id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Draft not found.")
+    return {"draft_id": draft_id, "completed": True}
+
+
+@router.get("/{grievance_id}")
+def get_case_silence(
+    grievance_id: str,
+    officer: AuthenticatedUser = Depends(require_officer),
+    repo: DatabaseRepository = Depends(get_repo),
+) -> dict[str, Any]:
+    """Waiting status and reminder history for one case."""
+    officer_case(repo, grievance_id, officer)
+    info = waiting_for(repo, grievance_id)
+    if not info:
+        return {"grievance_id": grievance_id, "waiting": False, "auto_closed": False, "reminders": []}
+    return {"waiting": True, **_format_wait_for_officer(repo, info)}
+
+
+@router.post("/{grievance_id}/ask")
+def ask_missing_detail(
+    grievance_id: str,
+    body: AskRequest,
+    officer: AuthenticatedUser = Depends(require_officer),
+    repo: DatabaseRepository = Depends(get_repo),
+) -> dict[str, Any]:
+    """Start waiting for a missing answer from the citizen."""
+    case = officer_case(repo, grievance_id, officer)
+    protected = bool(case.get("sensitive") or case.get("identity_hiding"))
+    urgent = bool(body.urgent or case.get("priority") == "CRITICAL")
+    data = start_waiting(
+        repo,
+        target_id=grievance_id,
+        question="missing_detail",
+        grievance_id=grievance_id,
+        language=body.language or case.get("original_language") or "en",
+        urgent=urgent,
+        protected=protected,
+        prompt=body.prompt,
+    )
+    return {"waiting": True, **_format_wait_for_officer(repo, data)}
+
+
+@router.post("/{grievance_id}/answered")
+def answer_missing_detail(
+    grievance_id: str,
+    officer: AuthenticatedUser = Depends(require_officer),
+    repo: DatabaseRepository = Depends(get_repo),
+) -> dict[str, Any]:
+    """Stop missing-detail reminders when the answer arrived. Never closes a case or answers 'fixed'."""
+    officer_case(repo, grievance_id, officer)
+    stopped = mark_answered(repo, grievance_id, question="missing_detail")
+    return {"grievance_id": grievance_id, "answered": stopped > 0, "auto_closed": False}
