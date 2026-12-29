@@ -5,10 +5,10 @@ The finale starts on 29 December at 9 PM and ends on 31 December at 9 AM.
 
 ## Start here
 
-Paste this into a new Claude Code session, opened in the Nivaran folder:
+Paste this into a new Claude Code session, opened in the Takrarsathi folder:
 
 ```text
-You are Agent 1 on Nivaran. Read docs/AGENT_1_WORK.md, docs/BACKEND_STATUS.md, docs/BACKEND_MAP.md
+You are Agent 1 on Takrarsathi. Read docs/AGENT_1_WORK.md, docs/BACKEND_STATUS.md, docs/BACKEND_MAP.md
 and docs/harness/CONTRACT.md. Run git status, git branch -a and git worktree list first, and keep all
 uncommitted work: it may belong to another session. Work alone, no subagents.
 Then continue from "What to do next".
@@ -48,7 +48,7 @@ check, dashboard build and app type check also passed.
 
 | Agent | Handoff | Works in | State |
 |---|---|---|---|
-| 2 | `docs/agent2.md` on `lane/ml`, folder `../Nivaran-ml` | nothing yet | No task and no code. Agent 3 has the ML work, so this one is not needed |
+| 2 | `docs/agent2.md` on `lane/ml`, folder `../Takrarsathi-ml` | nothing yet | No task and no code. Agent 3 has the ML work, so this one is not needed |
 | 3 | [AGENT_3_HANDOFF.md](AGENT_3_HANDOFF.md) | `backend/ml/` | Test set locked, router measured, model not started. Not committed |
 | 4 | [AGENT_4_HANDOFF.md](AGENT_4_HANDOFF.md) | new files in `backend/tests/` | 36 faults reproduced; permanent tests and report not written |
 | 5 | [AGENT_5_HANDOFF.md](AGENT_5_HANDOFF.md) | `admin-web/`, `citizen-app/` | 24 changed files, not committed; final test run open |
@@ -90,7 +90,7 @@ imports working. If tests fail and the fix is not quick, undo that split. Then u
 - Ask before pushing, merging to `main`, deploying, or sending real messages or calls. **Pushing `main` deploys.**
 - Never use the real database for tests.
 - The friend owns the phone agent and the Twilio call code. Change it only to use the shared rules in `case_lifecycle.py`.
-- Do not merge `origin/feat/nivaran-organizer-first`; it is for reading only.
+- Do not merge `origin/feat/takrarsathi-organizer-first`; it is for reading only.
 - Do not build Redis, self-training, a government MCP server or a state-wide rollout.
 - Ask before starting incidents that involve several departments.
 - Update the app and dashboard when an API changes, and `BACKEND_STATUS.md` at every step.

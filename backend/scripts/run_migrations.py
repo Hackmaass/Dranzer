@@ -1,4 +1,4 @@
-"""Idempotent PostgreSQL SQL migration runner for Nivaran.
+"""Idempotent PostgreSQL SQL migration runner for Takrarsathi.
 
 Discovers numbered SQL files in ``database/migrations/`` (e.g. ``001_initial_schema.sql``),
 validates sequential numbering, and applies pending migrations inside transactions using
@@ -135,7 +135,7 @@ def apply_migrations(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Validate or apply Nivaran SQL migrations.")
+    parser = argparse.ArgumentParser(description="Validate or apply Takrarsathi SQL migrations.")
     parser.add_argument(
         "--check",
         action="store_true",

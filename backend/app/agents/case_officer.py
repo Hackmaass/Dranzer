@@ -229,7 +229,7 @@ def _take_turn(repo: DatabaseRepository, settings: Settings, grievance_id: str, 
     private = _look(repo, case, event, done, photos)["private"]
     asks_ai = think and settings.has_gemini and not private  # Private words and facts are not sent out.
     with time_budget(_SECONDS), TraceSession(
-        settings, grievance_id=grievance_id, private=private, name="nivaran_case_officer", continues=case.get("langfuse_trace_id")
+        settings, grievance_id=grievance_id, private=private, name="takrarsathi_case_officer", continues=case.get("langfuse_trace_id")
     ) as tracer:
         # The fixed steps need at most three more after the AI has used all of its own.
         for number in range(MOST_STEPS + 3):

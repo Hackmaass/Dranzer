@@ -117,7 +117,7 @@ ensure() {
 }
 
 umask 077
-cp "$ENV_FILE" "$HOME/nivaran-env-$(date +%F-%H%M%S)"
+cp "$ENV_FILE" "$HOME/takrarsathi-env-$(date +%F-%H%M%S)"
 [ -z "$(tail -c 1 "$ENV_FILE")" ] || echo >> "$ENV_FILE"
 
 # Never replace a real one: citizens would lose access to their complaints.

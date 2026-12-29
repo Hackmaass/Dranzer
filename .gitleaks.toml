@@ -1,7 +1,7 @@
 # Gitleaks configuration extending the built-in default ruleset while ignoring
 # intentional synthetic test strings and placeholder templates in .env.example.
 
-title = "Nivaran Gitleaks Policy"
+title = "Takrarsathi Gitleaks Policy"
 
 [extend]
 useDefault = true

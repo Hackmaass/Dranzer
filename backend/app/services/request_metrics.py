@@ -11,7 +11,7 @@ import time
 from typing import Any
 import uuid
 
-logger = logging.getLogger("nivaran.request")
+logger = logging.getLogger("takrarsathi.request")
 _SAFE_ID = re.compile(r"^[A-Za-z0-9-]{8,64}$")
 
 

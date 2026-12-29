@@ -1,4 +1,4 @@
-# Nivaran Android APK Build (Expo EAS)
+# Takrarsathi Android APK Build (Expo EAS)
 #
 # Automatically runs when citizen-app/** changes on main (or via workflow_dispatch).
 # Requires the EXPO_TOKEN repository secret (expo.dev -> Account -> Access Tokens).

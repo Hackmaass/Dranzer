@@ -39,7 +39,7 @@ if [ "$REBUILD_BACKEND" = "true" ]; then
   trap - EXIT
   rm -f .env.before-deploy.local
   # A private copy of the database first. The migrations only add things, so a failed copy is a warning.
-  BACKUP="$HOME/nivaran-$(date +%F-%H%M%S).dump"
+  BACKUP="$HOME/takrarsathi-$(date +%F-%H%M%S).dump"
   if (umask 077; timeout 300 $DOCKER run --rm --network host --env-file .env postgres:17-alpine sh -c \
     'url=$(printf %s "$DATABASE_URL" | tr -d "\042\047"); exec pg_dump "$url" --no-owner -Fc' > "$BACKUP" 2>/dev/null) \
     && [ -s "$BACKUP" ]; then

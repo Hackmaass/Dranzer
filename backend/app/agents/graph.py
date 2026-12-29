@@ -1,4 +1,4 @@
-"""Compiled LangGraph 5-node state machine for Nivaran grievance triage."""
+"""Compiled LangGraph 5-node state machine for Takrarsathi grievance triage."""
 
 from __future__ import annotations
 

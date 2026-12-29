@@ -1,1 +1,1 @@
-"""Quantitative evaluation suite for Nivaran AI agents, safety gates, and ML baselines."""
+"""Quantitative evaluation suite for Takrarsathi AI agents, safety gates, and ML baselines."""

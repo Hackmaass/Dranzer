@@ -78,9 +78,9 @@ def _offline_localize_template(clean_text: str, language: str) -> str:
             return f"शिकायत का मसौदा तैयार है। श्रेणी {cat_name}। स्थान {loc_name}।"
 
     if language == "mr":
-        return f"निवारण सूचना: {clean_text}"
+        return f"तक्रारसाथी सूचना: {clean_text}"
     if language == "hi":
-        return f"निवारण सूचना: {clean_text}"
+        return f"तक्रारसाथी सूचना: {clean_text}"
     return clean_text
 
 

@@ -57,7 +57,7 @@ def postgres_url():
     from scripts.run_migrations import apply_migrations
     from scripts.seed_supabase import seed_categories, seed_departments, seed_historical_grievances
 
-    name = f"nivaran_test_{uuid.uuid4().hex[:12]}"
+    name = f"takrarsathi_test_{uuid.uuid4().hex[:12]}"
     with psycopg.connect(base, autocommit=True) as admin:
         admin.execute(f"CREATE DATABASE {name}")
     url = urlparse(base)._replace(path=f"/{name}").geturl()

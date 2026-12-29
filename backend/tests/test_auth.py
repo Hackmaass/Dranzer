@@ -233,7 +233,7 @@ def test_officer_login_unconfigured_passcode_fails_closed() -> None:
         jwt_secret="prod-random-secret-at-least-32-chars-0001",
         demo_officer_passcode="",
         citizen_identity_pepper="prod-random-pepper-at-least-32-chars-0001",
-        database_url="postgresql://db.invalid/nivaran",
+        database_url="postgresql://db.invalid/takrarsathi",
     )
     repo = DatabaseRepository(test_cfg.model_copy(update={"database_url": ""}))
     app = create_app(settings_override=test_cfg)
@@ -313,7 +313,7 @@ def test_valid_explicit_environments_boot_cleanly(env_value: str) -> None:
         jwt_secret="secure-deployed-secret-minimum-32-chars-99",
         demo_officer_passcode="strong-demo-officer-passcode-16plus",
         citizen_identity_pepper="secure-deployed-pepper-minimum-32-chars-99",
-        database_url="postgresql://db.invalid/nivaran",
+        database_url="postgresql://db.invalid/takrarsathi",
     )
     safe_cfg.validate_security_config()
     app = create_app(settings_override=safe_cfg)
@@ -440,7 +440,7 @@ def test_deployed_environments_reject_multi_worker_process_local_limiter(
         jwt_secret="secure-deployed-secret-minimum-32-chars-99",
         demo_officer_passcode="strong-demo-officer-passcode-16plus",
         citizen_identity_pepper="secure-deployed-pepper-minimum-32-chars-99",
-        database_url="postgresql://db.invalid/nivaran",
+        database_url="postgresql://db.invalid/takrarsathi",
     )
     monkeypatch.setenv(workers_var, "2")
     with pytest.raises(RuntimeError, match=workers_var):

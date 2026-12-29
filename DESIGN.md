@@ -1,6 +1,6 @@
 # Design
 
-Nivaran looks like the things a district already trusts: the blue enamel plate on a street corner and the stone beside the road.
+Takrarsathi looks like the things a district already trusts: the blue enamel plate on a street corner and the stone beside the road.
 Flat paint, one deep blue, square-cut white sheets, one typeface. It is formal, but not pale: the colours that mean something are
 at full strength, and nothing else has a colour. The front page has the district itself as a relief model, and the model always
 says something: where complaints are, where one of them is now, what is fixed. The tokens live in `citizen-app/src/theme.ts`;
@@ -26,10 +26,8 @@ is for a name that a person looks for: the open case, and the six common problem
 
 ## The logo
 
-The first letter of निवारण is a kilometre stone. The vowel sign of नि already draws an arch over its letter; here the arch is
-the stone, the headline is the edge of its cap, and the yellow in it is a small light.
+The kilometre stone has a yellow light. The name beside it reads तक्रारसाथी in Marathi and Hindi and Takrarsathi in English.
 
-- In Marathi and Hindi the logo is the whole word. In English it is the first letter with "Nivaran" beside it.
 - Letters are white on blue or ink on white. The light stays yellow, except in the one-colour Android icon.
 - `citizen-app/scripts/logo/logo.py` draws it and `logo.mjs` paints every size. Change it there, not in a picture.
 

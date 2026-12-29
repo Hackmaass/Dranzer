@@ -4,10 +4,10 @@ Written on 26 December 2026. Agent 4 is the "break" lane (session 3 in the owner
 
 ## Start here
 
-Paste this into a new Claude Code session, opened in the Nivaran folder:
+Paste this into a new Claude Code session, opened in the Takrarsathi folder:
 
 ```text
-You are Agent 4 on Nivaran. Read docs/AGENT_4_HANDOFF.md, docs/BACKEND_MAP.md and docs/harness/CONTRACT.md.
+You are Agent 4 on Takrarsathi. Read docs/AGENT_4_HANDOFF.md, docs/BACKEND_MAP.md and docs/harness/CONTRACT.md.
 Run git status first and keep all uncommitted work: it belongs to other sessions. Work alone, no subagents.
 Then continue from "What is left".
 ```

@@ -27,12 +27,12 @@ def build_safe_notification_body(
     """Never expose complaint text or sensitive categories on lock-screen alerts or calls."""
     if identity_hiding:
         return (
-            f"Nivaran Update: Ticket {grievance_id} status is now '{status}'. "
-            "Open the Nivaran app securely to view details."
+            f"Takrarsathi Update: Ticket {grievance_id} status is now '{status}'. "
+            "Open the Takrarsathi app securely to view details."
         )
     return (
-        f"Nivaran Update: Ticket {grievance_id} ({department_name}) status is now '{status}'. "
-        "Track or dispute resolution in the Nivaran app."
+        f"Takrarsathi Update: Ticket {grievance_id} ({department_name}) status is now '{status}'. "
+        "Track or dispute resolution in the Takrarsathi app."
     )
 
 
@@ -95,10 +95,10 @@ def build_autonomous_call_script(
 
     if identity_hiding:
         return (
-            f"Hello, this is the Nanded District Nivaran automated helpline. "
+            f"Hello, this is the Nanded District Takrarsathi automated helpline. "
             f"Your confidential reference number {gid} has a status update and is currently marked {status}. "
             "To protect your privacy, no complaint or location details are spoken on this call. "
-            "Please open the Nivaran application securely to read the full officer update."
+            "Please open the Takrarsathi application securely to read the full officer update."
         )
 
     summary = scrub_pii(grievance.get("ai_summary") or "your civic grievance").rstrip(".")
@@ -128,7 +128,7 @@ def build_autonomous_call_script(
         )
 
     return (
-        f"Hello, this is the Nanded District Nivaran voice assistant calling regarding ticket {gid}. "
+        f"Hello, this is the Nanded District Takrarsathi voice assistant calling regarding ticket {gid}. "
         f"You reported {summary} near {place}. "
         f"Your case is currently {status} with the {department_name}, handled by {officer}."
         f"{extra}{prompt_action} Thank you."
@@ -186,7 +186,7 @@ def dispatch_custom_outreach(
         safety_note = (
             f"Safety Policy Lock ({grievance_id}): External WhatsApp, SMS, and automated voice calls "
             "are withheld on Women Safety, Child Safety, and Identity-Protected reports to prevent exposure "
-            "on shared phones. Citizen status remains visible privately inside the Nivaran app."
+            "on shared phones. Citizen status remains visible privately inside the Takrarsathi app."
         )
         for ch in dict.fromkeys(channels):
             channel_code = (
@@ -361,7 +361,7 @@ def _send_twilio_call(
             f"<Gather numDigits=\"1\" action=\"{escape(gather_action_url)}\" method=\"POST\" timeout=\"6\">"
             f"<Say language=\"en-IN\">{escape(spoken_text)}</Say>"
             "</Gather>"
-            "<Say language=\"en-IN\">No input received. You can confirm or reopen anytime in the Nivaran app. Goodbye.</Say>"
+            "<Say language=\"en-IN\">No input received. You can confirm or reopen anytime in the Takrarsathi app. Goodbye.</Say>"
             "</Response>"
         )
     else:

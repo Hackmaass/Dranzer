@@ -13,7 +13,10 @@ function Frame({ children }: { children: ReactNode }) {
           className="absolute -bottom-[1%] right-6 h-[68%] w-auto max-w-none max-lg:hidden"
         />
         <div className="relative">
-          <img src="/word.svg" alt="Nivaran" width={140} height={46} className="h-11 w-auto lg:h-14" />
+          <div className="flex items-center gap-3 text-3xl font-bold" lang="mr">
+            <img src="/logo.svg" alt="" width={38} height={45} />
+            तक्रारसाथी
+          </div>
           <p className="mt-4 text-[1.375rem] font-bold leading-[1.5] lg:mt-12 lg:max-w-[14ch] lg:text-[2.5rem] lg:leading-[1.35]" lang="mr">
             प्रत्येक तक्रारीला उत्तर मिळते.
           </p>

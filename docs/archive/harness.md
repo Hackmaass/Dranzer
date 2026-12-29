@@ -1,6 +1,6 @@
 # HackFusion 4.0 — Autonomous 60-Commit Execution Harness (`harness.md`)
 
-This harness orchestrates the complete end-to-end implementation of **Nivaran (HackFusion 4.0 — Agentic AI for Intelligent Grievance Redressal)** across **exactly 60 natural-language git commits (2–3 words each)** on branch `main`.
+This harness orchestrates the complete end-to-end implementation of **Takrarsathi (HackFusion 4.0 — Agentic AI for Intelligent Grievance Redressal)** across **exactly 60 natural-language git commits (2–3 words each)** on branch `main`.
 
 ---
 

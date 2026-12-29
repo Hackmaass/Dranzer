@@ -1,1 +1,1 @@
-"""Nivaran LangGraph multi-agent orchestration package."""
+"""Takrarsathi LangGraph multi-agent orchestration package."""

@@ -20,7 +20,7 @@ web
 
 ## Product Purpose
 
-People do not know which office owns a problem, and complaints go late before anyone sees. In Nivaran a citizen only talks.
+People do not know which office owns a problem, and complaints go late before anyone sees. In Takrarsathi a citizen only talks.
 The official rulebook, not the AI, decides the department and the deadline. Success: the citizen says "it is fixed".
 
 ## Positioning
@@ -39,7 +39,7 @@ Only the citizen closes a case. Say it is not fixed, and the same case opens aga
 
 ## Brand Commitments
 
-Name: Nivaran (निवारण). Mark: the letter नि as a kilometre stone. Voice: short, plain words that a person says aloud.
+Name: Takrarsathi (तक्रारसाथी). Mark: the letter नि as a kilometre stone. Voice: short, plain words that a person says aloud.
 
 ## Evidence on Hand
 

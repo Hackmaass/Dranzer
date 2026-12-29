@@ -9,7 +9,7 @@ export interface SavedSession {
   phone: string;
 }
 
-const KEY = "nivaran.session";
+const KEY = "takrarsathi.session";
 
 /** In a phone's browser the session stays. On a computer it lasts for this tab only, so a shared computer forgets it. */
 const browserStore = () => (window.matchMedia("(pointer: coarse)").matches ? window.localStorage : window.sessionStorage);
@@ -24,7 +24,7 @@ export async function readSession(): Promise<SavedSession | null> {
   }
 }
 
-const LANGUAGE_KEY = "nivaran.language";
+const LANGUAGE_KEY = "takrarsathi.language";
 
 /** The chosen language is remembered on this device, also after logging out. */
 export async function readLanguage(): Promise<string | null> {

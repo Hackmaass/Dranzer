@@ -30,9 +30,9 @@ QUESTIONS = ("fixed", "missing_detail", "unfinished_report")
 SAFE_LANGS = ("mr", "hi", "en")
 
 _PROTECTED_TEXT = {
-    "mr": "निवारण अ‍ॅपमध्ये तुमच्यासाठी एक संदेश आहे. उत्तर देण्यासाठी अ‍ॅप सुरक्षितपणे उघडा.",
-    "hi": "निवारण ऐप में आपके लिए एक संदेश है। जवाब देने के लिए ऐप सुरक्षित रूप से खोलें।",
-    "en": "You have a message waiting in the Nivaran app. Open it securely to reply.",
+    "mr": "तक्रारसाथी अ‍ॅपमध्ये तुमच्यासाठी एक संदेश आहे. उत्तर देण्यासाठी अ‍ॅप सुरक्षितपणे उघडा.",
+    "hi": "तक्रारसाथी ऐप में आपके लिए एक संदेश है। जवाब देने के लिए ऐप सुरक्षित रूप से खोलें।",
+    "en": "You have a message waiting in the Takrarsathi app. Open it securely to reply.",
 }
 
 _REMINDER_TEXT = {

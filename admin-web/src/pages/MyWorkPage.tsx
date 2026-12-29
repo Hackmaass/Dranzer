@@ -3,7 +3,7 @@ import { AuthenticatedMediaImage } from "../components/AuthenticatedMediaImage";
 import { api, type FieldCase, type Officer } from "../lib/api";
 
 type Language = "mr" | "hi" | "en";
-const KEPT = "nivaran_field_language";
+const KEPT = "takrarsathi_field_language";
 
 const WORDS: Record<Language, Record<string, string>> = {
   mr: {

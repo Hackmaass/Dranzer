@@ -10,7 +10,7 @@ import {
 } from "react";
 import { api, registerUnauthorizedHandler, type Officer } from "./api";
 
-const STORAGE_KEY = "nivaran_officer_session";
+const STORAGE_KEY = "takrarsathi_officer_session";
 
 interface Session {
   /** A random number. Who it belongs to and what they may do is known only to the server. */

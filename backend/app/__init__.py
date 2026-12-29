@@ -1,1 +1,1 @@
-"""Nivaran Agentic AI Grievance Redressal Backend."""
+"""Takrarsathi Agentic AI Grievance Redressal Backend."""

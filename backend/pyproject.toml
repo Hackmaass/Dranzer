@@ -1,7 +1,7 @@
 [project]
 name = "nivaran-backend"
 version = "0.1.0"
-description = "Nivaran - HackFusion 4.0 Agentic AI Grievance Redressal Backend"
+description = "Takrarsathi - HackFusion 4.0 Agentic AI Grievance Redressal Backend"
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115.0",

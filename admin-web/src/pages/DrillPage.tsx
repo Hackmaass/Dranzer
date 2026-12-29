@@ -75,7 +75,7 @@ export function DrillPage({ token, notify, onOpenCaseId }: DrillPageProps) {
       <header className="room">
         <h1 className="page-title">Department drill</h1>
         <p className="prose-line mt-1 text-sm text-slate-600">
-          Departments say "fixed". Nivaran checks. Here made-up departments report many repairs at once, and some were never done.
+          Departments say "fixed". Takrarsathi checks. Here made-up departments report many repairs at once, and some were never done.
           The agent and its rules are the real ones, and nobody tells them which reports are false.
         </p>
       </header>
@@ -138,7 +138,7 @@ export function DrillPage({ token, notify, onOpenCaseId }: DrillPageProps) {
               </p>
             </div>
             <Count number={score.on_their_word} bad={score.on_their_word > 0} words="closed without a repair, if the department's first word were enough" />
-            <Count number={score.closed_unrepaired} bad={score.closed_unrepaired > 0} words="closed without a repair with Nivaran" />
+            <Count number={score.closed_unrepaired} bad={score.closed_unrepaired > 0} words="closed without a repair with Takrarsathi" />
           </section>
 
           <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_26rem]">

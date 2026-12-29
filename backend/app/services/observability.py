@@ -86,7 +86,7 @@ class TraceSession:
 
     def __init__(
         self, settings: Settings, *, grievance_id: str, private: bool = False,
-        name: str = "nivaran_grievance_pipeline", continues: str | None = None,
+        name: str = "takrarsathi_grievance_pipeline", continues: str | None = None,
     ) -> None:
         """``continues``: the trace of the case, so that one trace shows its whole life."""
         self.private = private
@@ -119,7 +119,7 @@ class TraceSession:
                     as_type="agent",
                     **({"trace_context": {"trace_id": self._continues}} if self._continues else {}),
                     input={"grievance_id": self.grievance_id},
-                    metadata={"project": "HackFusion-4.0", "brand": "Nivaran"},
+                    metadata={"project": "HackFusion-4.0", "brand": "Takrarsathi"},
                 )
                 self._root_span = self._root_cm.__enter__()
                 self._publish()

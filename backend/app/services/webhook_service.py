@@ -78,7 +78,7 @@ def _email_order(repo: DatabaseRepository, work_order: dict[str, Any], settings:
     payload = work_order["webhook_payload"]
     mail["Subject"], text = email_text(settings, case, category, department, payload.get("kind", "work_order"))
     text = f"{payload['ask']}\n\n{text}" if payload.get("ask") else text
-    mail["Message-ID"] = f"<{work_order.get('message_key') or work_order['work_order_id']}@nivaran>"
+    mail["Message-ID"] = f"<{work_order.get('message_key') or work_order['work_order_id']}@takrarsathi>"
     mail.set_content(text)
     result = FAILED
     for wait in waits:
@@ -215,7 +215,7 @@ def dispatch_department_work_order(
         "policy_gate_reason": policy_gate_reason,
         "sla_alert_status": sla_alert_status,
         "notes": notes
-        or ("Routed by Nivaran." if live else "Synthetic demo work-order; non-operational placeholder channel."),
+        or ("Routed by Takrarsathi." if live else "Synthetic demo work-order; non-operational placeholder channel."),
         "is_real_contact": False,
         **({"ask": ask} if ask else {}),
     }

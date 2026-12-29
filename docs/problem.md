@@ -41,8 +41,8 @@ All IDs must remain unchanged when loaded into separate DB tables:
 - **Deliverables:** Clean GitHub repo + `README.md`, Citizen chat UI (voice/text/tracking/dispute), Officer dashboard (AI summary, sentiment, confidence, policy-gate reason, duplicate groups, SLA alerts, `AI_SYSTEM` audit logs), Mock backend API, **Public Observability Trace Link** (Langfuse/LangSmith, PII-free), and **2–5 min Demo Video** showing: (1) Routine auto-workflow, (2) Sensitive human-locked flow, (3) Duplicate/SLA alert preserving IDs.
 - **Rubric:** Real-world problem understanding (`20%`), Technical quality & agentic implementation (`20%`), Innovation & appropriate AI use (`15%`), Feasibility & integration (`15%`), Security/privacy/responsible AI (`10%`), Accessibility & voice/language (`10%`), Observability & demo quality (`10%`).
 
-## 4. Nivaran Compliance Audit (Current vs. Active Fixes)
-| Requirement | Current State in Nivaran | Active Gap / Upgrade Target |
+## 4. Takrarsathi Compliance Audit (Current vs. Active Fixes)
+| Requirement | Current State in Takrarsathi | Active Gap / Upgrade Target |
 | :--- | :--- | :--- |
 | Deterministic Policy Gate & PII Vault | **Implemented** (`policy_gate.py`, RLS `citizen_vault`, `scrub_pii`, EXIF strip, `WITHHELD_SAFETY_LOCK`). | Add face/plate pixel blurring on `identity_hiding=True` media. |
 | RAG, Duplicates, SLA & Hash Audit | **Implemented** (`pgvector` 768d HNSW, `duplicate_groups`, `sla_service.py`, SHA-256 `audit_logs`, Langfuse). | Upgrade heuristic SLA weights to calibrated `scikit-learn` ML + self-evolving feedback loop. |

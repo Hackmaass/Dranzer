@@ -1,4 +1,4 @@
-import { MARK, WORD, WORD_BOX } from "./logo";
+import { MARK } from "./logo";
 import React, { useEffect, useRef, useState } from "react";
 import { Image } from "react-native";
 import type { CategoryItem } from "../api/client";
@@ -66,14 +66,8 @@ export function Landing({ language, onChangeLanguage, categories, children }: Pr
 
       <header className="ld-bar">
         <div className="ld-brand">
-          {language === "en" ? (
-            <>
-              <svg viewBox="0 0 64 76" aria-hidden="true" dangerouslySetInnerHTML={{ __html: MARK }} />
-              <strong>Nivaran</strong>
-            </>
-          ) : (
-            <svg viewBox={WORD_BOX} role="img" aria-label="Nivaran" dangerouslySetInnerHTML={{ __html: WORD }} />
-          )}
+          <svg viewBox="0 0 64 76" aria-hidden="true" dangerouslySetInnerHTML={{ __html: MARK }} />
+          <strong>{language === "en" ? "Takrarsathi" : "तक्रारसाथी"}</strong>
           <span>{districtName(language)}</span>
         </div>
         <div className="ld-languages">
@@ -194,7 +188,7 @@ function useSeen<T extends HTMLElement>() {
   return [spot, seen] as const;
 }
 
-/** A sentence arrives word by word, as if spoken. Then a line shows what Nivaran took from it. */
+/** A sentence arrives word by word, as if spoken. Then a line shows what Takrarsathi took from it. */
 function Said({ language, categories }: { language: AppLanguage; categories: CategoryItem[] }) {
   const w = LANDING[language];
   const [turn, setTurn] = useState(0);

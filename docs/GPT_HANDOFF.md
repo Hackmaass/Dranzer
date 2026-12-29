@@ -1,10 +1,10 @@
-# Nivaran | Handoff to Claude Opus
+# Takrarsathi | Handoff to Claude Opus
 
 **Project snapshot • 26 December 2026 • HackFusion 4.0 • Maharashtra**
 
 ## Start here, Opus
 
-You are the sole implementation agent for Nivaran. The owner wants to continue with you alone. Take responsibility for the backend, citizen Android/web app, officer web portal, tests and demo. Earlier instructions split these between two models. Treat the two task lists as one backlog and work through them yourself. Keep the useful checks, privacy constraints and review boundaries. There is no second agent to wait for.
+You are the sole implementation agent for Takrarsathi. The owner wants to continue with you alone. Take responsibility for the backend, citizen Android/web app, officer web portal, tests and demo. Earlier instructions split these between two models. Treat the two task lists as one backlog and work through them yourself. Keep the useful checks, privacy constraints and review boundaries. There is no second agent to wait for.
 
 **First assignment.** Inspect the current working tree and remote branches. Preserve any newer work. Reproduce the backend baseline. Then write a failing test showing whether a Water Supply officer can read a different department’s protected case. Implement server-side access control and demonstrate the fix through the API before expanding the officer dashboard. Continue with the priorities below. If newer work already solves a problem, verify it and move on.
 
@@ -21,7 +21,7 @@ The citizen should be able to say what happened in their language, check what th
 
 **Start with the point where the citizen loses control.** Imagine you reported a burst pipe yesterday. Water is still running down the road. The app says “Forwarded.” Would you know whether anyone accepted the job, when to expect news, or what to do if the crew repaired the wrong pipe?
 
-That is the problem Nivaran should solve. The citizen knows what happened. The administration knows who owns the service. Nivaran should connect the two and keep responsibility visible until the outcome can be checked.
+That is the problem Takrarsathi should solve. The citizen knows what happened. The administration knows who owns the service. Takrarsathi should connect the two and keep responsibility visible until the outcome can be checked.
 
 **The product promise**
 
@@ -49,7 +49,7 @@ Use this fictional walkthrough to guide the design. The times and receipt IDs ar
 >
 > A pipe has burst near the east gate of Bhokar bus stand. Water is flowing onto the road.
 
-| Moment | What the citizen experiences | What Nivaran should do |
+| Moment | What the citizen experiences | What Takrarsathi should do |
 |---|---|---|
 | Intake | “You said the pipe near the east gate is leaking. Is that correct?” | Keep the original speech transcript editable. Treat the bus stand as a landmark. Ask only for information that changes the action. |
 | 10:00 · Confirmed | “Report N-101 received. Waiting for Water Supply to accept.” | Issue the citizen’s reference immediately. Record the proposed destination, policy and reason. Start the acknowledgement clock. |
@@ -83,7 +83,7 @@ If an officer corrects a route, save the original suggestion, correction, reason
 
 Use the following as design inspiration. Maharashtra’s approved processes govern a real pilot.
 
-| Reference | Adaptation for Nivaran |
+| Reference | Adaptation for Takrarsathi |
 |---|---|
 | [Singapore OneService](https://www.oneservice.gov.sg/osapp-faq/) | Give an interim update with intended work and an estimated timeline when a fix takes time. |
 | [Hong Kong 1823](https://www.1823.gov.hk/en/about-us/service-performance) | Measure how quickly work gets assigned separately from how quickly the underlying problem is fixed. |
@@ -103,10 +103,10 @@ Track confirmed fixes, disputed outcomes, recurrence after closure, missed updat
 
 | Item | Verified snapshot |
 |---|---|
-| Private repository | [Atharvchaskar008/Nivaran](https://github.com/Atharvchaskar008/Nivaran) |
-| Integration base | [feat/nivaran-organizer-first](https://github.com/Atharvchaskar008/Nivaran/tree/feat/nivaran-organizer-first) at [e37600dd215c8f505acc4186e9238907db69530b](https://github.com/Atharvchaskar008/Nivaran/commit/e37600dd215c8f505acc4186e9238907db69530b) |
+| Private repository | [Atharvchaskar008/Takrarsathi](https://github.com/Atharvchaskar008/Takrarsathi) |
+| Integration base | [feat/takrarsathi-organizer-first](https://github.com/Atharvchaskar008/Takrarsathi/tree/feat/takrarsathi-organizer-first) at [e37600dd215c8f505acc4186e9238907db69530b](https://github.com/Atharvchaskar008/Takrarsathi/commit/e37600dd215c8f505acc4186e9238907db69530b) |
 | Main at review | `b6fd0e3b97417a4d21298a8b57a66d49944ee6ef`. Organizer-first improvements were on the feature branch. |
-| Separate work | [PR #3, verified citizen identity](https://github.com/Atharvchaskar008/Nivaran/pull/3) and [PR #4, evidence media security](https://github.com/Atharvchaskar008/Nivaran/pull/4) were open against main. Inspect current status and overlapping files before coding. Preserve both authors’ work. |
+| Separate work | [PR #3, verified citizen identity](https://github.com/Atharvchaskar008/Takrarsathi/pull/3) and [PR #4, evidence media security](https://github.com/Atharvchaskar008/Takrarsathi/pull/4) were open against main. Inspect current status and overlapping files before coding. Preserve both authors’ work. |
 | Context to read | `docs/organizer/REVIEW.md`, `CONTRACT.md`, `GPT.md`, `CLAUDE.md` and `run.py` in that folder. Then `data/README_dataset_notes.txt`, `data/dataset_Guide.pdf` and the [official brief](https://hackfusion.in/problem-statement). Read applicable repository instructions. |
 
 Use the private repository only through authorized access. Work from the owner’s authenticated checkout or a supplied repository copy. Use the actual GitHub commit above as the reference. The earlier analysis workspace was a partial checkout with a different local commit ID.
@@ -118,15 +118,15 @@ git status --short --branch
 git remote
 git worktree list
 git fetch origin
-git log -1 --oneline origin/feat/nivaran-organizer-first
-git log --oneline --left-right origin/main...origin/feat/nivaran-organizer-first
+git log -1 --oneline origin/feat/takrarsathi-organizer-first
+git log --oneline --left-right origin/main...origin/feat/takrarsathi-organizer-first
 ```
 
 Keep remote credentials out of any transcript. If the owner’s current branch has later changes, compare before choosing a base. When the recorded feature branch is still the best base and both names are unused, create a fresh local worktree. If it already exists, inspect and resume it safely.
 
 ```sh
-git worktree add -b work/opus-nivaran ../Nivaran-opus origin/feat/nivaran-organizer-first
-cd ../Nivaran-opus
+git worktree add -b work/opus-takrarsathi ../Takrarsathi-opus origin/feat/takrarsathi-organizer-first
+cd ../Takrarsathi-opus
 ```
 
 Keep this handoff outside the repository while running the existing scope checks. Use Python 3.11+ (the previous run used 3.12), uv, Node 22 and npm. Use a clean development environment with no production .env, cloud keys, public tracing or external notification channels. Do not connect to a real database for the offline replay.
@@ -204,7 +204,7 @@ The [Maharashtra grievance resolution, 24 August 2016](https://grievances.mahara
 
 These are parallel authorities. A municipal grievance does not automatically climb through the Zilla Parishad, police and Mantralaya. Resolve service, incident location, asset owner, competent office, assigned officer and review authority separately. Record source, version and effective dates. Ask one useful question or retain assisted human ownership if no unique match exists.
 
-For a pipe leak, the competition route is C003 → D002. A corporation water main and a village water scheme can have different authorities. The filing guide also places municipal council complaints with the Collector. Verify the actual asset and current delegation. Keep the original owner accountable until the recipient acknowledges a transfer. Preserve the citizen’s reference, history and clock. Use the master deadlines for judging. The 2016 resolution describes a general 21-working-day process and a five-working-day transfer window. Verify current departmental rules before any pilot. Keep [statutory appeals for eligible notified services](https://lj.maharashtra.gov.in/en/rts-act/) distinct from a dispute in Nivaran.
+For a pipe leak, the competition route is C003 → D002. A corporation water main and a village water scheme can have different authorities. The filing guide also places municipal council complaints with the Collector. Verify the actual asset and current delegation. Keep the original owner accountable until the recipient acknowledges a transfer. Preserve the citizen’s reference, history and clock. Use the master deadlines for judging. The 2016 resolution describes a general 21-working-day process and a five-working-day transfer window. Verify current departmental rules before any pilot. Keep [statutory appeals for eligible notified services](https://lj.maharashtra.gov.in/en/rts-act/) distinct from a dispute in Takrarsathi.
 
 ### Access to build first
 
@@ -322,6 +322,6 @@ Prepare a clean README, an isolated synthetic live trace link checked signed out
 | 2. Sensitive case | Stalking described as a park problem or a live wire described as road damage. Show the server override, immediate restricted review, masked actor views and no automatic closure. |
 | 3. Duplicate and escalation | Use the Bhokar pair. Show separate references, verified shared work, pre-deadline warning, mock receipt, officer evidence, dispute and same-ID reopening with a real review assignment in the demo. |
 
-Only after the above works, consider a transfer-acceptance timer, privacy-safe recurring incident insights, approved officer corrections and shadow evaluation. Keep automatic retraining and new infrastructure out of the critical path. For visual polish the owner likes [DREAMON](https://github.com/Atharvchaskar008/YCCE-HACKKUMBH2026_DREAMON) as inspiration. Preserve Nivaran’s own identity, clear Devanagari, accessible contrast and responsive layouts.
+Only after the above works, consider a transfer-acceptance timer, privacy-safe recurring incident insights, approved officer corrections and shadow evaluation. Keep automatic retraining and new infrastructure out of the critical path. For visual polish the owner likes [DREAMON](https://github.com/Atharvchaskar008/YCCE-HACKKUMBH2026_DREAMON) as inspiration. Preserve Takrarsathi’s own identity, clear Devanagari, accessible contrast and responsive layouts.
 
 **How to report back.** Give the owner a short plain-English account of what worked, which cases failed, files changed, tests actually run, simulated versus live evidence, and the next highest-value fix. Distinguish completed work from design proposals. Continue with Opus alone.

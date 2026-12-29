@@ -21,7 +21,7 @@ from tests.test_updates import file_one, start_work
 
 CITIZEN = "+919876543210"
 TOKEN = "fake-twilio-token"
-BASE = "https://api.nivaran.test"
+BASE = "https://api.takrarsathi.test"
 MP3 = b"\xff\xf3" + b"1" * 400
 
 

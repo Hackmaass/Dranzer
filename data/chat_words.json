@@ -392,9 +392,9 @@
       "en": ["I could not hear you. Since when is it like this?"]
     },
     "call_bye": {
-      "mr": ["निवारण ॲपमध्ये तुम्ही तुमची तक्रार कधीही बघू शकता. धन्यवाद!"],
-      "hi": ["अपनी शिकायत की जानकारी आप निवारण ऐप में कभी भी देख सकते हैं। धन्यवाद!"],
-      "en": ["You can see your complaint in the Nivaran app at any time. Thank you!"]
+      "mr": ["तक्रारसाथी ॲपमध्ये तुम्ही तुमची तक्रार कधीही बघू शकता. धन्यवाद!"],
+      "hi": ["अपनी शिकायत की जानकारी आप तक्रारसाथी ऐप में कभी भी देख सकते हैं। धन्यवाद!"],
+      "en": ["You can see your complaint in the Takrarsathi app at any time. Thank you!"]
     },
     "officer_asks_place": {
       "mr": ["{service}: अधिकाऱ्यांना एक गोष्ट हवी आहे. ही जागा नेमकी कुठे आहे? जवळची शाळा, मंदिर किंवा दुकान सांगा."],
@@ -412,9 +412,9 @@
       "en": ["Thank you! I have told the officer."]
     },
     "whatsapp": {
-      "mr": ["नमस्कार! जिल्हा तक्रार केंद्राकडून ही माहिती.\nतुमची तक्रार: {id}\nसध्या: {state}\nविभाग: {department}\n{news}\nनिवारण ॲप: {link}"],
-      "hi": ["नमस्ते! ज़िला शिकायत केंद्र की ओर से यह जानकारी।\nआपकी शिकायत: {id}\nअभी: {state}\nविभाग: {department}\n{news}\nनिवारण ऐप: {link}"],
-      "en": ["Hello! This is an update from the district complaint centre.\nYour complaint: {id}\nNow: {state}\nDepartment: {department}\n{news}\nNivaran app: {link}"]
+      "mr": ["नमस्कार! जिल्हा तक्रार केंद्राकडून ही माहिती.\nतुमची तक्रार: {id}\nसध्या: {state}\nविभाग: {department}\n{news}\nतक्रारसाथी ॲप: {link}"],
+      "hi": ["नमस्ते! ज़िला शिकायत केंद्र की ओर से यह जानकारी।\nआपकी शिकायत: {id}\nअभी: {state}\nविभाग: {department}\n{news}\nतक्रारसाथी ऐप: {link}"],
+      "en": ["Hello! This is an update from the district complaint centre.\nYour complaint: {id}\nNow: {state}\nDepartment: {department}\n{news}\nTakrarsathi app: {link}"]
     },
     "fixed_thanks": {
       "mr": ["छान झालं! मी ही तक्रार बंद केली. परत त्रास झाला तर सांगा."],

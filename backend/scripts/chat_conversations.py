@@ -63,7 +63,7 @@ If one button is true for you, copy it exactly. If not, answer in your own words
 
 def kept_file(name: str, make) -> bytes:
     """Photos and spoken words are fetched once, so a second run costs less."""
-    path = Path(tempfile.gettempdir()) / "nivaran-test-files" / hashlib.sha256(name.encode()).hexdigest()[:24]
+    path = Path(tempfile.gettempdir()) / "takrarsathi-test-files" / hashlib.sha256(name.encode()).hexdigest()[:24]
     if not path.exists():
         path.parent.mkdir(exist_ok=True)
         path.write_bytes(make())

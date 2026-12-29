@@ -54,7 +54,7 @@ def gmail(monkeypatch, settings) -> FakeGmail:
     monkeypatch.setattr(webhook_service, "_RETRY_DELAYS", (0.0, 0.0, 0.0))
     monkeypatch.setattr(webhook_service._sender, "submit", lambda work, *args: work(*args))  # Not later, but now.
     for name, value in {
-        "notification_mode": "live", "gmail_address": "nivaran.test@example.org",
+        "notification_mode": "live", "gmail_address": "takrarsathi.test@example.org",
         "gmail_app_password": "abcd efgh ijkl mnop", "work_order_email_to": "roads@example.org",
     }.items():
         monkeypatch.setattr(settings, name, value)
@@ -68,8 +68,8 @@ def order_of(repo, gid: str) -> dict:
 def test_a_routine_case_emails_the_department(client, citizen_headers, settings, repo, gmail):
     gid = routine(client, citizen_headers, settings)["grievance_id"]
     [mail] = gmail.sent
-    assert gmail.asked == [("smtp.gmail.com", 465)] and gmail.logins == [("nivaran.test@example.org", "abcdefghijklmnop")]
-    assert mail["To"] == "roads@example.org" and mail["From"] == "nivaran.test@example.org"
+    assert gmail.asked == [("smtp.gmail.com", 465)] and gmail.logins == [("takrarsathi.test@example.org", "abcdefghijklmnop")]
+    assert mail["To"] == "roads@example.org" and mail["From"] == "takrarsathi.test@example.org"
     assert gid in mail["Subject"] and "pothole" in mail["Subject"].lower()
     text = mail.get_content()
     assert "First step:" in text and "/#/case/" in text and not any(word in text for word in SECRETS)

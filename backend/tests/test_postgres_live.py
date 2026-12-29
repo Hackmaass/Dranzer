@@ -23,7 +23,7 @@ def empty_db(postgres_url):
     names: list[str] = []
 
     def make() -> str:
-        names.append(f"nivaran_extra_{uuid.uuid4().hex[:12]}")
+        names.append(f"takrarsathi_extra_{uuid.uuid4().hex[:12]}")
         with psycopg.connect(postgres_url, autocommit=True) as admin:
             admin.execute(f"CREATE DATABASE {names[-1]}")
         return urlparse(postgres_url)._replace(path=f"/{names[-1]}").geturl()

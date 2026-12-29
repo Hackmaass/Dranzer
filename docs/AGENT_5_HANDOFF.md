@@ -5,10 +5,10 @@ Written on 26 December 2026, 6 PM. This lane tests and fixes the officer dashboa
 
 ## Start here
 
-Paste this into a new Claude Code session, opened in the Nivaran folder:
+Paste this into a new Claude Code session, opened in the Takrarsathi folder:
 
 ```text
-You are Agent 5 on Nivaran. Read docs/AGENT_5_HANDOFF.md and docs/harness/CONTRACT.md.
+You are Agent 5 on Takrarsathi. Read docs/AGENT_5_HANDOFF.md and docs/harness/CONTRACT.md.
 Run git status and git worktree list first, and keep all uncommitted work.
 Work alone, no subagents. Then continue from "What to do next".
 ```
@@ -89,13 +89,13 @@ The screenshots taken after the fixes have not been looked at, so the layout cha
 
 ## How to run the tests
 
-The scripts are outside the repo, in `C:\Users\athar\Projects\nivaran-ui-tests`. They exist only on this laptop. All three
+The scripts are outside the repo, in `C:\Users\athar\Projects\takrarsathi-ui-tests`. They exist only on this laptop. All three
 servers were stopped at handoff. Start each in its own background shell, from Git Bash:
 
 ```bash
-bash /c/Users/athar/Projects/nivaran-ui-tests/start.sh
-cd /c/Users/athar/Projects/Nivaran/admin-web && VITE_API_BASE_URL=http://localhost:18431 npx --no-install vite --port 18433 --strictPort
-cd /c/Users/athar/Projects/Nivaran/citizen-app && CI=1 EXPO_NO_TELEMETRY=1 EXPO_OFFLINE=1 EXPO_PUBLIC_API_URL=http://localhost:18431 npx --no-install expo start --web --port 18434
+bash /c/Users/athar/Projects/takrarsathi-ui-tests/start.sh
+cd /c/Users/athar/Projects/Takrarsathi/admin-web && VITE_API_BASE_URL=http://localhost:18431 npx --no-install vite --port 18433 --strictPort
+cd /c/Users/athar/Projects/Takrarsathi/citizen-app && CI=1 EXPO_NO_TELEMETRY=1 EXPO_OFFLINE=1 EXPO_PUBLIC_API_URL=http://localhost:18431 npx --no-install expo start --web --port 18434
 ```
 
 - **Always set `EXPO_PUBLIC_API_URL`.** Without it the citizen app uses the live server.

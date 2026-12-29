@@ -1,4 +1,4 @@
-"""The logo: the first letter of निवारण is a kilometre stone.
+"""The logo: the first letter of तक्रारसाथी is a kilometre stone.
 
 The vowel sign of नि draws an arch over its letter. Here that arch is the stone, the headline is the edge of its painted
 cap, and the cap is yellow: the lamp that comes on. The other letters are Anek Devanagari (SIL Open Font Licence).

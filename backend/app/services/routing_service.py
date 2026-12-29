@@ -440,7 +440,7 @@ def suggest_route(text: str, categories: list[dict[str, Any]]) -> RouteSuggestio
 
 
 # ---------------------------------------------------------------- signed intake draft
-_DRAFT_AUDIENCE = "nivaran:intake-draft"
+_DRAFT_AUDIENCE = "takrarsathi:intake-draft"
 
 
 def _text_digest(raw_text: str, english_text: str) -> str:

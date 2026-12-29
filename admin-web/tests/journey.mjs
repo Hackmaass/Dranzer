@@ -18,7 +18,7 @@ import { caller, check, chromium, option, PASSCODE, ROOT, serve, startServer } f
 const API = "http://127.0.0.1:18557";
 const WEB = "http://127.0.0.1:18558";
 const call = caller(API);
-const SHOTS = path.resolve(option("--shots") ?? path.join(os.tmpdir(), "nivaran-dashboard"));
+const SHOTS = path.resolve(option("--shots") ?? path.join(os.tmpdir(), "takrarsathi-dashboard"));
 const DESK = { width: 1280, height: 900 };
 const PHONE = { width: 360, height: 800 };
 
