@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Nivaran — Extension Demo Console</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to checks</a>
+
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">नि</span>
+          <div>
+            <h1>Nivaran Extension Console</h1>
+            <p class="subtitle">Development only · Extensions 2 to 7</p>
+          </div>
+        </div>
+
+        <section class="session-box" aria-label="Officer session">
+          <form id="login-form" class="login-form">
+            <div class="field">
+              <label for="username">Username</label>
+              <input id="username" name="username" type="text" autocomplete="username" value="collector" required />
+            </div>
+            <div class="field">
+              <label for="password">Password</label>
+              <input id="password" name="password" type="password" autocomplete="current-password" required />
+            </div>
+            <button id="login-btn" class="btn btn-primary" type="submit">Sign in</button>
+          </form>
+
+          <div id="signed-in-bar" class="signed-in-bar" hidden>
+            <span id="officer-summary" class="officer-summary"></span>
+            <button id="logout-btn" class="btn btn-ghost" type="button">Sign out</button>
+          </div>
+          <p id="auth-message" class="status-note" role="status" aria-live="polite"></p>
+        </section>
+      </div>
+    </header>
+
+    <section class="clock-bar" aria-label="Demo clock">
+      <div class="clock-inner">
+        <div class="clock-readout">
+          <span class="label">Demo clock</span>
+          <strong id="clock-now">Sign in to read live clock</strong>
+          <span id="clock-shift" class="tag tag-neutral">Not loaded</span>
+        </div>
+        <div class="clock-controls" role="group" aria-label="Move demo clock">
+          <button id="clock-refresh" class="btn btn-outline" type="button" disabled>Refresh</button>
+          <button id="clock-plus-1h" class="btn btn-outline" type="button" disabled>+1 hour</button>
+          <button id="clock-plus-1d" class="btn btn-outline" type="button" disabled>+1 day</button>
+          <button id="clock-reset" class="btn btn-danger-outline" type="button" disabled>Reset clock</button>
+        </div>
+      </div>
+      <p id="clock-message" class="status-note clock-note" role="status" aria-live="polite"></p>
+    </section>
+
+    <main id="main" class="main">
+      <nav class="tabs" role="tablist" aria-label="Extensions 2 to 7">
+        <button class="tab" role="tab" type="button" id="tab-2" data-ext="2" aria-selected="true" aria-controls="panel-2">
+          <span class="tab-num">2</span> Security
+        </button>
+        <button class="tab" role="tab" type="button" id="tab-3" data-ext="3" aria-selected="false" aria-controls="panel-3" tabindex="-1">
+          <span class="tab-num">3</span> Dependencies
+        </button>
+        <button class="tab" role="tab" type="button" id="tab-4" data-ext="4" aria-selected="false" aria-controls="panel-4" tabindex="-1">
+          <span class="tab-num">4</span> Photo proof
+        </button>
+        <button class="tab" role="tab" type="button" id="tab-5" data-ext="5" aria-selected="false" aria-controls="panel-5" tabindex="-1">
+          <span class="tab-num">5</span> Silence &amp; offline
+        </button>
+        <button class="tab" role="tab" type="button" id="tab-6" data-ext="6" aria-selected="false" aria-controls="panel-6" tabindex="-1">
+          <span class="tab-num">6</span> Hotspots
+        </button>
+        <button class="tab" role="tab" type="button" id="tab-7" data-ext="7" aria-selected="false" aria-controls="panel-7" tabindex="-1">
+          <span class="tab-num">7</span> Escalation
+        </button>
+      </nav>
+
+      <div id="panels" class="panels"></div>
+    </main>
+
+    <footer class="footer">
+      <p>Prototype demo console · Sample data only · All server text rendered as plain text (never HTML).</p>
+    </footer>
+
+    <script src="examples.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>
