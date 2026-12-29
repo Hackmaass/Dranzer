@@ -171,17 +171,18 @@ def _look(repo: DatabaseRepository, case: dict[str, Any], event: str, done: set[
     reopened = max((n for n, row in enumerate(log) if row["policy_rule_applied"] == _REOPENED), default=-1)
     report = next((row for row in reversed(log) if row["action"] == _REPORTED), None) if event == CLAIM else None
     released = [order for order in orders if order["dispatch_status"] != HELD]
-    note = report["decision_summary"] if report else ""
+    note, more = (report["decision_summary"], report.get("metadata") or {}) if report else ("", {})
     here = _same_place(repo, case) if event == FILED else [case]
     place = missing_detail.QUESTIONS["place"]
     return {
         "private": bool(is_private(case) or case["identity_hiding"] or waits_for_supervisor(case)),
         "status": case["status"],
-        "claim": judge_claim(note, case, repo.get_categories()) if report else None,
+        "claim": ("old_photo" if more.get("photo") == "old" else judge_claim(note, case, repo.get_categories())) if report else None,
+        "new_photo": more.get("photo") == "new",
         # It counts only for the newest order. An older one says nothing about the work that was started since.
         "claim_open": bool(
             report and released and case["status"] == "In Progress" and released[0]["dispatch_status"] == COMPLETED
-            and str(released[0]["work_order_id"]) == str((report.get("metadata") or {}).get("work_order_id"))
+            and str(released[0]["work_order_id"]) == str(more.get("work_order_id"))
         ),
         "proof_asked": sum(row["action"] == "AGENT_ASK_FOR_PROOF" for row in log[reopened + 1 :]),
         "photos": photos,
@@ -194,7 +195,7 @@ def _look(repo: DatabaseRepository, case: dict[str, Any], event: str, done: set[
         **({"answers": answers} if event == DISPUTED and (answers := said_by_reporters(repo, case))["reports"] > 1 else {}),
         "cause_proposed": any(row["action"] == "AGENT_PROPOSE_ROOT_CAUSE" for row in log),
         "done": frozenset(done),
-        "_note": note, "_here": here, "_orders": orders,
+        "_note": note, "_old_photo": more.get("old_photo"), "_here": here, "_orders": orders,
     }
 
 
@@ -378,10 +379,18 @@ _WEAK = {
 }
 
 
+def _weakness(facts: dict[str, Any]) -> str:
+    if facts["claim"] == "old_photo":
+        return f"The photo is not new. {facts['_old_photo']}"
+    if facts["claim"] == "good" and facts["photos"] == "not_fixed":
+        return "The photo does not seem to show the repair."
+    return _WEAK[facts["claim"]]
+
+
 def _ask_for_proof(repo: DatabaseRepository, settings: Settings, case: dict[str, Any], event: str, facts: dict[str, Any]) -> str:
-    _order(repo, settings, case, "Your report was not enough. Write what was done and where, and add a photo.", held=False)
+    _order(repo, settings, case, "Your report was not enough. Write what was done and where, and add a new photo.", held=False)
     sent = "" if settings.sends_work_orders else " Sending is simulated."
-    return f"{_WEAK[facts['claim']]} The citizen is not told that it is fixed. I ask the department what was done, with a photo.{sent}"
+    return f"{_weakness(facts)} The citizen is not told that it is fixed. I ask the department what was done, with a photo.{sent}"
 
 
 def _ask_citizen(repo: DatabaseRepository, settings: Settings, case: dict[str, Any], event: str, facts: dict[str, Any]) -> str:
@@ -453,7 +462,7 @@ def _why_a_person(case: dict[str, Any], event: str, facts: dict[str, Any]) -> st
     if not facts["claim_open"]:
         return "The department reports work, but the case is not in work. Please check it."
     again = " I have asked for proof before." if facts["proof_asked"] else ""
-    return f"{_WEAK[facts['claim']]}{again} The citizen is not told that it is fixed. Please check it."
+    return f"{_weakness(facts)}{again} The citizen is not told that it is fixed. Please check it."
 
 
 def _brief_human(repo: DatabaseRepository, settings: Settings, case: dict[str, Any], event: str, facts: dict[str, Any]) -> str:

@@ -160,7 +160,7 @@ def report_done(
         return for_worker(repo, case, language)  # Pressed twice, or sent again after a lost connection.
     now, note = datetime.now(timezone.utc).isoformat(), scrub_pii(body.note)
     started = (case.get("field_work") or {}).get("started_at") or now
-    with after_photo(repo, cfg, case, body.after_attachment_id, worker) as (photo_id, photo):
+    with after_photo(repo, cfg, case, body.after_attachment_id, worker, language) as (photo_id, photo):
         case = _save(
             repo, case, worker, {"started_at": started, "done_at": now, "note": note},
             action="FIELD_DONE", summary=note, message=f"{worker.display_name} says the work on {grievance_id} is done.",

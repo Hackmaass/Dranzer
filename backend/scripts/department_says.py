@@ -9,7 +9,9 @@ from the dashboard login in DEMO_OFFICER_PASSCODE.
 from __future__ import annotations
 
 import argparse
+import base64
 import json
+from pathlib import Path
 import time
 
 import httpx
@@ -22,6 +24,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("case")
     parser.add_argument("report")
+    parser.add_argument("--photo", type=Path, help="a JPEG, PNG or WebP of the repair")
     parser.add_argument("--server", default="http://localhost:8000")
     asked, settings = parser.parse_args(), get_settings()
     secret = settings.work_order_webhook_secret.strip()
@@ -36,7 +39,10 @@ def main() -> None:
         order = next((o for o in orders.json() if o["dispatch_status"] != HELD), None)
         if not order:
             raise SystemExit("This case has no order that a department could report on.")
-        body, now = json.dumps({"summary": asked.report}).encode(), str(int(time.time()))
+        report = {"summary": asked.report}
+        if asked.photo:
+            report["photo"] = base64.b64encode(asked.photo.read_bytes()).decode()
+        body, now = json.dumps(report).encode(), str(int(time.time()))
         answer = web.post(
             f"/api/webhooks/work-orders/{order['work_order_id']}/complete", content=body,
             headers={"X-Nivaran-Timestamp": now, "X-Nivaran-Signature": sign_webhook(body, now, secret)},

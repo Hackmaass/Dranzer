@@ -18,6 +18,7 @@ from app.security import (
     to_auth_uuid,
 )
 from app.services.media_service import (
+    fingerprint_of,
     generate_object_key,
     process_uploaded_image,
     read_bounded_upload,
@@ -92,6 +93,7 @@ async def upload_media(
             object_key=object_key,
             content_type=processed.content_type,
             byte_size=len(processed.data),
+            fingerprint=fingerprint_of(processed.data),
             max_unattached_per_user=max_unattached,
         )
     except AttachmentQuotaExceededError as exc:

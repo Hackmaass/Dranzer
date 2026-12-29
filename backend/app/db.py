@@ -2417,6 +2417,7 @@ class DatabaseRepository:
         object_key: str,
         content_type: str,
         byte_size: int,
+        fingerprint: str = "",
         max_unattached_per_user: int | None = None,
     ) -> dict[str, Any]:
         if self._pool is not None:
@@ -2449,8 +2450,8 @@ class DatabaseRepository:
                         INSERT INTO media_attachments (
                             attachment_id, uploader_auth_user_id, uploader_role,
                             provenance_source, storage_backend, object_key,
-                            content_type, byte_size, status
-                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'UPLOADED')
+                            content_type, byte_size, fingerprint, status
+                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'UPLOADED')
                         RETURNING *
                         """,
                         (
@@ -2462,6 +2463,7 @@ class DatabaseRepository:
                             object_key,
                             content_type,
                             byte_size,
+                            fingerprint or None,
                         ),
                     ).fetchone()
 
@@ -2491,6 +2493,7 @@ class DatabaseRepository:
                 "object_key": object_key,
                 "content_type": content_type,
                 "byte_size": byte_size,
+                "fingerprint": fingerprint or None,
                 "grievance_id": None,
                 "media_kind": None,
                 "status": "UPLOADED",
@@ -2515,6 +2518,20 @@ class DatabaseRepository:
         with self._lock:
             row = self._media_attachments.get(normalized_id)
             return dict(row) if row else None
+
+    def list_photo_fingerprints(self) -> list[dict[str, Any]]:
+        """The photos that belong to a case, with their fingerprint."""
+        if self._pool is not None:
+            with self._connection() as conn:
+                return conn.execute(
+                    "SELECT grievance_id, media_kind, fingerprint FROM media_attachments "
+                    "WHERE grievance_id IS NOT NULL AND fingerprint IS NOT NULL ORDER BY created_at"
+                ).fetchall()
+        with self._lock:
+            return [
+                {name: row[name] for name in ("grievance_id", "media_kind", "fingerprint")}
+                for row in self._media_attachments.values() if row["grievance_id"] and row.get("fingerprint")
+            ]
 
     def get_grievance_media_attachment(
         self, grievance_id: str, media_kind: str

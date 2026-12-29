@@ -184,7 +184,7 @@ TOOLS = {
 }
 _FOR_EVENT = {
     "filed": {"look_at_past", "ask_citizen", "propose_root_cause"},
-    "claim": {"look_at_past", "pass_to_citizen", "ask_for_proof", "brief_human"},
+    "claim": {"look_at_past", "check_photos", "pass_to_citizen", "ask_for_proof", "brief_human"},
     "photo": {"check_photos", "brief_human"},
     "disputed": {"look_at_past", "prepare_order", "brief_human"},
     "deadline": {"look_at_past", "chase_department", "brief_human"},
@@ -203,7 +203,9 @@ def fixed_step(event: str, facts: dict[str, Any]) -> str:
             return "wait"
         if not facts["claim_open"]:
             return brief
-        if facts["claim"] == "good":
+        if facts["claim"] == "good" and facts.get("new_photo") and facts["photos"] is None:
+            return "check_photos"
+        if facts["claim"] == "good" and facts["photos"] != "not_fixed":
             return "pass_to_citizen"
         return "ask_for_proof" if facts["proof_asked"] < MOST_PROOF_REQUESTS else brief
     if event == "photo":
@@ -236,8 +238,12 @@ def tool_refusal(tool: str, event: str, facts: dict[str, Any]) -> str | None:
         return "CLAIM_ALREADY_ANSWERED"
     if tool in {"pass_to_citizen", "ask_for_proof"} and not facts["claim_open"]:
         return "OFFICER_CHECK_REQUIRED"
-    if tool == "pass_to_citizen" and facts["claim"] != "good":
+    if tool == "check_photos" and event == "claim" and not facts.get("new_photo"):
+        return "NO_NEW_PHOTO"
+    if tool == "pass_to_citizen" and (facts["claim"] != "good" or facts["photos"] == "not_fixed"):
         return "WEAK_CLAIM"
+    if tool == "pass_to_citizen" and facts.get("new_photo") and facts["photos"] is None:
+        return "PHOTO_NOT_CHECKED"
     if tool == "ask_for_proof" and facts["proof_asked"] >= MOST_PROOF_REQUESTS:
         return "PROOF_ALREADY_ASKED"
     if tool == "ask_citizen" and (facts["place_asked"] or not facts["place_missing"]):

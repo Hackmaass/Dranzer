@@ -210,6 +210,7 @@ CREATE TABLE IF NOT EXISTS media_attachments (
     object_key TEXT NOT NULL,
     content_type TEXT NOT NULL,
     byte_size INTEGER NOT NULL CHECK (byte_size > 0),
+    fingerprint TEXT,
     grievance_id TEXT REFERENCES grievances(grievance_id),
     media_kind TEXT CHECK (media_kind IN ('before', 'after')),
     status TEXT NOT NULL DEFAULT 'UPLOADED'

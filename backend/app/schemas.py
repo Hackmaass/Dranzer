@@ -432,6 +432,8 @@ class CategoryCorrectionRequest(Incoming):
 
 class WorkOrderCompletionRequest(Incoming):
     summary: str = Field(min_length=3, max_length=1000)
+    # JPEG, PNG or WebP in base64, at most 10 MB as a file.
+    photo: str | None = Field(default=None, max_length=14_000_000)
 
 
 class StatusUpdateRequest(Incoming):

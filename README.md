@@ -345,6 +345,9 @@ httpx.post(
 # {"grievance_id": "GRV-2026-0004", "status": "Resolved", "repeated": false}
 ```
 
+The message can also hold `"photo"`: a JPEG, PNG or WebP of the repair in base64. A photo that was used before, for example
+the one from before the repair, does not count as proof: the case stays open and an officer is told.
+
 A wrong signature, or one older than five minutes, gets a 403. The citizen still has to confirm before the case closes.
 For a sensitive or reopened case, an officer checks the report first.
 

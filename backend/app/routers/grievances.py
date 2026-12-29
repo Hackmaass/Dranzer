@@ -71,6 +71,7 @@ from app.services.geo_service import (
 from app.services.idempotency import IdempotencyStore
 from app.services.media_service import ALLOWED_IMAGE_TYPES, decode_audio_payload
 from app.services.office_view import for_office
+from app.services.photo_proof import TAKE_A_NEW_ONE, note_old_photo, seen_before
 from app.services.priority_service import explain_priority
 from app.services.routing_service import (
     NO_MATCH,
@@ -875,9 +876,11 @@ _STATUS_NEEDS = {"In Progress": "start", "Escalated": "start", "Resolved": "reso
 
 @contextmanager
 def after_photo(
-    repo: DatabaseRepository, cfg: Settings, case: dict[str, Any], attachment_id: str | None, user: AuthenticatedUser
+    repo: DatabaseRepository, cfg: Settings, case: dict[str, Any], attachment_id: str | None, user: AuthenticatedUser,
+    language: str = "en",
 ) -> Iterator[tuple[str | None, dict[str, Any]]]:
-    """The picture after the repair, compared with the one before. If saving fails, the upload can be used again."""
+    """The picture after the repair, compared with the one before. If saving fails, the upload can be used again.
+    A photo that was used before is refused: the person can take a new one right there."""
     if not attachment_id:
         yield None, {}
         return
@@ -889,6 +892,12 @@ def after_photo(
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Uploaded after-repair image bytes could not be retrieved.",
+            )
+        if where := seen_before(repo, case, after_bytes):
+            note_old_photo(repo, case, where)
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=TAKE_A_NEW_ONE[language] + (f" {where}" if language == "en" else ""),
             )
         before = repo.get_grievance_media_attachment(grievance_id, "before")
         old = repo.read_attachment_bytes(before["storage_backend"], before["object_key"]) if before else None

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
@@ -59,8 +60,6 @@ def decode_audio_payload(
     """Decode base64 audio payload (with optional data URI prefix) and normalize its MIME."""
     if not audio_base64 or not audio_base64.strip():
         return None
-    import base64
-
     try:
         raw_audio = base64.b64decode(audio_base64.split(",")[-1], validate=False)
     except Exception:
@@ -90,6 +89,46 @@ class ProcessedImage:
     content_type: str
     extension: str
     exif_stripped: bool
+
+
+_SIDE = 24  # The fingerprint is the photo in grey, this many points wide and high.
+_TONE = 8  # A point counts as different from this many of 255 steps on.
+_MOST_DIFFERENT = 0.01  # A copy changes almost no point much. A repair changes a whole patch, even from the same spot.
+
+
+def fingerprint_of(photo: bytes) -> str:
+    """A tiny grey copy, to recognise the same photo again. Empty when it cannot be read."""
+    try:
+        with Image.open(BytesIO(photo)) as image:
+            return base64.b64encode(image.convert("L").resize((_SIDE, _SIDE), Image.Resampling.BOX).tobytes()).decode()
+    except Exception:
+        return ""
+
+
+def same_picture(first: str, second: str) -> bool:
+    """Is it a copy, also when it was saved again, made smaller, darker or mirrored? An almost empty picture never is."""
+    try:
+        a, b = base64.b64decode(first or ""), base64.b64decode(second or "")
+    except ValueError:
+        return False
+    size = _SIDE * _SIDE
+    if len(a) != size or len(b) != size:
+        return False
+    mirrored = b"".join(b[row : row + _SIDE][::-1] for row in range(0, size, _SIDE))
+    return _alike(a, b) or _alike(a, mirrored)
+
+
+def _alike(a: bytes, b: bytes) -> bool:
+    size = len(a)
+    mean_a, mean_b = sum(a) / size, sum(b) / size
+    spread_a, spread_b = sum((x - mean_a) ** 2 for x in a), sum((y - mean_b) ** 2 for y in b)
+    if min(spread_a, spread_b) < 100 * size:
+        return False  # A plain wall or a dark photo looks like any other.
+    light = sum((x - mean_a) * (y - mean_b) for x, y in zip(a, b)) / spread_b
+    if not 0.5 < light < 2:
+        return False
+    different = sum(abs(x - mean_a - light * (y - mean_b)) > _TONE for x, y in zip(a, b))
+    return different < _MOST_DIFFERENT * size
 
 
 def generate_object_key(extension: str) -> str:

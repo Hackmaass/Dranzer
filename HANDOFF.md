@@ -70,6 +70,14 @@ server deploy, Android build and both websites. Calls and work-order emails are 
 | Known limits | The type shown before "yes" can differ from the filed type (an officer then checks). SMS or calls could repeat if saving fails before Twilio answers. Another person's name typed in a complaint is not always hidden. A dispute is not checked by a different officer |
 | Voice quality | Tested with computer voices only |
 
+### Is it really repaired? (on `continuationmain`)
+
+- **Everybody who reported it is asked.** When work on one case is reported as done, the linked reports are asked too. Each
+  keeps its own answer. The case page and "Similar reports" show how many said yes and no.
+- **An old photo is no proof.** Each photo from after a repair is compared with the saved photos, without AI
+  (`services/photo_proof.py`). Copies are found when they were saved again, made smaller, darker or mirrored, not when they
+  were strongly cut. A person must take a new one. A report of a department stays unproven. Migration 008 adds one column.
+
 ### Case Officer agent (switched off)
 
 Built on `continuationmain`, not live. With `CASE_OFFICER=true` one agent stays with a case after filing. It wakes when a
