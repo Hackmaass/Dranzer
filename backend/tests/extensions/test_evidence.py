@@ -73,3 +73,33 @@ def test_foundation_attachment_inputs(repo, monkeypatch):
     assert result["verdict"] == "more_evidence"
     assert evidence.review(repo, CASE, after, after)["verdict"] == "needs_review"
 
+def test_evidence_routes(client, citizen_headers, officer_headers, login):
+    base = "/api/extensions/evidence/"
+    assert client.get(base+"demo", headers=citizen_headers).status_code == 403
+    demo = client.get(base+"demo", headers=officer_headers).json()
+    assert [p["verdict"] for p in demo] == ["plausible", "needs_review"]
+    assert all(p["matched"] and p["uncertain"] and "suspicious" in p for p in demo)
+    from tests.test_known_gaps import submit
+    gid = submit(client, citizen_headers, "Large pothole on main road", "C001").json()["grievance_id"]
+    assert client.get(base+gid, headers=login("department_officer", department_id="D002")).status_code == 403
+    assert client.get(base+gid, headers=officer_headers).json()["verdict"] == "more_evidence"
+    payload = dict(pair=demo[0]["pair"], decision="accept", reason="Checked on site")
+    assert client.post(base+gid+"/decision", headers=officer_headers, json=payload).status_code == 409
+
+def test_real_pair_decision(client, citizen_headers, officer_headers, login):
+    from tests.test_photo_proof import AFTER, BEFORE, report_it, resolves, upload
+    gid = report_it(client, citizen_headers, attachment_id=upload(client, citizen_headers, BEFORE))
+    assert resolves(client, officer_headers, gid, AFTER).status_code == 200
+    url = "/api/extensions/evidence/"+gid
+    review = client.get(url, headers=officer_headers).json()
+    assert review["pair"] and review["verdict"] == "more_evidence"
+    payload = dict(pair=review["pair"], decision="request_more", reason="Please supply capture time")
+    assert client.post(url+"/decision", headers=citizen_headers, json=payload).status_code == 403
+    for _ in range(2):
+        response = client.post(url+"/decision", headers=officer_headers, json=payload)
+        assert response.status_code == 200
+        assert response.json()["decision"]["reason"] == payload["reason"]
+    assert client.get(url, headers=officer_headers).json() == response.json()
+
+
+
