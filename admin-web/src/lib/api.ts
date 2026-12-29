@@ -582,6 +582,33 @@ async function parseErrorMessage(res: Response): Promise<string> {
   return `That did not work (error ${res.status}). Please try again.`;
 }
 
+export type DrillOutcome =
+  | "confirmed" | "confirmed_after_proof" | "caught_by_agent" | "caught_by_citizen" | "held_back" | "stopped" | "closed_unrepaired";
+export interface DrillCase {
+  number: number;
+  grievance_id: string | null;
+  problem: string;
+  place: string;
+  step: "waiting" | "filing" | "checking" | "asking" | "ended";
+  reports: Array<{ words: string; photo: "new" | "old" | null; answer: string | null }>;
+  citizen: "fixed" | "not_fixed" | null;
+  outcome: DrillOutcome | null;
+  /** Only told when the case has ended. */
+  repaired: boolean | null;
+}
+export interface Drill {
+  allowed: boolean;
+  why_not: string | null;
+  can_use_ai: boolean;
+  with_ai: boolean;
+  running: boolean;
+  score: Record<
+    "claimed" | "confirmed" | "after_proof" | "caught" | "caught_by_agent" | "caught_by_citizen" | "held_back" | "stopped"
+    | "closed_unrepaired" | "on_their_word", number
+  >;
+  cases: DrillCase[];
+}
+
 async function request<T>(
   path: string,
   token: string | null,
@@ -809,6 +836,10 @@ export const api = {
     }>("/api/admin/demo-scenarios", token, {
       method: "POST",
     }),
+
+  getDrill: (token: string) => request<Drill>("/api/admin/drill", token),
+  startDrill: (token: string, wish: { cases: number; unrepaired: number; own_report: string; with_ai: boolean }) =>
+    request<Drill>("/api/admin/drill", token, { method: "POST", body: JSON.stringify(wish) }),
 
   getFullDossier: (token: string, grievanceId: string) =>
     request<FullTicketDossier>(`/api/admin/grievances/${grievanceId}/full`, token),

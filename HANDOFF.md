@@ -78,6 +78,11 @@ server deploy, Android build and both websites. Calls and work-order emails are 
   (`services/photo_proof.py`). Copies are found when they were saved again, made smaller, darker or mirrored, not when they
   were strongly cut. A person must take a new one. A report of a department stays unproven. Migration 008 adds one column.
 
+- **The Department drill** shows both at once. On your computer (`uv run start.py`), sign in as `collector` and open
+  "Department drill". Made-up departments report up to 60 repairs, some false; the real agent and rules answer. Somebody in
+  the room can write one report to fool it. A drill of 40 takes about 35 seconds. It works without any key; "Let Gemini
+  choose" costs credit. The server refuses it on the live system, with a database elsewhere or with real messages switched on.
+
 ### Case Officer agent (switched off)
 
 Built on `continuationmain`, not live. With `CASE_OFFICER=true` one agent stays with a case after filing. It wakes when a

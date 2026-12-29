@@ -7,6 +7,7 @@ import {
   CopyCheck,
   Database,
   Ellipsis,
+  FlaskConical,
   KeyRound,
   LayoutList,
   MapPin,
@@ -34,6 +35,7 @@ const MENU: Array<{ heading: string; items: Array<{ id: AdminTab; icon: typeof L
     items: [
       { id: "teams", icon: Users },
       { id: "map", icon: MapPin },
+      { id: "drill", icon: FlaskConical },
     ],
   },
   {

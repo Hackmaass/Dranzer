@@ -91,14 +91,20 @@ def read_photo(encoded: str) -> ProcessedImage:
 
 def keep_photo(repo: DatabaseRepository, department_id: str, photo: ProcessedImage) -> str:
     """Save the picture for the department. Returns the attachment, ready to be linked with the case."""
-    key, attachment_id, owner = generate_object_key(photo.extension), str(uuid.uuid4()), to_auth_uuid(f"department:{department_id}")
+    owner = f"department:{department_id}"
+    attachment_id = save_photo(repo, photo, owner, "officer")
+    repo.claim_media_attachment(attachment_id, uploader_auth_user_id=to_auth_uuid(owner))
+    return attachment_id
+
+
+def save_photo(repo: DatabaseRepository, photo: ProcessedImage, owner: str, role: str) -> str:
+    key, attachment_id = generate_object_key(photo.extension), str(uuid.uuid4())
     storage = repo.store_attachment_bytes(key, photo.data, photo.content_type)
     try:
         repo.create_media_attachment(
-            attachment_id=attachment_id, uploader_auth_user_id=owner, uploader_role="officer", storage_backend=storage,
+            attachment_id=attachment_id, uploader_auth_user_id=to_auth_uuid(owner), uploader_role=role, storage_backend=storage,
             object_key=key, content_type=photo.content_type, byte_size=len(photo.data), fingerprint=fingerprint_of(photo.data),
         )
-        repo.claim_media_attachment(attachment_id, uploader_auth_user_id=owner)
     except Exception:
         repo.delete_attachment_bytes(storage, key)
         raise

@@ -12,7 +12,8 @@ export type AdminTab =
   | "history"
   | "audit"
   | "guide"
-  | "logins";
+  | "logins"
+  | "drill";
 
 export const TAB_TITLES: Record<AdminTab, string> = {
   overview: "Dashboard",
@@ -27,6 +28,7 @@ export const TAB_TITLES: Record<AdminTab, string> = {
   history: "Past cases and policies",
   audit: "Decision log",
   guide: "How this works",
+  drill: "Department drill",
 };
 
 /** The first page of each role has its own name. */
@@ -40,6 +42,9 @@ const HOME: Record<Role, string> = {
 
 export const titleOf = (tab: AdminTab, officer: Officer): string =>
   tab === "overview" ? HOME[officer.role] : TAB_TITLES[tab];
+
+/** The drill makes up cases. The server refuses it on a live system, so its page is only offered on the computer for tests. */
+const ON_THIS_COMPUTER = ["localhost", "127.0.0.1"].includes(window.location.hostname);
 
 /** Only the pages that a role needs. This keeps the screen simple; what may be read and done is decided by the server. */
 export function pagesOf(officer: Officer): AdminTab[] {
@@ -55,6 +60,7 @@ export function pagesOf(officer: Officer): AdminTab[] {
     ...(may("supervise") ? (["outreach"] as const) : []),
     ...(may("accounts") ? (["logins"] as const) : []),
     ...(may("supervise") ? (["history", "audit"] as const) : []),
+    ...(may("supervise") && ON_THIS_COMPUTER ? (["drill"] as const) : []),
     "guide",
   ];
 }

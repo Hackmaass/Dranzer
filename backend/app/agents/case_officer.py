@@ -88,6 +88,11 @@ def resume(repo: DatabaseRepository, settings: Settings) -> None:
             wake(repo, settings, grievance_id, DISPUTED)
 
 
+def has_answered(repo: DatabaseRepository, grievance_id: str, event: str) -> bool:
+    """Has the agent finished with the newest report of the department, or the newest dispute?"""
+    return _unanswered(repo.list_audit_logs(grievance_id, limit=_ALL), event) is None
+
+
 def finish() -> None:
     """For tests: wait until every turn has ended."""
     while running := [job for job in list(_jobs) if not job.done()]:
@@ -109,6 +114,14 @@ _EMPTY = frozenset(
     """a all and any ask at been call closed complete completed completely done finish finished fix fixed has have is issue it job now ok okay
     on our place please problem repair repaired resolved sir site solved spot successfully task that the this was we work works
     kaam kam zale zala jhale jhala kele kela ho gaya gayi kar diya hai purn pura
+    action actions by complaint complaints grievances in accordingly according appropriate as attended authority been being cell close closing concerned department
+    disposed disposal duly due duty for forwarded from full fully given grievance him his immediately informed initiated kindly
+    looked made matter matters necessary needful noted now of officer official officials per proper properly redressed redressal
+    report reported required respected rules satisfactorily sent settled soon staff steps successful system taken team
+    their them they time timely today to under verified visit visited with yesterday your
+    कार्यवाही कार्रवाई कारवाई आवश्यक योग्य ती उचित करण्यात निकाली काढण्यात काढली काढले आली आलं आले बंद करा करावी करावे करण्याची
+    संबंधित विभाग विभागाला विभागाने अधिकारी अधिकाऱ्यांना कळवले पाठवले पाठवली कृपया कृपा करून साहेब सर आपली आपल्या वेळेत
+    निपटारा निवारण समाधान विभागाकडे ने को से द्वारा करे करें किया की भेज भेजा भेजी आपकी आपका अधिकारियों सूचित समय पर कार्य सफलतापूर्वक
     काम कामे पूर्ण झाले झालं झाला झाली केले केलं केला केली आहे आहेत समस्या समस्येचे तक्रार तक्रारीचे निराकरण दूर दुरुस्त दुरुस्ती
     शिकायत का की के हो गया गई गयी कर दिया दी है हैं पूरा पूरी ठीक सब यह ये हे ते व और आणि""".split()
 )

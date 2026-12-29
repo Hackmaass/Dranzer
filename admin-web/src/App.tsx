@@ -27,6 +27,7 @@ const CommandAssistantPage = lazy(() =>
   import("./pages/CommandAssistantPage").then((m) => ({ default: m.CommandAssistantPage }))
 );
 const CommandGuidePage = lazy(() => import("./pages/CommandGuidePage").then((m) => ({ default: m.CommandGuidePage })));
+const DrillPage = lazy(() => import("./pages/DrillPage").then((m) => ({ default: m.DrillPage })));
 const DuplicatesPage = lazy(() => import("./pages/DuplicatesPage").then((m) => ({ default: m.DuplicatesPage })));
 const HistoryDatasetPage = lazy(() =>
   import("./pages/HistoryDatasetPage").then((m) => ({ default: m.HistoryDatasetPage }))
@@ -174,7 +175,8 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
         onEvent: (event) => {
           if (!isSessionCurrent(streamSessionId)) return;
           // Lists refresh quietly. Only a reopened case is worth interrupting for.
-          if (event.type === "grievance_disputed" && typeof event.data?.message === "string") {
+          // On the page of the drill it happens all the time, and the page shows it anyway.
+          if (event.type === "grievance_disputed" && readRoute().tab !== "drill" && typeof event.data?.message === "string") {
             notify(event.data.message);
           }
           if (debounceTimer) clearTimeout(debounceTimer);
@@ -486,6 +488,7 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
               departments={departments}
             />
           )}
+          {activeTab === "drill" && <DrillPage token={token} notify={notify} onOpenCaseId={openCase} />}
           {activeTab === "audit" && <AuditLogsPage token={token} />}
           {activeTab === "guide" && (
             <CommandGuidePage

@@ -500,6 +500,7 @@ sign-in token as `Authorization: Bearer <token>`.
 | Work in the field | `GET /api/field/cases`, `POST /api/field/cases/{id}/start`, `…/done` | Field worker |
 | Make logins | `GET` and `POST /api/admin/officers`, `PATCH …/{id}`, `POST …/{id}/password` | Head of the district |
 | Watch the district | `GET /api/admin/events` (live), `…/sla-alerts`, `…/duplicates`, `…/hotspots`, `…/analytics`, `POST …/assistant` | Officer |
+| Drill, only on a computer for tests | `GET` and `POST /api/admin/drill` | Supervisor |
 | Records | `GET /api/audit-logs`, `GET /api/admin/work-orders`, `GET /api/admin/notifications` | Officer |
 | Reference | `GET /api/categories`, `/api/departments`, `/api/district`, `/api/health` | Everyone |
 | Departments | `POST /api/webhooks/work-orders/{id}/complete` | Signed message |
