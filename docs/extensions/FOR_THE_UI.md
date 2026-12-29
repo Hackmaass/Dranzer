@@ -17,7 +17,10 @@ If you change officer photos or statuses: do not go around `PATCH /api/grievance
 
 ## 2. What needs no work
 The citizen chat asks the new questions of extension 1, also with buttons, in three languages. Reminders, escalations, held photos and attack checks run
-in the server. New names of types and departments in Marathi and Hindi come from `data/local_names.json`.
+in the server. The chat has the Marathi and Hindi names of the new types and departments.
+
+One small thing: "My complaints" in the citizen app has its own list of names (`CATEGORY` and `DEPARTMENT` in `citizen-app/src/i18n/translations.ts`).
+The types `C031` to `C060` and departments `D021` to `D028` are not in it and appear in English. Copy their names from `data/local_names.json`.
 
 ## 3. What the dashboard still has to show
 In this order. The [console](../../extension-console/app.js) has working code for each call.
