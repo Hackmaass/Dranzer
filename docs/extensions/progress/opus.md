@@ -6,13 +6,14 @@ Tick only after the tests passed. Add the commit and one line of proof.
   removes records, the clock is refused in production. The commit is "Foundation for extensions 2 to 7".
 - [x] O1 Escalation: the demo check, one level for each check, a trigger counts once with 8 threads, a protected case shows no
   words. 1,345 pass in memory, 31 extension tests on PostgreSQL. The commit is "Extension 7".
-- [ ] O2 Dependencies
+- [x] O2 Dependencies: the road waits for the pipe, the light runs beside it, A to B to A stops and names the senior officer.
+  "Resolved" is refused by the office, the webhook and the agent while a task is open. 27 new tests. The commit is "Extension 3".
 - [ ] O3 Security
 - [ ] O4 Join and full tests
 - [ ] O5 Finish
 
 ## Now
-Next: O2. Tests on PostgreSQL run on a portable server, because Docker does not start on this computer (no WSL).
+Next: O3. Tests on PostgreSQL run on a portable server, because Docker does not start on this computer (no WSL).
 
 ## Asks
 None.
@@ -25,6 +26,15 @@ None.
 owner {role, title, department}, due_at, needs_person`.
 `GET /api/extensions/escalation/{case}/timeline`: `filed_at, age_hours, original_due_at, level, owner, due_at, needs_person, items`. An
 item has `at` and `kind`: `filed`, `decision`, `proof`, `escalation` (`trigger, reason, from, owner, old_due_at, due_at`) or `needs_person`.
+
+Tasks, all under `/api/extensions/tasks`:
+- `GET /templates`, `GET /` (open tasks of this desk), `GET /{case}`: `state` (`none, proposed, confirmed`), `proposal`, `tasks`, `waits_for`,
+  `can_be_resolved`. Another desk gets only its own task and the state of what it waits for.
+- `POST /{case}`: `{"template": "burst_pipe"}`, `{"accept_proposal": true}` or `{"tasks": [{task_id, title, department_id, days, waits_for,
+  required}]}`. A later call adds tasks. A circle or an unknown task gives 422 with a sentence.
+- `POST /{case}/{task}/start`, `/progress {note, attachment_id}`, `/done {note, attachment_id}`, `/transfer {department_id, reason}`, and only for
+  the district head `/decide {reason, department_id}`; without a department the task is not needed.
+- `PATCH /api/grievances/{case}/status` answers 409 with a sentence when "Resolved" comes too early.
 
 ## Notes for Astra and Helium
 - `status_changed` gets `before` as text, the old status. It fires when `update_grievance` has the old status in `only_if`.

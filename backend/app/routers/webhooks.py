@@ -8,6 +8,7 @@ from pydantic import ValidationError
 from app.agents import case_officer
 from app.config import Settings, get_settings
 from app.db import DatabaseRepository, get_repo
+from app.extensions.tasks import open_tasks
 from app.schemas import WorkOrderCompletionRequest
 from app.security import scrub_pii
 from app.services.audit_service import record_audit_event
@@ -82,6 +83,7 @@ def _record_report(
     released = [w for w in repo.list_work_orders(case["grievance_id"]) if w["dispatch_status"] != HELD]
     newest = str(released[0]["work_order_id"]) == str(order["work_order_id"])
     resolves = newest and case["status"] == "In Progress" and not (case["sensitive"] or case["identity_hiding"])
+    resolves = resolves and not open_tasks(repo, case["grievance_id"])
     if photo_id and newest:
         url = f"/api/grievances/{case['grievance_id']}/media/after"
         case = repo.update_grievance(case["grievance_id"], {"after_image_url": url}, after_attachment_id=photo_id) or case

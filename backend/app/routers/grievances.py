@@ -18,7 +18,7 @@ from app.agents.graph import run_grievance_pipeline
 from app.agents.nodes.action_explain import write_explanation
 from app.config import Settings, get_settings
 from app.db import DatabaseRepository, get_repo
-from app.extensions import hooks
+from app.extensions import hooks, tasks
 from app.schemas import (
     AssignUpdateRequest,
     CategoryCorrectionRequest,
@@ -959,6 +959,8 @@ def update_grievance_status(
         )
 
     with after_photo(repo, cfg, existing, body.after_attachment_id, officer) as (photo_id, photo), repo.transaction():
+        if body.status == "Resolved" and (still := tasks.refusal(repo, grievance_id)):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=still)
         updated = repo.update_grievance(
             grievance_id, {**updates, **photo}, after_attachment_id=photo_id, only_if=as_read(existing)
         )

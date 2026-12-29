@@ -15,7 +15,7 @@ from app.services.access import can_open, officer_case
 from app.services.stages import due_of
 
 router = APIRouter(tags=["extensions"])
-_PROOF = {"DEPARTMENT_REPORTED_COMPLETE", "FIELD_DONE", "PHOTOS_COMPARED", "OLD_PHOTO", "STATUS_UPDATED_RESOLVED"}
+_PROOF = {"DEPARTMENT_REPORTED_COMPLETE", "FIELD_DONE", "REPAIR_PHOTO_COMPARED", "PHOTO_USED_BEFORE", "STATUS_UPDATED_RESOLVED", "TASK_PROGRESS", "TASK_DONE"}
 
 
 def _owner(repo: DatabaseRepository, case: dict[str, Any], level: int) -> dict[str, Any]:
