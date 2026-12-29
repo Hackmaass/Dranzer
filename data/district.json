@@ -3,6 +3,7 @@
   "state": "Maharashtra",
   "map_center": [19.1383, 77.45],
   "max_km_from_taluka": 40,
+  "map_labels": ["Nanded", "Kinwat", "Degloor", "Hadgaon", "Mahur", "Bhokar", "Mukhed", "Loha", "Biloli", "Himayatnagar"],
   "talukas": [
     {"name": "Nanded", "local_name": "नांदेड", "also": ["nander"], "lat": 19.1383, "lng": 77.321},
     {"name": "Ardhapur", "local_name": "अर्धापूर", "lat": 19.2886, "lng": 77.3819},
@@ -17,7 +18,7 @@
     {"name": "Kinwat", "local_name": "किनवट", "also": ["kinvat"], "lat": 19.6317, "lng": 78.2036},
     {"name": "Mahur", "local_name": "माहूर", "also": ["mahurgad", "माहूरगड"], "lat": 19.8325, "lng": 77.9163},
     {"name": "Dharmabad", "local_name": "धर्माबाद", "lat": 18.8981, "lng": 77.8481},
-    {"name": "Umri", "local_name": "उमरी", "lat": 19.0487, "lng": 77.6908},
+    {"name": "Umri", "local_name": "उमरी", "also": ["umari"], "lat": 19.0487, "lng": 77.6908},
     {"name": "Himayatnagar", "local_name": "हिमायतनगर", "also": ["himayat nagar", "हिमायत नगर"], "lat": 19.3738, "lng": 77.9598},
     {"name": "Mukhed", "local_name": "मुखेड", "lat": 18.7042, "lng": 77.3672}
   ]

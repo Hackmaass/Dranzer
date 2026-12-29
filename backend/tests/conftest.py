@@ -92,6 +92,9 @@ def settings(postgres_url: str) -> Settings:
         langfuse_public_key="",
         langfuse_secret_key="",
         notification_mode="mock",
+        redis_rest_url="",
+        redis_rest_token="",
+        allow_cloud_media=False,
     )
 
 

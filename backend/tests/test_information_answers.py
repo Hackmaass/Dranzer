@@ -19,6 +19,7 @@ def ask(client, headers, text: str, language: str = "en", category_id: str | Non
         category_id or body["suggested_category_id"],
         original_language=language,
         draft_token=body["draft_token"],
+        answer_acknowledged=bool(body["answer_preview"]),
     )
     assert case.status_code == 201, case.text
     return body, case.json()

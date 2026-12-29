@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import logging
 import math
 import re
+import unicodedata
 
 import httpx
 
@@ -22,7 +23,10 @@ TALUKA_CENTROIDS = DISTRICT.centroids
 NANDED_TALUKA_CENTROIDS = TALUKA_CENTROIDS  # Older name, still used by scripts and tests.
 MAX_KM_FROM_TALUKA = DISTRICT.max_km_from_taluka
 
-_CANONICAL_BY_LOWER = {k.lower(): k for k in TALUKA_CENTROIDS}
+_CANONICAL_BY_LOWER = {
+    unicodedata.normalize("NFC", spelling.casefold()): t.name
+    for t in DISTRICT.talukas for spelling in (t.name, t.local_name, *t.also)
+}
 
 
 @dataclass(frozen=True)
@@ -51,14 +55,13 @@ def normalize_taluka(taluka: str | None) -> str | None:
     """Match a taluka name case-insensitively against the district's talukas."""
     if not taluka:
         return None
-    cleaned = taluka.strip().lower()
+    cleaned = unicodedata.normalize("NFC", taluka.strip().casefold())
     if cleaned in _CANONICAL_BY_LOWER:
         return _CANONICAL_BY_LOWER[cleaned]
-    for lower_name, canonical in _CANONICAL_BY_LOWER.items():
-        # Whole words only: "Umrikhed" is another town, not Umri.
-        if re.search(rf"\b{re.escape(lower_name)}\b", cleaned):
-            return canonical
-    return None
+    places = {_CANONICAL_BY_LOWER.get(token) for token in re.split(r"[\s,./()–-]+", cleaned)} - {None}
+    if len(places) > 1:
+        places.discard(DISTRICT.english_name)
+    return next(iter(places)) if len(places) == 1 else None
 
 
 def find_taluka(taluka: str | None, lat: float | None, lng: float | None) -> str | None:

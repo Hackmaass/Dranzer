@@ -112,7 +112,8 @@ for way in osm("roads"):
         net.add_edge(a, b, weight=math.dist(p, q) * (1 if way["tags"]["highway"] == "trunk" else 1.35))
     if way["tags"]["highway"] in ("trunk", "primary"):
         roads.append(LineString(points))
-places = json.loads((DATA / "district.json").read_text(encoding="utf-8"))["talukas"]
+district_data = json.loads((DATA / "district.json").read_text(encoding="utf-8"))
+places = district_data["talukas"]
 at = {p["name"]: flat(p["lat"], p["lng"]) for p in places}
 net = net.subgraph(max(nx.connected_components(net), key=len))
 near = lambda town: min(net.nodes, key=lambda n: math.dist(net.nodes[n]["at"], at[town]))
@@ -166,6 +167,7 @@ result = {
     "talukas": [pack(g) for g in lines(inner) if g.length > 0.03],
     "rivers": rivers, "lakes": [pack(LineString(g.exterior.coords)) for g in lakes],
     "roads": [pack(g, 0.01) for g in roads], "route": pack(route, 0.004),
+    "labels": district_data["map_labels"],
     "towns": {p["name"]: {"en": p["name"], "mr": p["local_name"], "at": [round(v * 1000) for v in at[p["name"]]]} for p in places},
     "dots": dots,
 }

@@ -170,6 +170,7 @@ _CONCEPTS: dict[str, tuple[str, str]] = {
         "जनावर|पशु|गाय(?!ब)|म्हैस|म्हशी|भैंस|गुर[ांे]|बैल|शेळ",
     ),
     "ration": (r"rations?|pds|fair price", "राशन|रेशन|शिधा"),
+    "trapped": (r"trapped|stranded|cut off|marooned", "अडकले|फँस"),
     "flood": (
         r"flood\w*|storms?|cyclone|water\s?-?logg\w*|river water|entered (?:our|my|the) (?:houses?|homes?)|landslides?"
         r"|pur aa?l\w*|pani shirl\w*|baadh|toofan",
@@ -226,12 +227,12 @@ _CONCEPTS: dict[str, tuple[str, str]] = {
         "धमकी|धमक|हल्ल|हमला|हमले|चाकू|तलवार|बंदूक|बंदुक|जान से मार|जीवे मार|ठार मार|गुंड|हत्यार|हथियार",
     ),
     "medical": (
-        r"medical|health|hospitals?|clinics?|patients?|mental health|pregnan\w*|test results?|davakhan\w*|dawakhan\w*|aajar\w*|bimari|tb|tuberculosis",
+        r"medical|diagnos(?:is|es)|treatment|health|hospitals?|clinics?|patients?|mental health|pregnan\w*|test results?|davakhan\w*|dawakhan\w*|aajar\w*|bimari|tb|tuberculosis",
         "दवाखान|आजार|बीमारी|वैद्यकीय|आरोग्य|रुग्ण|स्वास्थ्य|अस्पताल|मरीज|टीबी|क्षयरोग",
     ),
     "private": (
         r"confidential\w*|privacy|disclos\w*|protected review|without my consent|leaked my|told (?:everyone|others|other people|my \w+)"
-        r"|private (?:medical|health|information|details|condition)|sarvanna sangit\w*|sabko bata\w*",
+        r"|shared my diagnosis|private (?:medical|health|information|details|condition)|sarvanna sangit\w*|sabko bata\w*",
         "दूसरों को (?:बता|दे)|सबके सामने|सगळ्यांसमोर|सर्वांसमोर|सगळ्यांना सांग|इतरांना सांग|गोपनीय|सर्वांना सांग|सबको बता|खाजगी|निजी जानकारी",
     ),
     "stigma": (r"hiv|aids|abortion|gynaec\w*", "एचआयव्ही|एचआईवी|गर्भपात"),
@@ -280,6 +281,7 @@ _ROUTES: tuple[tuple[tuple[str, ...], str, int], ...] = (
 
 # Same shape, evaluated first. Order breaks ties.
 _SAFETY: tuple[tuple[tuple[str, ...], str, int], ...] = (
+    (("flood", "trapped"), "C027", 10),
     (("self_harm",), "C030", 12), (("child_fell",), "C018", 11),
     (("harass",), "C017", 10), (("spouse", "beat"), "C017", 10),
     (("child_protection",), "C018", 11), (("child", "child_harm"), "C018", 9),
@@ -450,7 +452,7 @@ def _text_digest(raw_text: str, english_text: str) -> str:
 def sign_draft(
     *, user_id: str, raw_text: str, english_text: str, category_id: str, confidence: float, secret: str,
     image_assessment: str | None = None, attachment_id: str | None = None, own_words: bool = False, joke: bool = False,
-    by: str = "",
+    by: str = "", private: bool = False, preview: str | None = None,
 ) -> str:
     """Sign what the server itself suggested, so the app cannot raise its own confidence."""
     return jwt.encode(
@@ -459,6 +461,8 @@ def sign_draft(
             "sub": user_id,
             "txt": _text_digest(raw_text, english_text),
             "cat": category_id,
+            "private": private,
+            "answer": _text_digest(preview, "") if preview else None,
             "conf": round(confidence, 4),
             "own": own_words,
             "joke": joke,
@@ -471,16 +475,26 @@ def sign_draft(
     )
 
 
+def draft_claims(token: str | None, secret: str) -> dict[str, Any]:
+    if not token:
+        return {}
+    try:
+        return jwt.decode(token, secret, algorithms=["HS256"], audience=_DRAFT_AUDIENCE)
+    except JWTError:
+        return {}
+
+
+def matches_preview(claims: dict[str, Any], answer: str) -> bool:
+    return claims.get("answer") == _text_digest(answer, "")
+
+
 def signed_image_assessment(
     token: str | None, assessment: str | None, *, user_id: str, attachment_id: str | None, secret: str
 ) -> str | None:
     """The AI's opinion of the photo, only when this server wrote it for this photo and this citizen."""
     if not token or not assessment:
         return None
-    try:
-        claims = jwt.decode(token, secret, algorithms=["HS256"], audience=_DRAFT_AUDIENCE)
-    except JWTError:
-        return None
+    claims = draft_claims(token, secret)
     genuine = claims.get("sub") == user_id and claims.get("img") == _text_digest(attachment_id or "", assessment)
     return assessment if genuine else None
 
@@ -498,10 +512,7 @@ def signed_reading(
 ) -> SignedReading | None:
     if not token:
         return None
-    try:
-        claims = jwt.decode(token, secret, algorithms=["HS256"], audience=_DRAFT_AUDIENCE)
-    except JWTError:
-        return None
+    claims = draft_claims(token, secret)
     if (
         claims.get("sub") != user_id
         or claims.get("cat") != category_id
@@ -518,6 +529,8 @@ class AuthorizedRoute:
     category_id: str
     confidence: float
     hold_reason: str | None = None
+    missing_service: bool = False
+    protected: bool = False
 
 
 def authorize_route(
@@ -548,6 +561,7 @@ def authorize_route(
                 f"SAFETY_SCREEN_HOLD: Complaint text contains {safety.category_id} safety signals "
                 f"({', '.join(safety.signals)}) but was submitted as {chosen}; "
                 "protected routing applied for human review.",
+                protected=True,
             )
 
         if danger_category_id:
@@ -556,12 +570,13 @@ def authorize_route(
                 UNSURE,
                 f"SAFETY_SCREEN_HOLD: The danger check found a possible risk to a person in a complaint submitted as "
                 f"{chosen}; protected routing applied for human review.",
+                protected=True,
             )
 
         if any(concepts_in(combined).issuperset(needs) for needs, _, _ in _SAFETY):
             # The wording is dangerous but this Category Master has no protected service for it.
             return AuthorizedRoute(
-                chosen, UNSURE, "SAFETY_SCREEN_HOLD: Safety wording found; an officer must read it first."
+                chosen, UNSURE, "SAFETY_SCREEN_HOLD: Safety wording found; an officer must read it first.", missing_service=True
             )
 
         if alleges_corruption(combined):

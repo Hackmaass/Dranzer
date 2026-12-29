@@ -8,7 +8,9 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Resp
 
 from app.config import Settings, get_settings
 from app.db import AttachmentQuotaExceededError, DatabaseRepository, get_repo
-from app.schemas import TTSRequest
+from app.schemas import TTSRequest, TranscriptionRequest
+from app.services import indic_speech
+from app.services.routing import assess
 from app.security import (
     AuthenticatedUser,
     OfficerLoginRateLimiter,
@@ -19,6 +21,7 @@ from app.security import (
 )
 from app.extensions.join import keep_details
 from app.services.media_service import (
+    decode_audio_payload,
     fingerprint_of,
     generate_object_key,
     process_uploaded_image,
@@ -121,13 +124,46 @@ async def upload_media(
     }
 
 
+@router.post("/media/transcribe", dependencies=[Depends(limit_ai_use)])
+def transcribe_clip(
+    body: TranscriptionRequest,
+    response: Response,
+    user: AuthenticatedUser = Depends(get_current_user),
+    cfg: Settings = Depends(get_settings),
+) -> dict:
+    """Short clips only. No submission, translation or routing in this step."""
+    response.headers["Cache-Control"] = "no-store"
+    if user.role != "citizen" or user.is_anonymous or body.anonymous or not body.media_consent:
+        raise HTTPException(403, "Use device dictation or type this complaint.")
+    decoded = decode_audio_payload(body.audio_base64, body.audio_mime_type)
+    if not decoded:
+        raise HTTPException(422, "Select a valid audio recording.")
+    try:
+        return indic_speech.transcribe(cfg, decoded[0], decoded[1], body.language)
+    except ValueError:
+        raise HTTPException(422, "No clear speech. Re-record a short clip or type.") from None
+    except indic_speech.SpeechUnavailable:
+        raise HTTPException(503, "Use device dictation or type. Your draft is still editable.") from None
+
+
 @router.post("/tts", dependencies=[Depends(limit_ai_use)])
 def text_to_speech(
     body: TTSRequest,
     _user: AuthenticatedUser = Depends(get_current_user),
     cfg: Settings = Depends(get_settings),
+    repo: DatabaseRepository = Depends(get_repo),
 ) -> Response:
-    """Generate on-demand spoken audio via ElevenLabs for citizen accessibility."""
+    """Support explicit media consent as well as the existing app's speech provider."""
+    headers = {"Cache-Control": "no-store", "X-TTS-Language": body.language}
+    if body.private or body.media_consent is not None:
+        if body.media_consent and cfg.allow_cloud_media and not (body.private or _user.is_anonymous):
+            if not assess(body.text, repo.get_categories()).private:
+                try:
+                    audio = indic_speech.speak(cfg, body.text, body.language)
+                    return Response(audio, media_type="audio/mpeg", headers={**headers, "X-TTS-Provider": "sarvam"})
+                except indic_speech.SpeechUnavailable:
+                    pass
+        return Response(status_code=204, headers={**headers, "X-TTS-Provider": "device_required"})
     svc = TTSService(cfg)
     try:
         audio_bytes, media_type, provider = svc.synthesize(text=body.text, language=body.language)

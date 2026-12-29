@@ -333,6 +333,7 @@ def _check_dimensions(width: int, height: int) -> None:
 def process_uploaded_image(
     raw_bytes: bytes,
     content_type: str | None,
+    *, webp_copy: bool = False,
 ) -> ProcessedImage:
     """Validate content, block bombs/spoofing, normalize orientation, and strip all metadata."""
     ctype = (content_type or "").split(";", 1)[0].lower().strip()
@@ -392,6 +393,9 @@ def process_uploaded_image(
     _check_dimensions(*transposed.size)
 
     try:
+        if webp_copy:
+            transposed.thumbnail((2048, 2048), Image.Resampling.LANCZOS)
+            detected_format = "WEBP"
         canonical_mime, canonical_ext = _PIL_TO_CANONICAL[detected_format]
         has_alpha = transposed.mode in ("RGBA", "LA", "PA") or (
             transposed.mode == "P" and "transparency" in transposed.info

@@ -76,6 +76,9 @@ from app.services.photo_proof import TAKE_A_NEW_ONE, note_old_photo, seen_before
 from app.services.priority_service import explain_priority
 from app.services.routing_service import (
     NO_MATCH,
+    AuthorizedRoute,
+    draft_claims,
+    matches_preview,
     UNSURE,
     alleges_corruption,
     authorize_route,
@@ -262,7 +265,8 @@ def create_intake_draft(
         if protected_id:
             cat = repo.get_category(protected_id) or cat
     hide_identity = bool(
-        cat["identity_hiding"]
+        cat["sensitive"]
+        or cat["identity_hiding"]
         or body.anonymous
         or user.is_anonymous
         or user.auth_type == "anonymous"
@@ -293,7 +297,8 @@ def create_intake_draft(
         language=detected_language if body.language == "auto" else body.language,
         already_asked=body.follow_up_answer is not None,
     )
-    preview = official_answer(
+    unheard = transcript == NOT_HEARD
+    preview = None if hide_identity or unheard else official_answer(
         raw_text=transcript,
         english_text=english_text,
         category=cat,
@@ -304,9 +309,10 @@ def create_intake_draft(
     )
     return IntakeDraftResponse(
         detected_language=detected_language,
-        transcript_text=transcript,
+        needs_clarification=unheard or bool(question and not preview),
+        transcript_text="" if unheard else transcript,
         english_complaint_text=english_text,
-        suggested_category_id=cat["category_id"],
+        suggested_category_id="" if unheard else cat["category_id"],
         suggested_category=cat["category"],
         suggested_subcategory=cat["subcategory"],
         broad_location_taluka=geo.taluka,
@@ -330,7 +336,9 @@ def create_intake_draft(
         identity_hiding_preview=hide_identity,
         follow_up_question=None if preview else question,
         answer_preview=preview,
-        draft_token=sign_draft(
+        draft_token=None if unheard else sign_draft(
+            private=hide_identity,
+            preview=preview,
             user_id=user.user_id,
             raw_text=transcript,
             english_text=english_text,
@@ -443,6 +451,11 @@ def _file_grievance(
     words = scrub_pii(
         body.raw_complaint_text, known_names=known_names, known_phones=known_phones, known_emails=known_emails
     )
+    claims = draft_claims(body.draft_token, cfg.jwt_secret)
+    if claims and claims.get("sub") != user.user_id:
+        if body.answer_acknowledged:
+            raise HTTPException(403, "Draft does not belong to this user.")
+        claims = {}
     signed = signed_reading(
         body.draft_token,
         user_id=user.user_id,
@@ -495,6 +508,11 @@ def _file_grievance(
         own_words=own_words,
         danger_category_id=danger.category_id,
     )
+    if route.missing_service:
+        raise HTTPException(503, "No protected service is available for this complaint.")
+    prior_private = bool(claims.get("private"))
+    if prior_private and not signed and not route.hold_reason:
+        route = AuthorizedRoute(route.category_id, UNSURE, "SAFETY_SCREEN_HOLD: Edited private draft needs review.")
     cat = policy_link.for_place(repo, repo.get_category(route.category_id) or cat, taluka)
     if danger or route.hold_reason or cat["sensitive"] or not cat["auto_resolution_allowed"]:
         answered = None  # A person looks at it.
@@ -507,6 +525,20 @@ def _file_grievance(
             detail="No department is set up for this problem yet. Your complaint was not sent. Please try again later.",
         )
 
+    # Only a matching signed preview can authorize a form answer. Chat supplies its own confirmed answer.
+    if signed and body.answer_acknowledged and not (prior_private or danger or route.hold_reason or body.anonymous):
+        candidate = official_answer(
+            raw_text=body.raw_complaint_text,
+            english_text=english_text,
+            category=cat,
+            categories=categories,
+            departments=repo.get_departments(),
+            language=body.original_language,
+            has_photo=bool(body.attachment_id),
+        )
+        if candidate and matches_preview(claims, candidate):
+            answered = candidate
+
     claimed_attachment = (
         resolve_owned_attachment(repo, body.attachment_id, user, claim=True)
         if body.attachment_id
@@ -516,7 +548,9 @@ def _file_grievance(
     try:
         alias = generate_anon_alias()
         hide_pii = bool(
-            cat["identity_hiding"]
+            prior_private
+            or route.protected
+            or cat["identity_hiding"]
             or body.anonymous
             or user.is_anonymous
             or user.auth_type == "anonymous"
@@ -618,16 +652,7 @@ def _file_grievance(
                     # Only a hint for the officer. The AI never rejects or closes a complaint.
                     **({"suggestion": "NOT_A_COMPLAINT"} if joke and not (danger or route.hold_reason) else {}),
                 },
-                # Worked out again here from the final words; the app cannot supply an answer.
-                "official_answer": answered or official_answer(
-                    raw_text=body.raw_complaint_text,
-                    english_text=f"{body.english_complaint_text}\n{english_text}",
-                    category=cat,
-                    categories=categories,
-                    departments=repo.get_departments(),
-                    language=body.original_language,
-                    has_photo=bool(claimed_attachment),
-                ),
+                "official_answer": answered,
             },
         )
     except Exception:

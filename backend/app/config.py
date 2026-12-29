@@ -104,6 +104,11 @@ class Settings(BaseSettings):
     elevenlabs_voice_id: str = "JBFqnCBsd6RMkjVDRZzb"
     elevenlabs_model_id: str = "eleven_multilingual_v2"
 
+    # Optional audio transcription and public directory cache
+    allow_cloud_media: bool = False
+    redis_rest_url: str = ""
+    redis_rest_token: str = ""
+
     # Langfuse Observability
     langfuse_public_key: str = ""
     langfuse_secret_key: str = ""

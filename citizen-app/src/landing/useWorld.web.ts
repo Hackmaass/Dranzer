@@ -3,9 +3,6 @@ import type { AppLanguage, ProblemName } from "../i18n/translations";
 import { daysLeft, placeAt } from "./world/tour";
 import type { World } from "./world/world";
 
-/** The towns with a name on the map, the most important first. A small screen has room for four. */
-const NAMED = ["Nanded", "Kinwat", "Degloor", "Hadgaon", "Mahur", "Bhokar", "Mukhed", "Loha", "Biloli", "Himayatnagar"];
-
 export type Answer = "open" | "yes" | "no";
 /** What the page wants from the picture right now. The loop reads it; React does not draw for it. */
 export type Wish = { answer: Answer; problem: ProblemName; paused: boolean };
@@ -58,7 +55,7 @@ export function useWorld(root: RefObject<HTMLElement | null>, language: AppLangu
       pin.style.setProperty("--shift", `${shift.toFixed(1)}px`);
       map.towns.forEach((town, i) => {
         const el = names.children[i] as HTMLElement;
-        const rank = NAMED.indexOf(town.id);
+        const rank = town.rank;
         const [tx, ty] = map.onScreen(town.at);
         const room = wide ? (tx / w - 0.44) * 12 : (ty / h - 0.37) * 14;
         const behind = story > 0.1 && Math.abs(tx - x - shift) < half + 20 && ty + 30 > y - card.offsetHeight - 60 && ty < y - 6;

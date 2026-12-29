@@ -28,6 +28,9 @@ def test_the_demo_script_runs_to_the_end(settings, repo, monkeypatch, capsys):
 
     def answer(call):
         said = str(call["contents"]).split("<complaint>")[-1]
+        if "कोणता विभाग" in said:
+            return reading(detected_language="mr", transcript_text="",
+                           english_complaint_text="Which department handles pothole repairs?")
         if "खड्डे" in said:
             return reading(
                 detected_language="mr",

@@ -108,12 +108,21 @@ def main() -> int:
         # ------------------------------------------------------------------
         print("\n[Scenario 1a] Simple question: answered automatically, closed by the citizen")
         question = "खड्डे दुरुस्तीचे काम कोणता विभाग पाहतो?"
+        preview = client.post(
+            "/api/grievances/intake-draft", headers=cit_headers,
+            json={"complaint_text": question, "language": "mr", "taluka": "Nanded", "locality": "Vazirabad"},
+        )
+        assert preview.status_code == 200, preview.text
+        draft = preview.json()
+        assert draft["answer_preview"], draft
         q_resp = client.post(
             "/api/grievances",
             headers=cit_headers,
             json={
                 "raw_complaint_text": question,
-                "english_complaint_text": "Which department handles pothole repairs?",
+                "english_complaint_text": draft["english_complaint_text"],
+                "draft_token": draft["draft_token"],
+                "answer_acknowledged": True,
                 "original_language": "mr",
                 "category_id": "C001",
                 "broad_location_taluka": "Nanded",

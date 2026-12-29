@@ -204,6 +204,7 @@ class IntakeDraftRequest(Incoming):
 
 
 class IntakeDraftResponse(BaseModel):
+    needs_clarification: bool = False
     detected_language: str
     transcript_text: str
     english_complaint_text: str
@@ -344,6 +345,7 @@ class GrievanceSubmitRequest(Incoming):
     # Answers to the questions of the active policy, by field_id. A wrong or missing one is asked later; nothing is lost.
     details: dict[str, Any] | None = Field(default=None, max_length=30)
     confirmed_by_citizen: bool = False
+    answer_acknowledged: bool = False
 
 
 class GrievanceOut(BaseModel):
@@ -467,7 +469,17 @@ class DuplicateGroupUpdateRequest(Incoming):
     status: Literal["CONFIRMED", "DISMISSED"]
 
 
+class TranscriptionRequest(Incoming):
+    audio_base64: str = Field(min_length=1, max_length=8_000_000)
+    audio_mime_type: str
+    language: Literal["en", "mr", "hi", "auto"] = "auto"
+    media_consent: bool = False
+    anonymous: bool = False
+
+
 class TTSRequest(Incoming):
+    media_consent: bool | None = None
+    private: bool = False
     text: str = Field(min_length=1, max_length=2000)
     language: Literal["en", "mr", "hi"] = "en"
 

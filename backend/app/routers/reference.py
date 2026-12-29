@@ -5,6 +5,8 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Query
 
 from app.db import DatabaseRepository, get_repo
+from app.extensions import policy_link
+from app.services.reference_cache import directory_rows
 from app.schemas import CategoryOut, DepartmentOut, HistoricalGrievanceOut
 from app.security import AuthenticatedUser, require_officer
 from app.services.district import DISTRICT, District
@@ -20,14 +22,18 @@ def get_district() -> District:
 
 @router.get("/categories", response_model=list[CategoryOut])
 def list_categories(repo: DatabaseRepository = Depends(get_repo)) -> list[dict]:
-    """Return all 30 policy categories from grievance_category_master."""
-    return repo.get_categories()
+    """Return the categories in the active policy."""
+    if repo.settings.redis_rest_url and policy_link.active(repo):
+        return repo.get_categories()
+    return directory_rows(repo.settings, "categories", repo.get_categories)
 
 
 @router.get("/departments", response_model=list[DepartmentOut])
 def list_departments(repo: DatabaseRepository = Depends(get_repo)) -> list[dict]:
-    """Return all 20 synthetic departments and mock webhook mappings."""
-    return repo.get_departments()
+    """Return the active synthetic departments and mock webhook mappings."""
+    if repo.settings.redis_rest_url and policy_link.active(repo):
+        return repo.get_departments()
+    return directory_rows(repo.settings, "departments", repo.get_departments)
 
 
 @router.get("/grievances/history", response_model=list[HistoricalGrievanceOut])

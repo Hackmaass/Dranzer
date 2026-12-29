@@ -18,6 +18,7 @@ export type MapData = {
   lakes: number[][];
   roads: number[][];
   route: number[];
+  labels?: string[];
   towns: Record<string, { en: string; mr: string; at: [number, number] }>;
   dots: Array<[x: number, z: number, state: number, problem: ProblemName | ""]>;
 };
@@ -461,7 +462,7 @@ export async function createWorld(canvas: HTMLCanvasElement, small: boolean) {
   };
   const towns = Object.entries(map.towns).map(([id, { en, mr }]) => {
     const p = place(id);
-    return { id, en, mr, at: new THREE.Vector3(p.x, relief.at(p.x, p.y), p.y) };
+    return { id, en, mr, rank: (map.labels ?? Object.keys(map.towns)).indexOf(id), at: new THREE.Vector3(p.x, relief.at(p.x, p.y), p.y) };
   });
 
   return {

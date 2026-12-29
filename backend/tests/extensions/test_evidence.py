@@ -100,6 +100,3 @@ def test_real_pair_decision(client, citizen_headers, officer_headers, login):
         assert response.status_code == 200
         assert response.json()["decision"]["reason"] == payload["reason"]
     assert client.get(url, headers=officer_headers).json() == response.json()
-
-
-

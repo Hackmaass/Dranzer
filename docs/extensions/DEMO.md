@@ -4,7 +4,7 @@ It needs no key and no internet. All cases are made up and stay in the memory of
 
 ## Before the judges come
 1. In a terminal, in the project folder: `uv run start.py`. Wait until it says that all parts run.
-2. Open `http://localhost:8000/extension-console/`. Sign in: `collector`, password `nivaran-on-this-computer`.
+2. Open `http://localhost:8000/extension-console/`. Sign in: `collector`, password `takrarsathi-on-this-computer`.
 3. Safety net, about 10 seconds, needs no browser. It must end with `7 of 7 demo checks passed.`
 
        cd backend
