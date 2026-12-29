@@ -5,6 +5,8 @@ export const PRODUCTION_COMMAND_CENTRE_URL = "https://nivaran.3.105.246.159.ssli
 
 export function getDefaultApiBaseUrl(): string {
   const envUrl = process.env.EXPO_PUBLIC_API_URL?.trim();
+  // The website passes /api on to the server itself, so the browser needs no other address.
+  if (envUrl === "same-origin") return window.location.origin;
   if (envUrl) return envUrl;
   return PRODUCTION_COMMAND_CENTRE_URL;
 }

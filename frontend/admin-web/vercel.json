@@ -1,7 +1,0 @@
-{
-  "$schema": "https://openapi.vercel.sh/vercel.json",
-  "framework": "vite",
-  "installCommand": "npm ci",
-  "buildCommand": "VITE_API_BASE_URL=${VITE_API_BASE_URL:-https://nivaran.3.105.246.159.sslip.io} npm run build",
-  "outputDirectory": "dist"
-}

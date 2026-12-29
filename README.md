@@ -583,7 +583,7 @@ If a check or a setting is wrong, the old version keeps running. Changes to docu
 ## Project layout
 
 ```text
-frontend/
+frontend/        One website: citizens at /, officers at /officer/
   admin-web/     Officer dashboard: sign-in for officers, the supervisor and field workers
   citizen-app/   Citizen app for Android and web
 backend/

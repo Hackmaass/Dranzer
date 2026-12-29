@@ -1,12 +1,22 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
-  "installCommand": "npm ci",
-  "buildCommand": "npx expo export --platform web --output-dir dist",
+  "installCommand": "npm run setup",
+  "buildCommand": "EXPO_PUBLIC_API_URL=same-origin VITE_API_BASE_URL= npm run build",
   "outputDirectory": "dist",
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "https://nivaran.3.105.246.159.sslip.io/api/:path*"
+    },
+    {
+      "source": "/uploads/:path*",
+      "destination": "https://nivaran.3.105.246.159.sslip.io/uploads/:path*"
+    }
+  ],
   "headers": [
     {
-      "source": "/(.*)",
+      "source": "/((?!officer).*)",
       "headers": [
         {
           "key": "X-Content-Type-Options",
@@ -23,6 +33,19 @@
         {
           "key": "Permissions-Policy",
           "value": "microphone=(self), geolocation=(self), camera=(self)"
+        }
+      ]
+    },
+    {
+      "source": "/officer/(.*)",
+      "headers": [
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "X-Frame-Options",
+          "value": "DENY"
         }
       ]
     },

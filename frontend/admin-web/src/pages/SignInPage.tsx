@@ -8,13 +8,13 @@ function Frame({ children }: { children: ReactNode }) {
       {/* The map from the citizens' front page: the district that this office answers to. */}
       <section className="relative overflow-hidden bg-plate px-6 pb-7 pt-6 text-white lg:px-14 lg:py-12">
         <img
-          src="/map.webp"
+          src={`${import.meta.env.BASE_URL}map.webp`}
           alt=""
           className="absolute -bottom-[1%] right-6 h-[68%] w-auto max-w-none max-lg:hidden"
         />
         <div className="relative">
           <div className="flex items-center gap-3 text-3xl font-bold" lang="mr">
-            <img src="/logo.svg" alt="" width={38} height={45} />
+            <img src={`${import.meta.env.BASE_URL}logo.svg`} alt="" width={38} height={45} />
             तक्रारसाथी
           </div>
           <p className="mt-4 text-[1.375rem] font-bold leading-[1.5] lg:mt-12 lg:max-w-[14ch] lg:text-[2.5rem] lg:leading-[1.35]" lang="mr">

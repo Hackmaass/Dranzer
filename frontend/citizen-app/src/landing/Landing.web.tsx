@@ -15,7 +15,7 @@ type Props = {
   children: React.ReactNode;
 };
 
-const OFFICERS = "https://nivaran-command-centre.vercel.app";
+const OFFICERS = "/officer/"; // The dashboard is part of the same website: frontend/vercel.json.
 const LANGUAGES: Array<[AppLanguage, string]> = [["mr", "मराठी"], ["hi", "हिन्दी"], ["en", "English"]];
 
 /** The front page in a browser: the map of the district, and one complaint on its way. The form waits behind one button. */

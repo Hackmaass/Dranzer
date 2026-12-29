@@ -49,21 +49,19 @@ Keep the file private: it contains citizens' contact details.
 
 The app has new native parts (secure sign-in storage, speech, icons), so an old installed build will not get them.
 
-## 4. The two websites on Vercel
+## 4. The website on Vercel
 
-Both apps moved into `frontend/` on 30 December. Each Vercel project needs its new folder once, under Settings > Build and Deployment >
-**Root Directory**. Until then its next build fails and the old website stays online.
+`frontend/` is one website with one build: the citizen app at `/`, the officer dashboard at `/officer/`. Import the repository into
+one Vercel project and deploy. Leave the Root Directory empty (or set `frontend`), and set no build commands and no variables:
+`vercel.json` holds everything. After a change there, make the same change in `frontend/vercel.json`; a test compares them.
 
-| Website | Root Directory | Other settings |
-|---|---|---|
-| Officer dashboard, https://nivaran-command-centre.vercel.app | `frontend/admin-web` | `vercel.json` in that folder. `VITE_API_BASE_URL` is needed only for another server |
-| Citizen app, https://nivaran-nanded.vercel.app | `frontend/citizen-app` | `vercel.json` in that folder |
+The website passes `/api` on to the server itself. So a new address of the website needs no change on the server. For another
+server, change the address in both files. For the limits against too many tries, the server may see all visitors of the website as
+one network.
 
-On the free plan Vercel publishes only commits of the account owner: see "The websites and your commits" in
-[HANDOFF.md](../../HANDOFF.md).
-
-The deploy adds the address of the citizen app to `ALLOWED_ORIGINS` on the server. With another address,
-change it in `.github/scripts/prepare_env.sh` too, or the browser refuses to talk to the server.
+The older websites, https://nivaran-command-centre.vercel.app and https://nivaran-nanded.vercel.app, are separate projects. They stay on
+their last build until their Root Directory is emptied; then each shows this whole website. On the free plan Vercel publishes only
+commits of the account owner: see "The websites and your commits" in [HANDOFF.md](../../HANDOFF.md).
 
 ## If something goes wrong
 

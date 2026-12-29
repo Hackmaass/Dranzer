@@ -1,0 +1,10 @@
+{
+  "name": "takrarsathi-frontend",
+  "private": true,
+  "scripts": {
+    "setup": "npm ci --prefix citizen-app && npm ci --prefix admin-web",
+    "build": "npm run build:citizen && npm run build:officer",
+    "build:citizen": "cd citizen-app && npx expo export --platform web --output-dir ../dist",
+    "build:officer": "cd admin-web && npm run build -- --base=/officer/ --outDir ../dist/officer --emptyOutDir"
+  }
+}

@@ -126,8 +126,8 @@ server and builds the app, but the two websites stay as they were. Choose one:
 
 1. Open a pull request and let Atharv merge it on GitHub. Free and simplest.
 2. Atharv upgrades Vercel to Pro (paid) and invites you.
-3. Publish `frontend/citizen-app/` and `frontend/admin-web/` from your own Vercel account. Set `VITE_API_BASE_URL` for the dashboard, and
-   add both new addresses to the server's allowed list in `.github/scripts/prepare_env.sh`.
+3. Publish the website from your own Vercel account: one project, no settings
+   ([DEPLOY.md](docs/harness/DEPLOY.md), part 4).
 
 **If Atharv hands over ownership completely:** transfer the repository (Settings, General, Transfer ownership). Its keys
 stay with it and old links redirect. Then set up the websites in your own Vercel account (option 3).

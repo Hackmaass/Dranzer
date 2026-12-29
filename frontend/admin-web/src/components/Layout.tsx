@@ -135,7 +135,7 @@ export function Layout({
 
       <header className="shell on-plate z-[1050] max-lg:sticky max-lg:top-0 max-lg:flex max-lg:h-14 max-lg:items-center max-lg:justify-between max-lg:px-4">
         <button type="button" className="flex min-w-0 items-center gap-3 text-left lg:px-6 lg:pb-1 lg:pt-6" onClick={() => open("overview")}>
-          <img src="/logo.svg" alt="" width={32} height={38} className="max-lg:h-8 max-lg:w-auto" />
+          <img src={`${import.meta.env.BASE_URL}logo.svg`} alt="" width={32} height={38} className="max-lg:h-8 max-lg:w-auto" />
           <span className="min-w-0">
             <span className="block text-xl font-bold leading-6">Takrarsathi</span>
             <span className="block truncate text-xs leading-4 text-[#dce7f7]">{district && `${district.name.en} district`}</span>

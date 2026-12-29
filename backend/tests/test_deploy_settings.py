@@ -1,5 +1,6 @@
 """The deploy copies GitHub secrets to the server's .env. A pretend server with made-up values: no network."""
 
+import json
 import os
 from pathlib import Path
 import re
@@ -311,3 +312,11 @@ def test_a_server_without_its_public_address_gets_it(server: Server) -> None:
     (server.app / ".env").write_bytes(OLD_ENV.replace("PUBLIC_BASE_URL=https://the-server.invalid\n", "").encode())
     assert server.deploy().returncode == 0
     assert dotenv_values(server.app / ".env", interpolate=False)["PUBLIC_BASE_URL"] == "https://nivaran.3.105.246.159.sslip.io"
+
+
+def test_the_website_builds_the_same_from_the_repository_or_its_folder():
+    """Vercel reads only the vercel.json of its Root Directory, so the two files must agree."""
+    top, folder = (json.loads((ROOT / f / "vercel.json").read_text(encoding="utf-8")) for f in (".", "frontend"))
+    assert (top["rewrites"], top["headers"]) == (folder["rewrites"], folder["headers"])
+    assert top["buildCommand"] == f"cd frontend && {folder['buildCommand']}"
+    assert top["outputDirectory"] == f"frontend/{folder['outputDirectory']}"
