@@ -1,4 +1,4 @@
-"""Start Nivaran on this computer: the server, the officer dashboard and the citizen app. No key and no database is needed.
+"""Start Takrarsathi on this computer: the server, the officer dashboard and the citizen app. No key and no database is needed.
 
     uv run start.py            the three parts, for the browser of this computer
     uv run start.py --phone    the app also opens on an Android phone in the same Wi-Fi, with Expo Go
@@ -25,7 +25,7 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parent
 WINDOWS = os.name == "nt"
-PASSWORD = "nivaran-on-this-computer"
+PASSWORD = "takrarsathi-on-this-computer"
 CODE = "123456"
 SERVER, DASHBOARD, APP = 8000, 5173, 8081
 running: list[subprocess.Popen] = []
@@ -108,7 +108,7 @@ def main() -> int:
     for port in (SERVER, DASHBOARD, APP):
         with socket.socket() as probe:
             if probe.connect_ex(("127.0.0.1", port)) == 0:
-                stop_with(f"Another program already uses port {port}. Close it first, perhaps an older start of Nivaran.")
+                stop_with(f"Another program already uses port {port}. Close it first, perhaps an older start of Takrarsathi.")
     install(uv, npm)
 
     host = my_address() if phone else "localhost"
@@ -147,7 +147,7 @@ def main() -> int:
     on_phone = f"\nAndroid phone      Scan the code above with Expo Go, or enter exp://{host}:{APP}" if phone else ""
     print(f"""
 ==============================================================================
-Nivaran runs on this computer. Cases disappear when you stop it.
+Takrarsathi runs on this computer. Cases disappear when you stop it.
 
 Officer dashboard  http://localhost:{DASHBOARD}   name: collector   password: {PASSWORD}
 Citizen app        http://localhost:{APP}   any made-up phone number, code: {CODE}

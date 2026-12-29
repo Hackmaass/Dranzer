@@ -168,7 +168,7 @@ class GeminiService:
         )
         taluka_list = ", ".join(TALUKA_CENTROIDS)
         prompt = f"""
-You are Nivaran's Civic Grievance Intake Agent for {DISTRICT.english_name} district, {DISTRICT.state}.
+You are Takrarsathi's Civic Grievance Intake Agent for {DISTRICT.english_name} district, {DISTRICT.state}.
 Analyze the citizen's complaint (text, optional spoken audio in Marathi/Hindi/Marathwada dialect/Hinglish/English, and/or optional photo).
 Audio guidance:
 - Listen carefully to Marathi, Hindi, Hinglish, or rural spoken audio; transcribe verbatim in original script into transcript_text before normalizing accurately into english_complaint_text.
@@ -372,7 +372,7 @@ How similar cases were solved: {_as_data(solved)}"""
             return fallback
 
         prompt = f"""
-You are assisting a District Grievance Officer on the Nivaran Admin Command Centre.
+You are assisting a District Grievance Officer on the Takrarsathi Admin Command Centre.
 Write a clear, concise, factual briefing (max 140 words) with:
 1. Plain-English issue summary and why {department['department_name']} ({category['category_id']}) fits.
 2. What the retrieved historical precedents ({case_refs}) suggest as a 2-step action playbook.

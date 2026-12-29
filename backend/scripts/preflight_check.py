@@ -36,7 +36,7 @@ def verify_preflight() -> None:
         require_remote_storage=True,
         supabase_url="",
         supabase_service_role_key="",
-        database_url="postgresql://preflight.invalid/nivaran",
+        database_url="postgresql://preflight.invalid/takrarsathi",
     )
     try:
         missing_storage.validate_security_config()
@@ -51,7 +51,7 @@ def verify_preflight() -> None:
         jwt_secret="ci-preflight-secret-key-at-least-32-characters",
         citizen_identity_pepper="ci-preflight-identity-pepper-at-least-32-chars",
         demo_officer_passcode="ci-preflight-passcode-16plus",
-        database_url="postgresql://preflight.invalid/nivaran",
+        database_url="postgresql://preflight.invalid/takrarsathi",
     )
     app = create_app(settings_override=valid)
     openapi_paths = set(app.openapi().get("paths", {}).keys())

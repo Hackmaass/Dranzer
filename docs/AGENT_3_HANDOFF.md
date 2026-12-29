@@ -5,10 +5,10 @@ The previous session was stopped halfway: the test set and the router measuremen
 
 ## Start here
 
-Open Claude Code in `C:\Users\athar\Projects\Nivaran` and paste this:
+Open Claude Code in `C:\Users\athar\Projects\Takrarsathi` and paste this:
 
 ```text
-You are Agent 3 on Nivaran. Read docs/AGENT_3_HANDOFF.md and docs/harness/CONTRACT.md. Run git status and
+You are Agent 3 on Takrarsathi. Read docs/AGENT_3_HANDOFF.md and docs/harness/CONTRACT.md. Run git status and
 git worktree list first. Other sessions have uncommitted work here: leave it alone. Work only in backend/ml
 and docs, alone, no subagents. Then continue from "What to do next".
 ```

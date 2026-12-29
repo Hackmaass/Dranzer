@@ -1,4 +1,4 @@
-# Nivaran CI/CD
+# Takrarsathi CI/CD
 #
 # Pull requests  -> secret scan, backend tests + preflight, web build, app typecheck.
 # Push to main   -> run all checks, run idempotent DB migrations, deploy changed containers

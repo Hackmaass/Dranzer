@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="citizen-app/assets/nivaran-logo.png" alt="Nivaran logo" width="88" />
+  <img src="citizen-app/assets/takrarsathi-logo.png" alt="Takrarsathi logo" width="88" />
 </p>
 
 > **Hand-over guide:** start with [HANDOFF.md](HANDOFF.md). All 8 checks on `main` (`f5d2ddf`) pass — including the live server, both websites, and the Android APK build (QR code below).
 
-<h1 align="center">Nivaran</h1>
+<h1 align="center">Takrarsathi</h1>
 
 <p align="center">
   Report a public problem in Marathi, Hindi or English, by voice, text or photo.<br />
@@ -12,8 +12,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Atharvchaskar008/Nivaran/actions/workflows/ci-cd.yml"><img alt="CI and deploy status" src="https://github.com/Atharvchaskar008/Nivaran/actions/workflows/ci-cd.yml/badge.svg?branch=main" /></a>
-  <a href="https://github.com/Atharvchaskar008/Nivaran/actions/workflows/android-eas.yml"><img alt="Android build status" src="https://github.com/Atharvchaskar008/Nivaran/actions/workflows/android-eas.yml/badge.svg?branch=main" /></a>
+  <a href="https://github.com/Atharvchaskar008/Takrarsathi/actions/workflows/ci-cd.yml"><img alt="CI and deploy status" src="https://github.com/Atharvchaskar008/Takrarsathi/actions/workflows/ci-cd.yml/badge.svg?branch=main" /></a>
+  <a href="https://github.com/Atharvchaskar008/Takrarsathi/actions/workflows/android-eas.yml"><img alt="Android build status" src="https://github.com/Atharvchaskar008/Takrarsathi/actions/workflows/android-eas.yml/badge.svg?branch=main" /></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-14110D" /></a>
 </p>
 
@@ -32,8 +32,8 @@
   <a href="#documents">Documents</a>
 </p>
 
-Nivaran is a complaint system for Nanded district in Maharashtra. People often do not know which office is responsible
-for a problem, and complaints pass their deadline before anyone notices. Nivaran finds the responsible department, shows
+Takrarsathi is a complaint system for Nanded district in Maharashtra. People often do not know which office is responsible
+for a problem, and complaints pass their deadline before anyone notices. Takrarsathi finds the responsible department, shows
 the citizen what it understood before anything is filed, warns officers early, and records the reason for every decision.
 
 It was built for HackFusion 4.0 (*Agentic AI for Intelligent Grievance Redressal*). It is a working prototype that uses
@@ -294,7 +294,7 @@ made-up data, so every department has a mock address such as `MOCK-WEBHOOK-D002`
 <details>
 <summary><b>Department webhook: message, signature and answer</b></summary>
 
-**Nivaran sends** a work order as `POST` to `WORK_ORDER_WEBHOOK_URL`:
+**Takrarsathi sends** a work order as `POST` to `WORK_ORDER_WEBHOOK_URL`:
 
 ```http
 Content-Type: application/json
@@ -316,7 +316,7 @@ X-Nivaran-Signature: <HMAC-SHA256 of "timestamp.body", as hex>
   "broad_location_locality": "CIDCO",
   "policy_gate_reason": "AUTO_WORKFLOW_APPROVED (C003): Non-sensitive category, …",
   "sla_alert_status": "NONE",
-  "notes": "Routed by Nivaran.",
+  "notes": "Routed by Takrarsathi.",
   "is_real_contact": false
 }
 ```
@@ -357,8 +357,8 @@ You need Git, [uv](https://docs.astral.sh/uv/) and Node 22 or newer. **No databa
 **Fastest way (one command — Windows or Mac):**
 
 ```bash
-git clone https://github.com/Atharvchaskar008/Nivaran.git
-cd Nivaran
+git clone https://github.com/Atharvchaskar008/Takrarsathi.git
+cd Takrarsathi
 uv run start.py
 ```
 
@@ -370,7 +370,7 @@ uv run start.py --phone
 
 | What | Address | Sign in with |
 |---|---|---|
-| Officer dashboard | <http://localhost:5173> | Name `collector`, password `nivaran-on-this-computer` (other roles are created on the page **Logins**) |
+| Officer dashboard | <http://localhost:5173> | Name `collector`, password `takrarsathi-on-this-computer` (other roles are created on the page **Logins**) |
 | Citizen app (browser) | <http://localhost:8081> | No number, or any made-up number with code `123456` |
 | API docs | <http://localhost:8000/docs> | |
 
@@ -435,7 +435,7 @@ The citizen app is built with **Expo SDK 58**, **React Native**, and **TypeScrip
 
 <table>
   <tr>
-    <td><img src="docs/images/android-qr.png" alt="QR code to install the Nivaran Android APK" width="140" /></td>
+    <td><img src="docs/images/android-qr.png" alt="QR code to install the Takrarsathi Android APK" width="140" /></td>
     <td>
       Scan the QR code or open the latest build on your phone:<br />
       <a href="https://expo.dev/accounts/atharvchaskar/projects/nivaran-citizen/builds/21b632b9-069a-4c83-adc5-5bec751408cf"><b>expo.dev/…/builds/21b632b9-069a-4c83-adc5-5bec751408cf</b></a><br /><br />

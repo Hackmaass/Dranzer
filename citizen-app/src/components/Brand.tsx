@@ -6,12 +6,12 @@ import { bodyFont, color } from "../theme";
 /** In Marathi and Hindi the logo is the name itself: its first letter is the stone. */
 export function Brand({ language, place }: { language: AppLanguage; place: string }) {
   if (language !== "en")
-    return <Image accessibilityRole="image" accessibilityLabel="Nivaran" source={require("../../assets/word.png")} style={styles.word} />;
+    return <Image accessibilityRole="image" accessibilityLabel="Takrarsathi" source={require("../../assets/word.png")} style={styles.word} />;
   return (
     <View style={styles.brand}>
       <Image source={require("../../assets/mark.png")} style={styles.logo} />
       <View style={styles.words}>
-        <Text style={styles.name}>Nivaran</Text>
+        <Text style={styles.name}>Takrarsathi</Text>
         {place ? <Text style={styles.place}>{place}</Text> : null}
       </View>
     </View>

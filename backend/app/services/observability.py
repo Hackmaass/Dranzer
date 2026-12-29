@@ -108,10 +108,10 @@ class TraceSession:
             self._request = attach(Context())
             try:
                 self._root_cm = self._client.start_as_current_observation(
-                    name="nivaran_grievance_pipeline",
+                    name="takrarsathi_grievance_pipeline",
                     as_type="agent",
                     input={"grievance_id": self.grievance_id},
-                    metadata={"project": "HackFusion-4.0", "brand": "Nivaran"},
+                    metadata={"project": "HackFusion-4.0", "brand": "Takrarsathi"},
                 )
                 self._root_span = self._root_cm.__enter__()
                 self._publish()

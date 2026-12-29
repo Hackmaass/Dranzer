@@ -14,7 +14,7 @@ for a person, and a second report of the same problem.
 
 | Time | On screen | Say |
 |---|---|---|
-| 0:00 | The app's first screen | "People do not know which office owns a problem, and complaints go late before anyone sees. In Nivaran you only talk." |
+| 0:00 | The app's first screen | "People do not know which office owns a problem, and complaints go late before anyone sees. In Takrarsathi you only talk." |
 | 0:20 | **Routine.** Tap the microphone and say: "आमच्या गल्लीत चार दिवस झाले पाणी नाही." | "Marathi, Hindi or English. Text, voice or photo. No forms." |
 | 0:40 | Answer its questions, for example **सर्व घरांना**, **हो, इथेच आहे**, then type **गणेश मंदिराजवळ**. The card appears. | "It asks only what is missing, at most three questions. Then it shows what it understood. Nothing is filed yet." |
 | 1:05 | Tap **हो, नोंदवा**. The complaint number and the department appear. | "Water supply, five days. The official list decides the department and the deadline, not the AI." |

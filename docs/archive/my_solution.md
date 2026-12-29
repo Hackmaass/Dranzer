@@ -1,6 +1,6 @@
-# Nivaran — Existing Implementation & Future Benchmark Roadmap
+# Takrarsathi — Existing Implementation & Future Benchmark Roadmap
 
-This document captures what **Nivaran** runs in production today, the architectural plan to make it an IAS-grade district grievance benchmark, and how to read/extend it safely.
+This document captures what **Takrarsathi** runs in production today, the architectural plan to make it an IAS-grade district grievance benchmark, and how to read/extend it safely.
 
 ## 1. What Is Built & Live Right Now
 
@@ -9,7 +9,7 @@ This document captures what **Nivaran** runs in production today, the architectu
 | **Officer Command Centre (`admin-web/`)** | [`https://nivaran-command-centre.vercel.app`](https://nivaran-command-centre.vercel.app) *(EC2 mirror at `nivaran.3.105.246.159.sslip.io`)* | React 19 + Vite + Tailwind + Leaflet + Lenis. Redesigned UI (PR #1), Officer Passcode Sign-In gate (`POST /api/auth/officer-login`, PR #2), live SSE stream (`/api/admin/events`), SVG infographics, grounded Command Assistant, Calling/WhatsApp Hub, 16-Taluka GIS map, Duplicate clusters, SLA Watchdog, Hash Audit log. |
 | **Citizen App (`citizen-app/`)** | Expo EAS `.apk` [`670fb4bd-8eaf-444e-aa75-7069b3d199f1`](https://expo.dev/accounts/atharvchaskar/projects/nivaran-citizen/builds/670fb4bd-8eaf-444e-aa75-7069b3d199f1) | Expo SDK 58 (Android + Web). `en`/`mr`/`hi` UI, `expo-audio` recorder, GPS/photo picker, editable draft transcript + 1-tap category override chips (`ChatIntakeScreen`), `15s` live status sync, localized `mr`/`hi` TTS + Web Speech fallback, Confirm/Dispute loop. |
 | **Backend & 5-Node AI (`backend/`)** | [`https://nivaran.3.105.246.159.sslip.io`](https://nivaran.3.105.246.159.sslip.io) (`APP_ENV=production`) | FastAPI + LangGraph (`intake` → `rag_duplicate` → `policy_gate` → `sla_watchdog` → `action_explain`), Supabase `pgvector` (`30` categories, `800` historical 768d embeddings), `300s` background SLA sweeper, Modal GPU circuit breaker (`modal_client.py`), numbered SQL migrations (`run_migrations.py`), Docker memory/log guardrails, `60/60` pytest suite + `evals/eval_suite.py` passing (`100%` golden / `0.6809` SLA baseline ROC-AUC). |
-| **Automated CI/CD & Security** | `Atharvchaskar008/Nivaran` (`main`) | Direct push to `main` → Vercel deploys `admin-web` (`~13–42s` calling `sslip.io`), `ci-cd.yml` runs Gitleaks secret scan + `60` pytests/evals + preflight + selective EC2 Docker rebuild + auto disk prune (`~1m 22s` total), `android-eas.yml` queues Expo `.apk` (`EXPO_TOKEN`). No Git Org or PR gate required. |
+| **Automated CI/CD & Security** | `Atharvchaskar008/Takrarsathi` (`main`) | Direct push to `main` → Vercel deploys `admin-web` (`~13–42s` calling `sslip.io`), `ci-cd.yml` runs Gitleaks secret scan + `60` pytests/evals + preflight + selective EC2 Docker rebuild + auto disk prune (`~1m 22s` total), `android-eas.yml` queues Expo `.apk` (`EXPO_TOKEN`). No Git Org or PR gate required. |
 
 ### What We Stuck With (Deployment Architecture Decision)
 - **Kept Backend on AWS EC2 (`t3.small`, `3.105.246.159.sslip.io`) + Frontend on Vercel (`nivaran-command-centre.vercel.app`) + DB/Vectors/Storage on Supabase + Heavy GPU on Modal** rather than shifting the backend to **Render**.
@@ -25,7 +25,7 @@ This document captures what **Nivaran** runs in production today, the architectu
 
 ## 2. Target Hybrid Neuro-Symbolic Architecture (Gemini + Custom ML + Rules)
 
-Neither **Gemini-only** (uncalibrated confidence, silent audio failures, no learning from district outcomes) nor **Custom-ML-only** (poor zero-shot Marathi/Hindi reasoning on 800 rows) achieves benchmark quality. Nivaran combines **both** behind deterministic policy authority:
+Neither **Gemini-only** (uncalibrated confidence, silent audio failures, no learning from district outcomes) nor **Custom-ML-only** (poor zero-shot Marathi/Hindi reasoning on 800 rows) achieves benchmark quality. Takrarsathi combines **both** behind deterministic policy authority:
 
 | Stage | Engine Choice | Exact Role & Benchmark Advantage |
 | :--- | :--- | :--- |

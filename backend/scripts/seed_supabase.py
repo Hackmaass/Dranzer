@@ -264,7 +264,7 @@ def embed_missing_history(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Seed Supabase PostgreSQL + pgvector for Nivaran")
+    parser = argparse.ArgumentParser(description="Seed Supabase PostgreSQL + pgvector for Takrarsathi")
     parser.add_argument("--apply-schema", action="store_true", help="Run database/schema.sql first")
     parser.add_argument("--skip-embeddings", action="store_true", help="Skip Gemini vector generation")
     parser.add_argument("--batch-size", type=int, default=50)

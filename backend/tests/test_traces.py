@@ -71,7 +71,7 @@ def step(traces, name):
 
 def test_five_steps_explain_the_decision(client, citizen_headers, traces):
     ticket = submit(client, citizen_headers, "Irregular water supply, 300 people affected in the school", "C004").json()
-    names = [s["name"] for s in traces.sent if s["name"] != "nivaran_grievance_pipeline"]
+    names = [s["name"] for s in traces.sent if s["name"] != "takrarsathi_grievance_pipeline"]
     assert names == ["1 Intake", "2 RAG", "3 Policy", "4 Decision", "5 Action"]
     assert step(traces, "1 Intake")["output"]["department_id"] == "D002"
     assert len(step(traces, "2 RAG")["output"]["retrieved_case_ids"]) == 5
@@ -209,6 +209,6 @@ def test_every_step_says_that_the_trace_is_public(settings, monkeypatch, private
             assert after.parent.span_id == request.get_span_context().span_id, "the request goes on as before"
     observability.forget_connection()
     intake, pipeline = out.get_finished_spans()
-    assert (intake.name, pipeline.name) == ("1 Intake", "nivaran_grievance_pipeline")
+    assert (intake.name, pipeline.name) == ("1 Intake", "takrarsathi_grievance_pipeline")
     assert pipeline.parent is None and intake.parent.span_id == pipeline.context.span_id
     assert [span.attributes.get("langfuse.trace.public") for span in (intake, pipeline)] == [None if private else True] * 2

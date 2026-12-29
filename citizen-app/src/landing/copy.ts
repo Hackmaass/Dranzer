@@ -67,7 +67,7 @@ export const LANDING: Record<AppLanguage, Words> = {
     ],
     worries: [
       ["What if nobody comes in time?", "The stone turns red, and the district's officers are warned about the late case."],
-      ["What if I do not want to write?", "Speak. Nivaran listens in Marathi, Hindi and English, and reads its answer aloud."],
+      ["What if I do not want to write?", "Speak. Takrarsathi listens in Marathi, Hindi and English, and reads its answer aloud."],
       ["What if I do not want to give my number?", "Start without one. You can follow the complaint on the same phone."],
     ],
     endTitle: "It starts with one sentence.",
@@ -110,7 +110,7 @@ export const LANDING: Record<AppLanguage, Words> = {
     ],
     worries: [
       ["वेळेत कोणी आलं नाही तर?", "दगड लाल होतो आणि उशीर झाल्याची सूचना जिल्ह्याच्या अधिकाऱ्यांना मिळते."],
-      ["लिहायचं नसेल तर?", "बोला. निवारण मराठी, हिंदी आणि इंग्रजी ऐकतं आणि उत्तर वाचून दाखवतं."],
+      ["लिहायचं नसेल तर?", "बोला. तक्रारसाथी मराठी, हिंदी आणि इंग्रजी ऐकतं आणि उत्तर वाचून दाखवतं."],
       ["नंबर द्यायचा नसेल तर?", "नंबर न देता सुरू करा. त्याच फोनवर तक्रार पुढे पाहता येते."],
     ],
     endTitle: "सुरुवात एका वाक्याने होते.",
@@ -153,7 +153,7 @@ export const LANDING: Record<AppLanguage, Words> = {
     ],
     worries: [
       ["समय पर कोई न आए तो?", "पत्थर लाल हो जाता है और देरी की सूचना ज़िले के अधिकारियों को मिलती है."],
-      ["लिखना न चाहें तो?", "बोलिए. निवारण मराठी, हिन्दी और अंग्रेज़ी सुनता है और जवाब पढ़कर सुनाता है."],
+      ["लिखना न चाहें तो?", "बोलिए. तक्रारसाथी मराठी, हिन्दी और अंग्रेज़ी सुनता है और जवाब पढ़कर सुनाता है."],
       ["नंबर न देना चाहें तो?", "बिना नंबर के शुरू कीजिए. उसी फ़ोन पर शिकायत आगे देख सकते हैं."],
     ],
     endTitle: "शुरुआत एक वाक्य से होती है.",

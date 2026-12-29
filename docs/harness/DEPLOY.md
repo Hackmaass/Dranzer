@@ -41,7 +41,7 @@ back, and the old version keeps running. The log names the setting, never its va
 
 ## 2. Database copy: done by the deploy
 
-It saves `~/nivaran-<date>.dump` before the migrations. If that fails the log shows a warning and the deploy continues,
+It saves `~/takrarsathi-<date>.dump` before the migrations. If that fails the log shows a warning and the deploy continues,
 because migrations 002 to 004 only add tables, columns and indexes. The previous version still works after they run.
 Keep the file private: it contains citizens' contact details.
 
@@ -51,7 +51,7 @@ The app has new native parts (secure sign-in storage, speech, icons), so an old 
 
 ## 4. The browser version of the citizen app
 
-It is the Vercel project `nivaran-nanded` (folder `citizen-app`, settings in `citizen-app/vercel.json`), at
+It is the Vercel project `takrarsathi-nanded` (folder `citizen-app`, settings in `citizen-app/vercel.json`), at
 https://nivaran-nanded.vercel.app. The deploy adds this address to `ALLOWED_ORIGINS` on the server. With another address,
 change it in `.github/scripts/prepare_env.sh` too, or the browser refuses to talk to the server.
 

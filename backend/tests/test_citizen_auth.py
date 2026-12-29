@@ -131,7 +131,7 @@ def test_twilio_verify_http_400_and_429_error_mapping(
         twilio_api_key_sid="SK" + "c" * 32,
         twilio_api_key_secret="super-secret-twilio-key-9999",
         twilio_verify_service_sid="VA" + "d" * 32,
-        database_url="postgresql://db.invalid/nivaran",
+        database_url="postgresql://db.invalid/takrarsathi",
     )
     provider = TwilioVerifyProvider(cfg)
 

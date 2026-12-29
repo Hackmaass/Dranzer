@@ -391,7 +391,7 @@ def answer_command_query(
     ]
 
     prompt = f"""
-You are the Operations Briefing Assistant inside the Nivaran District Grievance Command Centre ({DISTRICT.english_name} district).
+You are the Operations Briefing Assistant inside the Takrarsathi District Grievance Command Centre ({DISTRICT.english_name} district).
 Answer the supervising officer's question clearly and directly using ONLY the verified database/dataset facts below.
 
 Style rules (IMPORTANT):

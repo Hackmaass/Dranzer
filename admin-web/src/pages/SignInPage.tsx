@@ -13,7 +13,7 @@ function Frame({ children }: { children: ReactNode }) {
           className="absolute bottom-0 right-0 h-[82%] w-auto max-w-none [mask-composite:intersect] [mask-image:linear-gradient(90deg,transparent,#000_20%),linear-gradient(transparent,#000_30%)] max-lg:hidden"
         />
         <div className="relative">
-          <img src="/word.svg" alt="Nivaran" width={140} height={46} className="h-11 w-auto lg:h-14" />
+          <img src="/word.svg" alt="Takrarsathi" width={140} height={46} className="h-11 w-auto lg:h-14" />
           <p className="mt-8 max-w-[7ch] font-display text-[1.625rem] leading-[1.4] lg:mt-10 lg:max-w-[12ch] lg:text-[3rem]" lang="mr">
             प्रत्येक तक्रारीला उत्तर मिळते.
           </p>

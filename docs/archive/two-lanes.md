@@ -1,4 +1,4 @@
-# Nivaran harness (HackFusion 4.0)
+# Takrarsathi harness (HackFusion 4.0)
 
 Two Claude sessions can work at once without touching the same files.
 
@@ -15,7 +15,7 @@ Two Claude sessions can work at once without touching the same files.
 Paste this into Claude Code from the repository root. Change the lane letter for the second session.
 
 ```text
-You are working on Nivaran, our HackFusion 4.0 grievance system. You own Lane A.
+You are working on Takrarsathi, our HackFusion 4.0 grievance system. You own Lane A.
 
 Read docs/harness/CONTRACT.md, then your lane file, then docs/HACKFUSION_REQUIREMENTS.md section 5.
 Run the checks in CONTRACT.md first and record the baseline.
@@ -37,7 +37,7 @@ Report failures as failures. Never edit a test or an eval threshold just to make
 Use separate working copies, or the two sessions will switch branches under each other:
 
 ```bash
-git worktree add ../Nivaran-ui -b ui/lane-b harden/p0-routing-safety
+git worktree add ../Takrarsathi-ui -b ui/lane-b harden/p0-routing-safety
 ```
 
 Before pushing `main`, follow [DEPLOY.md](DEPLOY.md).

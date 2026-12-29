@@ -39,7 +39,7 @@ def _is_set(val: str) -> bool:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Verify Nivaran live external services")
+    parser = argparse.ArgumentParser(description="Verify Takrarsathi live external services")
     parser.add_argument(
         "--db-only",
         action="store_true",
@@ -232,7 +232,7 @@ def main() -> int:
             el_client = ElevenLabs(api_key=s.elevenlabs_api_key)
             chunks = el_client.text_to_speech.convert(
                 voice_id=s.elevenlabs_voice_id,
-                text="Nivaran grievance verification audio check.",
+                text="Takrarsathi grievance verification audio check.",
                 model_id=s.elevenlabs_model_id,
                 output_format="mp3_44100_128",
             )

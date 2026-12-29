@@ -1,4 +1,4 @@
-"""Quantitative evaluation suite for Nivaran's AI pipeline, safety gates, and ML baselines.
+"""Quantitative evaluation suite for Takrarsathi's AI pipeline, safety gates, and ML baselines.
 
 Run offline (zero API keys required):
     uv run --no-sync python evals/eval_suite.py --strict
@@ -491,7 +491,7 @@ def run_all_evals(*, live_gemini: bool = False) -> dict[str, Any]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Run Nivaran AI & ML evaluation benchmarks.")
+    parser = argparse.ArgumentParser(description="Run Takrarsathi AI & ML evaluation benchmarks.")
     parser.add_argument("--live-gemini", action="store_true", help="Evaluate with live Gemini API.")
     parser.add_argument("--json-out", type=Path, default=DEFAULT_REPORT_PATH, help="Write JSON scorecard path.")
     parser.add_argument("--strict", action="store_true", help="Exit non-zero if any eval gate fails.")
@@ -504,7 +504,7 @@ def main() -> int:
     aud = report["audio_and_tts"]
     sla = report["sla_baseline"]
     dup = report["duplicate_retrieval"]
-    print(f"=== NIVARAN EVAL SCORECARD ({report['mode']}) ===")
+    print(f"=== TAKRARSATHI EVAL SCORECARD ({report['mode']}) ===")
     print(
         f"Classification (32 golden): acc={cls['golden_accuracy']:.1%}, macro_f1={cls['golden_macro_f1']:.3f}, "
         f"mr/hi_acc={cls['mr_hi_accuracy']:.1%}, sensitive_recall={cls['sensitive_recall']:.1%}, "

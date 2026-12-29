@@ -1,4 +1,4 @@
-"""FastAPI entrypoint for Nivaran — Agentic AI Grievance Command Centre."""
+"""FastAPI entrypoint for Takrarsathi — Agentic AI Grievance Command Centre."""
 
 from __future__ import annotations
 
@@ -133,7 +133,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         window_seconds=settings.media_upload_window_seconds,
     )
     app = FastAPI(
-        title="Nivaran — Agentic AI Grievance Redressal API",
+        title="Takrarsathi — Agentic AI Grievance Redressal API",
         version="0.1.0",
         description="HackFusion 4.0 backend powering Citizen Mobile App & Officer Command Centre.",
         lifespan=lifespan,

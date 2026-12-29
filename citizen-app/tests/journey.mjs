@@ -61,7 +61,7 @@ const WORDS = {
 };
 
 const REAL = process.argv.includes("--real");
-const SHOTS = path.resolve(option("--shots") ?? path.join(os.tmpdir(), "nivaran-journey"));
+const SHOTS = path.resolve(option("--shots") ?? path.join(os.tmpdir(), "takrarsathi-journey"));
 const LANGUAGES = option("--only")?.split(",") ?? Object.keys(WORDS);
 const PHOTO = option("--photo");
 const WAYS = option("--ways")?.split(",") ?? (REAL ? ["text", "tile", "question", ...(PHOTO ? ["photo"] : []), "voice", "talk"] : ["text", "tile", "question"]);
@@ -184,7 +184,7 @@ async function start(page, language, way) {
     check(wide <= 360, `${where} is ${wide} wide`);
   };
   person.token = () =>
-    page.evaluate(() => JSON.parse(localStorage.getItem("nivaran.session") || sessionStorage.getItem("nivaran.session")).token);
+    page.evaluate(() => JSON.parse(localStorage.getItem("takrarsathi.session") || sessionStorage.getItem("takrarsathi.session")).token);
   await page.goto(WEB);
   await page.getByRole("button", { name: words.language, exact: true }).click();
   await page.locator(".ld-hero .ld-go").click(); // The form waits behind the one button of the front page.

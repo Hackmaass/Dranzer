@@ -18,7 +18,7 @@ def is_placeholder_secret(value: str) -> bool:
 
 
 class Settings(BaseSettings):
-    """Runtime settings for the Nivaran backend and agent pipeline."""
+    """Runtime settings for the Takrarsathi backend and agent pipeline."""
 
     model_config = SettingsConfigDict(
         env_file=(str(REPO_ROOT / ".env"), ".env"),
@@ -26,7 +26,7 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    app_name: str = "Nivaran"
+    app_name: str = "Takrarsathi"
     app_env: str = ""
     backend_port: int = 8000
     jwt_secret: str = DEFAULT_DEV_JWT_SECRET
@@ -239,7 +239,7 @@ class Settings(BaseSettings):
         if pepper:
             return pepper
         if self.is_development_env():
-            return "nivaran-local-dev-citizen-pepper-only"
+            return "takrarsathi-local-dev-citizen-pepper-only"
         raise RuntimeError("CITIZEN_IDENTITY_PEPPER must be configured outside development mode.")
 
     def validate_security_config(self) -> None:

@@ -1,6 +1,6 @@
 # Engineering, Operations & Deployment Runbook
 
-This guide covers environment configuration, database seeding, automated verification, local workflows, AWS EC2 + Caddy TLS hosting, and Expo EAS Android `.apk` compilation for **Nivaran**.
+This guide covers environment configuration, database seeding, automated verification, local workflows, AWS EC2 + Caddy TLS hosting, and Expo EAS Android `.apk` compilation for **Takrarsathi**.
 
 ---
 
@@ -116,7 +116,7 @@ npx tsc --noEmit
 
 `docker-compose.yml` builds two containers:
 - `nivaran-backend` (`backend/Dockerfile`): `uv run --no-sync uvicorn app.main:app --host 0.0.0.0 --port 8000` with healthcheck on `/api/health`
-- `nivaran-admin-web` (`admin-web/Dockerfile`): multi-stage Node 22 build served via Nginx (`try_files $uri $uri/ /index.html` on `:80`, mapped to host `:5173`)
+- `takrarsathi-admin-web` (`admin-web/Dockerfile`): multi-stage Node 22 build served via Nginx (`try_files $uri $uri/ /index.html` on `:80`, mapped to host `:5173`)
 
 Caddy terminates TLS automatically for `nivaran.3.105.246.159.sslip.io`, routing `/api/*` and `/uploads/*` to `localhost:8000` and all dashboard routes to `localhost:5173`.
 
@@ -154,11 +154,11 @@ npx eas build:list --platform android --limit 5
 - **Production Guardrails in `docker-compose.yml` & `ci-cd.yml`:**
   - Containers enforce `restart: unless-stopped`, memory/CPU bounds (`1200m` / `1.5` CPU on `backend`, `192m` / `0.5` CPU on `admin-web`), and bounded `json-file` log rotation (`20m` x `3`), with `.dockerignore` shrinking build context.
   - `ci-cd.yml` runs MIT Gitleaks secret scanning (`.gitleaks.toml`), `60` pytests/evals, migration/startup preflight, selective container rebuilds (skipping unused rebuilds), automated `docker image/builder prune`, and supports seamless custom-DNS cutover via repository variable `API_BASE_URL` (defaulting to `https://nivaran.3.105.246.159.sslip.io`).
-- **Automated Web CI/CD Active:** [`.github/workflows/ci-cd.yml`](../.github/workflows/ci-cd.yml) is wired with GitHub repository secrets (`EC2_HOST`, `EC2_USER`, `EC2_SSH_KEY`) and a read-only GitHub Deploy Key (`ec2-nivaran-readonly`) on EC2 so the private repo pulls over SSH cleanly.
+- **Automated Web CI/CD Active:** [`.github/workflows/ci-cd.yml`](../.github/workflows/ci-cd.yml) is wired with GitHub repository secrets (`EC2_HOST`, `EC2_USER`, `EC2_SSH_KEY`) and a read-only GitHub Deploy Key (`ec2-takrarsathi-readonly`) on EC2 so the private repo pulls over SSH cleanly.
 - **Automated Android CI/CD Active:** [`.github/workflows/android-eas.yml`](../.github/workflows/android-eas.yml) runs `npx tsc --noEmit` on `citizen-app/**` changes and automatically queues EAS preview `.apk` builds using `EXPO_TOKEN`.
 
 ### B. How Teammates Deploy Directly (No PR Gate, No EC2 Keys Needed)
-All collaborators on `Atharvchaskar008/Nivaran` (`Atharvchaskar008`, `NickXBT`, `prathamesh-lang`, `Hackmaass`) can push directly to `main` — no GitHub Organization, SSH key, or server `.env` file needed locally.
+All collaborators on `Atharvchaskar008/Takrarsathi` (`Atharvchaskar008`, `NickXBT`, `prathamesh-lang`, `Hackmaass`) can push directly to `main` — no GitHub Organization, SSH key, or server `.env` file needed locally.
 
 1. **Sync latest `main` before coding and right before pushing:**
    ```bash
@@ -168,7 +168,7 @@ All collaborators on `Atharvchaskar008/Nivaran` (`Atharvchaskar008`, `NickXBT`, 
    - Backend: `cd backend && uv run --frozen pytest -q`
    - Officer Web: `cd admin-web && npm run build`
    - Citizen App: `cd citizen-app && npx tsc --noEmit`
-3. **Push directly to `Atharvchaskar008/Nivaran:main`:**
+3. **Push directly to `Atharvchaskar008/Takrarsathi:main`:**
    ```bash
    git push origin main
    ```
@@ -183,7 +183,7 @@ All collaborators on `Atharvchaskar008/Nivaran` (`Atharvchaskar008`, `NickXBT`, 
 - **GitHub Repository Secrets (`Settings -> Secrets and variables -> Actions`):**
   - `EC2_HOST`, `EC2_USER`, `EC2_SSH_KEY`, `EXPO_TOKEN` (all configured)
 - **GitHub Deploy Keys (`Settings -> Deploy keys`):**
-  - `ec2-nivaran-readonly` (read-only SSH key allowing EC2 `~/Hackfusion-4.0` to `git fetch` from the private repository)
+  - `ec2-takrarsathi-readonly` (read-only SSH key allowing EC2 `~/Hackfusion-4.0` to `git fetch` from the private repository)
 - **EC2 Server (`/home/ubuntu/Hackfusion-4.0/.env` & `/etc/caddy/Caddyfile`):**
   - `.env` holds `APP_ENV=production`, `JWT_SECRET` (`>=32` chars), `DEMO_OFFICER_PASSCODE` (`>=16` chars — ask repo owner when testing Officer login), `TRUSTED_PROXY_IPS=172.18.0.1`, `ALLOWED_ORIGINS`, Supabase, Gemini, ElevenLabs, Langfuse, and outreach keys.
   - Caddy reverse-proxies `/api/*` and `/uploads/*` -> `127.0.0.1:8000` and `/*` -> `127.0.0.1:5173`.

@@ -1,13 +1,13 @@
 # Start here
 
-For a teammate who continues Nivaran. Work on the branch `harness/build`. It is far ahead of `main`.
+For a teammate who continues Takrarsathi. Work on the branch `harness/build`. It is far ahead of `main`.
 
 ## Run it in 10 minutes
 
 You need Python 3.12 or newer, [uv](https://docs.astral.sh/uv/) and Node 22 or newer.
 
 ```bash
-git clone https://github.com/Atharvchaskar008/Nivaran.git && cd Nivaran
+git clone https://github.com/Atharvchaskar008/Takrarsathi.git && cd Takrarsathi
 git switch harness/build
 cp .env.example .env
 ```
@@ -35,7 +35,7 @@ cases disappear on a restart. Ask Atharv for keys privately; they are never in G
 | 30 categories, 20 departments, 800 past complaints, district settings | `data/`, loaded automatically |
 | Database tables | `database/schema.sql`, `database/migrations/` |
 | Complaints for measuring the rules | `backend/evals/` |
-| 1,000 locked test complaints and outside datasets | Not in Git. Ask Atharv for `nivaran-extra-data.zip`; see [AGENT_3_HANDOFF.md](AGENT_3_HANDOFF.md) |
+| 1,000 locked test complaints and outside datasets | Not in Git. Ask Atharv for `takrarsathi-extra-data.zip`; see [AGENT_3_HANDOFF.md](AGENT_3_HANDOFF.md) |
 
 ## Before each commit
 

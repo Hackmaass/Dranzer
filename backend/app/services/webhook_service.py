@@ -75,7 +75,7 @@ def _email_order(repo: DatabaseRepository, work_order: dict[str, Any], settings:
     mail = EmailMessage()
     mail["From"], mail["To"] = settings.gmail_address.strip(), settings.work_order_email_to.strip()
     mail["Subject"], text = email_text(settings, case, category, department, "work_order")
-    mail["Message-ID"] = f"<{work_order['work_order_id']}@nivaran>"
+    mail["Message-ID"] = f"<{work_order['work_order_id']}@takrarsathi>"
     mail.set_content(text)
     result = FAILED
     for wait in waits:
@@ -194,7 +194,7 @@ def dispatch_department_work_order(
         "policy_gate_reason": policy_gate_reason,
         "sla_alert_status": sla_alert_status,
         "notes": notes
-        or ("Routed by Nivaran." if live else "Synthetic demo work-order; non-operational placeholder channel."),
+        or ("Routed by Takrarsathi." if live else "Synthetic demo work-order; non-operational placeholder channel."),
         "is_real_contact": False,
     }
     work_order = repo.create_work_order(

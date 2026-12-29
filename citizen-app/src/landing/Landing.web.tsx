@@ -53,10 +53,10 @@ export function Landing({ language, onChangeLanguage, categories, children }: Pr
           {language === "en" ? (
             <>
               <svg viewBox="0 0 64 76" aria-hidden="true" dangerouslySetInnerHTML={{ __html: MARK }} />
-              <strong>Nivaran</strong>
+              <strong>Takrarsathi</strong>
             </>
           ) : (
-            <svg viewBox={WORD_BOX} role="img" aria-label="Nivaran" dangerouslySetInnerHTML={{ __html: WORD }} />
+            <svg viewBox={WORD_BOX} role="img" aria-label="Takrarsathi" dangerouslySetInnerHTML={{ __html: WORD }} />
           )}
           <span>{districtName(language)}</span>
         </div>
@@ -182,7 +182,7 @@ function useSeen<T extends HTMLElement>() {
   return [spot, seen] as const;
 }
 
-/** A sentence arrives word by word, as if spoken. Then the brush marks what Nivaran took from it. */
+/** A sentence arrives word by word, as if spoken. Then the brush marks what Takrarsathi took from it. */
 function Said({ language, categories }: { language: AppLanguage; categories: CategoryItem[] }) {
   const w = LANDING[language];
   const [turn, setTurn] = useState(0);

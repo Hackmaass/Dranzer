@@ -1,4 +1,4 @@
-# Nivaran: hand-over
+# Takrarsathi: hand-over
 
 For Omkar, who takes over the development. State of 27 December 2026.
 
@@ -12,7 +12,7 @@ The project is yours to work on: design, code, features and services. Change wha
 
 ## 1. The project
 
-Nivaran is a complaint system for Nanded district, built by Team Dranzer for HackFusion 4.0 (*Agentic AI for
+Takrarsathi is a complaint system for Nanded district, built by Team Dranzer for HackFusion 4.0 (*Agentic AI for
 Intelligent Grievance Redressal*). A citizen tells a problem in one chat, in Marathi, Hindi or English, by voice, text
 or photo. The system finds the type, department, place and urgency, asks only for what is missing, and files after a
 clear yes. Officers work in a dashboard, each with their own role. It uses the organisers' made-up data and is not an
@@ -35,7 +35,7 @@ The other files in `docs/` are records of earlier work. Where they disagree with
 | Citizen app in a browser | https://nivaran-nanded.vercel.app |
 | Officer dashboard | https://nivaran-command-centre.vercel.app |
 | Server health | https://nivaran.3.105.246.159.sslip.io/api/health |
-| Code (private) | https://github.com/Atharvchaskar008/Nivaran |
+| Code (private) | https://github.com/Atharvchaskar008/Takrarsathi |
 
 The code on `main` at `f5d2ddf` passed all 8 checks: secret scan, backend tests, dashboard build, app type check,
 server deploy, Android build and both websites. Calls and work-order emails are in test mode
@@ -104,11 +104,11 @@ stay with it and old links redirect. Then set up the websites in your own Vercel
 Install Git, [uv](https://docs.astral.sh/uv/) and [Node 22 or newer](https://nodejs.org). No key and no database is
 needed.
 
-    git clone https://github.com/Atharvchaskar008/Nivaran.git
-    cd Nivaran
+    git clone https://github.com/Atharvchaskar008/Takrarsathi.git
+    cd Takrarsathi
     uv run start.py
 
-- Dashboard: http://localhost:5173, name `collector`, password `nivaran-on-this-computer`
+- Dashboard: http://localhost:5173, name `collector`, password `takrarsathi-on-this-computer`
 - App: http://localhost:8081, any made-up phone number, code `123456`
 - On an Android phone in the same Wi-Fi: `uv run start.py --phone`, then scan with [Expo Go](https://expo.dev/go)
 - Nothing here reaches the live system. Cases vanish when you stop it.

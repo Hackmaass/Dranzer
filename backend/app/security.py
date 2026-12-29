@@ -198,7 +198,7 @@ def to_auth_uuid(user_id: str) -> str:
     try:
         return str(uuid.UUID(user_id))
     except ValueError:
-        return str(uuid.uuid5(uuid.NAMESPACE_DNS, f"nivaran:{user_id}"))
+        return str(uuid.uuid5(uuid.NAMESPACE_DNS, f"takrarsathi:{user_id}"))
 
 
 def twilio_signature(url: str, params: dict[str, Any], auth_token: str) -> str:

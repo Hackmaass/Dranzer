@@ -175,4 +175,4 @@ def test_a_live_server_refuses_to_keep_cases_in_memory():
     )
     with pytest.raises(RuntimeError, match="DATABASE_URL"):
         Settings(**live, database_url="").validate_security_config()
-    Settings(**live, database_url="postgresql://db.example/nivaran").validate_security_config()
+    Settings(**live, database_url="postgresql://db.example/takrarsathi").validate_security_config()

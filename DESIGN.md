@@ -1,6 +1,6 @@
 # Design
 
-Nivaran looks like the roadside of Nanded: a district road's kilometre stone, with a black cap on whitewashed concrete and
+Takrarsathi looks like the roadside of Nanded: a district road's kilometre stone, with a black cap on whitewashed concrete and
 letters painted by hand. The yellow of a work helmet marks what the person can do. The tokens live in
 `citizen-app/src/theme.ts`; change them there, not in a screen.
 
@@ -8,10 +8,10 @@ The officer dashboard uses the same paint (`admin-web/src/index.css`), without t
 
 ## The logo
 
-The first letter of निवारण is a kilometre stone. The vowel sign of नि already draws an arch over its letter; here the arch is
+The first letter of तक्रारसाथी is a kilometre stone. The vowel sign of नि already draws an arch over its letter; here the arch is
 the stone, the headline is the edge of its cap, and the yellow in it is the lamp that comes on.
 
-- In Marathi and Hindi the logo is the whole word. In English it is the first letter with "Nivaran" beside it.
+- In Marathi and Hindi the logo is the whole word. In English it is the first letter with "Takrarsathi" beside it.
 - Letters are whitewash on black or black on whitewash. The lamp stays yellow, except in the one-colour Android icon.
 - `citizen-app/scripts/logo/logo.py` draws it and `logo.mjs` paints every size. Change it there, not in a picture.
 

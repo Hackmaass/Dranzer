@@ -14,7 +14,7 @@ const INK = "#14110D";
 const PICTURES = [
   [`${app}/assets/icon.png`, 1024, 1024, "mark-light", 0.62, INK],
   [`${app}/assets/splash-icon.png`, 1024, 1024, "mark-light", 0.46, INK],
-  [`${app}/assets/nivaran-logo.png`, 1024, 1024, "tile-round", 1],
+  [`${app}/assets/takrarsathi-logo.png`, 1024, 1024, "tile-round", 1],
   [`${app}/assets/android-icon-background.png`, 1024, 1024, null, 0, INK],
   [`${app}/assets/android-icon-foreground.png`, 1024, 1024, "mark-light", 0.46], // Android may cut everything outside the middle two thirds.
   [`${app}/assets/android-icon-monochrome.png`, 1024, 1024, "mark-white", 0.46],

@@ -153,7 +153,7 @@ export function Layout({
         <div className="flex min-w-0 items-center gap-3 lg:px-5 lg:pb-3 lg:pt-5">
           <img src="/logo.svg" alt="" width={32} height={38} />
           <div className="min-w-0">
-            <div className="text-lg font-semibold leading-6">Nivaran</div>
+            <div className="text-lg font-semibold leading-6">Takrarsathi</div>
             <div className="truncate text-xs leading-4 text-brand-200">{district && `${district.name.en} district`}</div>
           </div>
         </div>
