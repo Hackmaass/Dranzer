@@ -111,7 +111,7 @@ class Person {
 
   /** The chat looks for news every 20 seconds, and at once when the person comes back to it. */
   async comesBack(wanted) {
-    await this.page.getByRole("button", { name: this.words.list, exact: true }).click();
+    await this.page.getByRole("button", { name: this.words.list }).click(); // Not exact: a number stands beside the words when the citizen has to answer.
     const news = this.page.waitForResponse((r) => r.url().startsWith(`${API}/api/chat`) && r.request().method() === "GET");
     await this.page.getByRole("button", { name: this.words.back, exact: true }).click();
     this.last = (await (await news).json()).messages.at(-1);
@@ -402,12 +402,8 @@ try {
     }
     await context.close();
   };
-  // The languages run side by side, the ways of one language one after the other.
-  await Promise.all(
-    LANGUAGES.map(async (language) => {
-      for (const way of WAYS) await walk(language, way);
-    })
-  );
+  // One after the other: all of them report the same street light, and a repair settles every open report of one problem.
+  for (const language of LANGUAGES) for (const way of WAYS) await walk(language, way);
   await browser.close();
 } finally {
   server.kill();

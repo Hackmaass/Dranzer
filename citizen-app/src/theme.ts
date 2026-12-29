@@ -3,26 +3,24 @@ import { Platform, StyleSheet } from "react-native";
 const web = Platform.OS === "web";
 /** One family for both scripts. The Android app keeps the phone's own letters. */
 export const bodyFont = web ? "Anek, 'Noto Sans Devanagari', system-ui, sans-serif" : undefined;
-/** What a sign painter would paint: headings and the numbers on the stones. It has one weight, so it is never made bold. */
-export const headingFont = web ? "Yatra, Anek, 'Noto Sans Devanagari', sans-serif" : undefined;
-export const headingWeight = web ? "400" : "700";
 
 /**
- * A district road's kilometre stone: black paint on whitewash, and the yellow of a work helmet.
- * Yellow means "your turn": the button to press, a question, a day that is near. Red is for danger and missed days only,
+ * White, ink, and one blue: the blue is the cap of a district road's kilometre stone and everything that can be pressed.
+ * Yellow means "your turn": a question, a day that is near. Red is for danger and missed days only,
  * green for "you said it is fixed".
  */
 export const color = {
-  canvas: "#E9E5D8",
-  surface: "#FCFAF3",
-  lime: "#F1ECDD",
-  tint: "#DFD8C3",
-  ink: "#14110D",
-  muted: "#544D40",
-  line: "#CFC8B5",
-  control: "#7C7462",
+  canvas: "#F3F5F8",
+  surface: "#FFFFFF",
+  onPaint: "#FFFFFF",
+  tint: "#E6EBF0",
+  ink: "#14284A",
+  paint: "#17427F",
+  paintPressed: "#10325F",
+  muted: "#47546A",
+  line: "#D3DAE4",
+  control: "#6B7688",
   yellow: "#FFB400",
-  yellowPressed: "#E8A200",
   amber: "#6E4300",
   amberTint: "#FFF1C9",
   red: "#B3201E",
@@ -33,8 +31,8 @@ export const color = {
 
 /** Spacing follows 8, type follows 14 / 16 / 20 / 30, every control is at least 48 high. */
 export const ui = StyleSheet.create({
-  h1: { fontFamily: headingFont, fontSize: 34, lineHeight: 44, fontWeight: headingWeight, color: color.ink },
-  h2: { fontFamily: headingFont, fontSize: 23, lineHeight: 33, fontWeight: headingWeight, color: color.ink },
+  h1: { fontFamily: bodyFont, fontSize: 30, lineHeight: 42, fontWeight: "700", color: color.ink },
+  h2: { fontFamily: bodyFont, fontSize: 21, lineHeight: 31, fontWeight: "700", color: color.ink },
   body: { fontFamily: bodyFont, fontSize: 17, lineHeight: 27, color: color.ink },
   strong: { fontFamily: bodyFont, fontSize: 17, lineHeight: 26, fontWeight: "600", color: color.ink },
   small: { fontFamily: bodyFont, fontSize: 15, lineHeight: 23, color: color.muted },

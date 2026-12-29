@@ -3,7 +3,7 @@ import { ScrollView, StyleSheet, Text, View } from "react-native";
 import type { CategoryItem } from "../api/client";
 import { Brand } from "../components/Brand";
 import { districtName, TRANSLATIONS, type AppLanguage } from "../i18n/translations";
-import { color, headingFont, headingWeight } from "../theme";
+import { bodyFont, color } from "../theme";
 
 /** The installed app: whoever has it knows what it is for, so it opens at the form. The browser gets Landing.web.tsx. */
 export function Landing({ language, children }: { language: AppLanguage; onChangeLanguage: (language: AppLanguage) => void; categories: CategoryItem[]; children: React.ReactNode }) {
@@ -22,6 +22,6 @@ export function Landing({ language, children }: { language: AppLanguage; onChang
 
 const styles = StyleSheet.create({
   canvas: { flex: 1, backgroundColor: color.canvas },
-  welcome: { backgroundColor: color.ink, paddingHorizontal: 20, paddingTop: 16, paddingBottom: 28, gap: 14 },
-  title: { fontFamily: headingFont, fontSize: 34, lineHeight: 46, fontWeight: headingWeight, color: color.lime },
+  welcome: { backgroundColor: color.paint, paddingHorizontal: 20, paddingTop: 16, paddingBottom: 28, gap: 14 },
+  title: { fontFamily: bodyFont, fontSize: 30, lineHeight: 42, fontWeight: "700", color: color.onPaint },
 });

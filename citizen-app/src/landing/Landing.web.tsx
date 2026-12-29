@@ -2,7 +2,7 @@ import { MARK, WORD, WORD_BOX } from "./logo";
 import React, { useEffect, useRef, useState } from "react";
 import { Image } from "react-native";
 import type { CategoryItem } from "../api/client";
-import { departmentName, districtName, PROBLEMS, type AppLanguage, type ProblemName } from "../i18n/translations";
+import { departmentName, districtName, PROBLEMS, TRANSLATIONS, type AppLanguage, type ProblemName } from "../i18n/translations";
 import { LANDING, LIMITS, type Part } from "./copy";
 import { useWorld, type Answer, type Wish } from "./useWorld.web";
 import "./landing.css";
@@ -14,23 +14,25 @@ type Props = {
   children: React.ReactNode;
 };
 
+const OFFICERS = "https://nivaran-command-centre.vercel.app";
 const LANGUAGES: Array<[AppLanguage, string]> = [["mr", "मराठी"], ["hi", "हिन्दी"], ["en", "English"]];
 
-/** The front page in a browser: one stone, one street light, five days. The form waits behind one button. */
+/** The front page in a browser: the map of the district, and one complaint on its way. The form waits behind one button. */
 export function Landing({ language, onChangeLanguage, categories, children }: Props) {
   const w = LANDING[language];
   const page = useRef<HTMLDivElement>(null);
   const form = useRef<HTMLDialogElement>(null);
   const [answer, setAnswer] = useState<Answer>("open");
   const [picked, setPicked] = useState<ProblemName>("garbage");
-  const wish = useRef<Wish>({ answer, days: 2, paused: false });
+  const wish = useRef<Wish>({ answer, problem: picked, paused: false });
+  const [left, setLeft] = useState(5);
   const { days, department } = limitOf(picked, categories, language);
   useEffect(() => {
-    Object.assign(wish.current, { answer, days });
-  }, [answer, days]);
-  useWorld(page, language, wish);
+    Object.assign(wish.current, { answer, problem: picked });
+  }, [answer, picked]);
+  useWorld(page, language, wish, setLeft);
 
-  // The person who came looks at the lamp again.
+  // After a while the question comes back.
   useEffect(() => {
     if (answer !== "no") return;
     const timer = setTimeout(() => setAnswer("open"), 5000);
@@ -43,9 +45,22 @@ export function Landing({ language, onChangeLanguage, categories, children }: Pr
   };
 
   return (
-    <div className="ld" ref={page} tabIndex={-1} data-ink="light">
+    <div className="ld" ref={page} tabIndex={-1} lang={language}>
       <div className="ld-stage" aria-hidden="true">
         <canvas />
+        <div className="ld-towns" />
+        <div className="ld-pin" data-closed={answer === "yes" || undefined}>
+          <div>
+            <b key={left}>
+              {answer === "yes" ? <svg viewBox="0 0 24 24" width="30" height="30"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" /></svg> : left}
+              {answer === "yes" ? null : <small>{left === 1 ? w.day : w.days}</small>}
+            </b>
+            <span>
+              <strong>{PROBLEMS.light[language][0]}</strong>
+              {limitOf("light", categories, language).department}
+            </span>
+          </div>
+        </div>
       </div>
 
       <header className="ld-bar">
@@ -60,12 +75,13 @@ export function Landing({ language, onChangeLanguage, categories, children }: Pr
           )}
           <span>{districtName(language)}</span>
         </div>
-        <button type="button" className="ld-go ld-go-small" onClick={open}>{w.tellUs}</button>
         <div className="ld-languages">
           {LANGUAGES.map(([id, name]) => (
             <button key={id} type="button" lang={id} aria-pressed={id === language} onClick={() => onChangeLanguage(id)}>{name}</button>
           ))}
         </div>
+        <a href={OFFICERS}>{w.officers}</a>
+        <button type="button" className="ld-go ld-go-small" onClick={open}>{w.tellUs}</button>
       </header>
 
       <main>
@@ -80,12 +96,13 @@ export function Landing({ language, onChangeLanguage, categories, children }: Pr
         {w.signs.map(([title, text], i) => (
           <section key={i} className="ld-scene" data-scene>
             <div className="ld-text">
+              <div className="ld-way" aria-hidden="true">{w.signs.map((_, n) => <i key={n} data-on={n <= i || undefined} />)}</div>
               <h2>{title}</h2>
               <p aria-live={i === 3 ? "polite" : undefined}>{i < 3 || answer === "open" ? text : answer === "yes" ? w.closed : w.again}</p>
               {i === 3 ? (
                 <div className="ld-answers" data-done={answer !== "open" || undefined}>
-                  <button type="button" className="ld-go" disabled={answer !== "open"} onClick={() => setAnswer("yes")}>{w.yes}</button>
-                  <button type="button" className="ld-no" disabled={answer !== "open"} onClick={() => setAnswer("no")}>{w.no}</button>
+                  <button type="button" className="ld-go" disabled={answer !== "open"} onClick={() => setAnswer("yes")}>{TRANSLATIONS[language].yesFixed}</button>
+                  <button type="button" className="ld-no" disabled={answer !== "open"} onClick={() => setAnswer("no")}>{TRANSLATIONS[language].notFixed}</button>
                 </div>
               ) : null}
             </div>
@@ -104,8 +121,8 @@ export function Landing({ language, onChangeLanguage, categories, children }: Pr
               ))}
             </div>
             <p aria-live="polite">
-              <span className="ld-sr">{`${days} ${days === 1 ? w.day : w.days}. `}</span>
-              {w.goesTo}: <strong key={department}>{department}</strong>
+              <strong className="ld-count" key={picked}>{days} <span>{days === 1 ? w.day : w.days}</span></strong>
+              {w.goesTo}: <strong>{department}</strong>
             </p>
           </div>
         </section>
@@ -129,29 +146,23 @@ export function Landing({ language, onChangeLanguage, categories, children }: Pr
             <button type="button" className="ld-go" onClick={open}>{w.tellUs}</button>
           </div>
           <footer>
-            <p>{w.note}</p>
-            <a href="https://nivaran-command-centre.vercel.app">{w.officers}</a>
+            <p>
+              {w.note} {w.map}: <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>.
+            </p>
+            <a href={OFFICERS}>{w.officers}</a>
           </footer>
         </section>
       </main>
 
       <dialog ref={form} className="ld-form" aria-label={w.tellUs} onClose={() => (wish.current.paused = false)} onClick={(event) => event.target === event.currentTarget && form.current?.close()}>
-        <div className="ld-form-stone">
-          <div className="ld-form-cap">
-            <h2>{w.tellUs}</h2>
-            <button type="button" onClick={() => form.current?.close()} aria-label={w.close}>
-              <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19" stroke="currentColor" strokeWidth="2.6" /></svg>
-            </button>
-          </div>
-          {children}
+        <div className="ld-form-cap">
+          <h2>{w.tellUs}</h2>
+          <button type="button" onClick={() => form.current?.close()} aria-label={w.close}>
+            <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
+          </button>
         </div>
+        {children}
       </dialog>
-      <svg width="0" height="0" className="ld-sr" aria-hidden="true">
-        <filter id="ld-rough" x="-2%" y="-10%" width="104%" height="120%">
-          <feTurbulence type="fractalNoise" baseFrequency="0.018 0.11" numOctaves="3" seed="4" />
-          <feDisplacementMap in="SourceGraphic" scale="16" xChannelSelector="R" yChannelSelector="G" />
-        </filter>
-      </svg>
     </div>
   );
 }
@@ -182,7 +193,7 @@ function useSeen<T extends HTMLElement>() {
   return [spot, seen] as const;
 }
 
-/** A sentence arrives word by word, as if spoken. Then the brush marks what Nivaran took from it. */
+/** A sentence arrives word by word, as if spoken. Then a line shows what Nivaran took from it. */
 function Said({ language, categories }: { language: AppLanguage; categories: CategoryItem[] }) {
   const w = LANDING[language];
   const [turn, setTurn] = useState(0);
@@ -218,15 +229,14 @@ const Marked = ({ label, part, children }: { label: string; part: Part; children
   </span>
 );
 
-/** A name painted on the wall. Whitewash goes over it, the way an old sign is covered. */
+/** A name on a form, and the bar that covers it. */
 function Hiding({ language }: { language: AppLanguage }) {
   const w = LANDING[language];
   const [hidden, setHidden] = useState(false);
   return (
     <section className="ld-hiding">
       <div className="ld-name" data-hidden={hidden || undefined}>
-        <span aria-hidden={hidden}>{w.person}</span>
-        <span className="ld-lime" aria-hidden="true"><i /><i /><i /><i /></span>
+        <div aria-hidden={hidden}>{w.person}</div>
         {hidden ? <span className="ld-sr">{w.hidden}</span> : null}
       </div>
       <div className="ld-aside">

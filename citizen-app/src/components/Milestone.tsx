@@ -1,13 +1,13 @@
 import React from "react";
 import { ImageBackground, StyleSheet, Text, View } from "react-native";
 import { daysUntil, type Stage, type Strings } from "../i18n/translations";
-import { bodyFont, color, headingFont, headingWeight } from "../theme";
+import { bodyFont, color } from "../theme";
 import { Icon } from "./Icon";
 import { Fill } from "./motion";
 
-/** Painted by scripts/landing/bake.mjs, from the same whitewash as the stone on the front page. */
+/** Drawn by scripts/landing/bake.mjs. */
 const CAPS = {
-  black: require("../../assets/stones/black.webp"),
+  blue: require("../../assets/stones/blue.webp"),
   yellow: require("../../assets/stones/yellow.webp"),
   red: require("../../assets/stones/red.webp"),
   green: require("../../assets/stones/green.webp"),
@@ -20,10 +20,10 @@ export function stoneWords(due: string, t: Strings): { big: string; small: strin
   const one = Math.abs(days) === 1;
   return days < 0
     ? { big: `${-days}`, small: one ? t.dayLate : t.daysLate, cap: "red" }
-    : { big: `${days}`, small: one ? t.dayLeft : t.daysLeft, cap: one ? "yellow" : "black" };
+    : { big: `${days}`, small: one ? t.dayLeft : t.daysLeft, cap: one ? "yellow" : "blue" };
 }
 
-/** A painted kilometre stone: how many days are left on the promise. */
+/** A kilometre stone: how many days are left on the promise. */
 export function Stone({ stage, due, t }: { stage: Stage; due: string; t: Strings }) {
   const done = stage === "fixed" || stage === "closed";
   const { big, small, cap } = stoneWords(due, t);
@@ -71,13 +71,13 @@ export function Way({ stage, t, named = false }: { stage: Stage; t: Strings; nam
 const styles = StyleSheet.create({
   stone: { width: 82, height: 110 },
   face: { flex: 1, marginTop: 39, marginBottom: 6, alignItems: "center", justifyContent: "center" },
-  big: { fontFamily: headingFont, fontSize: 38, lineHeight: 39, fontWeight: headingWeight, color: color.ink },
+  big: { fontFamily: bodyFont, fontSize: 38, lineHeight: 39, fontWeight: "700", color: color.ink },
   word: { fontSize: 23, lineHeight: 30 },
   small: { fontFamily: bodyFont, fontSize: 13, lineHeight: 17, fontWeight: "600", color: color.ink, textAlign: "center" },
   way: { flexDirection: "row", gap: 6 },
   step: { flex: 1, gap: 6 },
   bar: { height: 8, borderRadius: 1, backgroundColor: color.line, overflow: "hidden" },
-  done: { height: 8, backgroundColor: color.ink },
+  done: { height: 8, backgroundColor: color.paint },
   name: { fontFamily: bodyFont, fontSize: 14, lineHeight: 20, color: color.muted },
   nameNow: { color: color.ink, fontWeight: "700" },
 });

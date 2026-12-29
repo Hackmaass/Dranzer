@@ -1,6 +1,6 @@
 import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useEffect, useState } from "react";
-import { BackHandler, Modal, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from "react-native";
+import { BackHandler, Modal, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { citizenApi, watchConnection, type CategoryItem } from "./src/api/client";
 import { useChat } from "./src/chat/useChat";
@@ -134,12 +134,12 @@ function Home({
               </Pressable>
             )}
             <Pressable accessibilityRole="button" accessibilityLabel={t.more} onPress={() => setMenu(true)} style={styles.menuButton}>
-              <Icon name="menu" tint={color.lime} />
+              <Icon name="menu" tint={color.onPaint} />
             </Pressable>
           </View>
         </View>
       </View>
-      <View role="main" style={[styles.canvas, WALL]}>
+      <View role="main" style={styles.canvas}>
         {offline ? (
           <View style={styles.banner}>
             <Notice tone="attention">{t.offlineBanner}</Notice>
@@ -222,10 +222,7 @@ function Menu({
   );
 }
 
-/** Anek for reading, Yatra for what a sign painter would paint. */
-const WEB_FONTS: Array<[file: string, range: string, family?: string]> = [
-  ["yatra-latin.woff2", "U+0020-007E, U+00A0-00FF, U+2010-2026", "Yatra"],
-  ["yatra-devanagari.woff2", "U+0900-097F, U+200C-200D, U+25CC", "Yatra"],
+const WEB_FONTS: Array<[file: string, range: string]> = [
   ["anek-latin.woff2", "U+0020-007E, U+00A0-00B6, U+00B8-00FF, U+2010-2026, U+2212"],
   ["anek-devanagari.woff2", "U+0900-097F, U+200C-200D, U+20B9, U+25CC"],
 ];
@@ -233,8 +230,8 @@ const WEB_FONTS: Array<[file: string, range: string, family?: string]> = [
 export default function App() {
   useEffect(() => {
     if (Platform.OS !== "web" || typeof FontFace === "undefined") return;
-    for (const [file, unicodeRange, family] of WEB_FONTS) {
-      const face = new FontFace(family ?? "Anek", `url(/fonts/${file})`, family ? { unicodeRange } : {
+    for (const [file, unicodeRange] of WEB_FONTS) {
+      const face = new FontFace("Anek", `url(/fonts/${file})`, {
         weight: "400 800",
         unicodeRange,
         // Its own metrics leave far more room below than above, so words sat too high in every button.
@@ -255,25 +252,21 @@ export default function App() {
   );
 }
 
-/** Whitewash. The Android app keeps the plain colour. */
-const WALL = Platform.OS === "web" ? ({ backgroundImage: "url(/landing/wall.webp)", backgroundSize: "768px" } as unknown as ViewStyle) : undefined;
-
 const styles = StyleSheet.create({
-  app: { flex: 1, backgroundColor: color.ink },
+  app: { flex: 1, backgroundColor: color.paint },
   beside: { flexDirection: "row-reverse" },
-  side: { width: "38%", maxWidth: 560, borderRightWidth: 2, borderRightColor: color.ink },
+  side: { width: "38%", maxWidth: 560, borderRightWidth: 1, borderRightColor: color.line },
   canvas: { flex: 1, backgroundColor: color.canvas, overflow: "hidden" },
   fill: { flex: 1 },
   hidden: { display: "none" },
-  /* The black cap of the stone. The wall below it is whitewashed. */
-  header: { backgroundColor: color.ink },
+  header: { backgroundColor: color.paint },
   plate: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, paddingLeft: 16, paddingRight: 8, paddingVertical: 8 },
   headerRight: { flexDirection: "row", alignItems: "center", gap: 4 },
-  listButton: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 48, paddingHorizontal: 12, justifyContent: "center", borderRadius: 4, backgroundColor: color.lime },
+  listButton: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 48, paddingHorizontal: 12, justifyContent: "center", borderRadius: 4, backgroundColor: color.onPaint },
   listText: { fontFamily: bodyFont, fontSize: 16, lineHeight: 26, fontWeight: "700", color: color.ink },
   turns: { minWidth: 24, borderRadius: 4, overflow: "hidden", textAlign: "center", backgroundColor: color.yellow, fontFamily: bodyFont, fontSize: 15, lineHeight: 24, fontWeight: "700", color: color.ink },
   menuButton: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
   banner: { width: "100%", maxWidth: 720, alignSelf: "center", paddingHorizontal: 16, paddingTop: 16 },
-  shade: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(8, 7, 5, 0.62)" },
+  shade: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(20, 40, 74, 0.55)" },
   sheet: { position: "absolute", left: 0, right: 0, bottom: 0, width: "100%", maxWidth: 720, marginHorizontal: "auto", backgroundColor: color.surface, borderTopLeftRadius: 4, borderTopRightRadius: 4, padding: 16, paddingBottom: 32, gap: 12 },
 });

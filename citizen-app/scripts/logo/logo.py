@@ -16,7 +16,7 @@ from fontTools.ttLib import TTFont
 from fontTools.varLib.instancer import instantiateVariableFont
 
 FONT = Path(__file__).resolve().parents[2] / "public/fonts/anek-devanagari.woff2"
-INK, LIME, FACE, YELLOW = "#14110D", "#F1ECDD", "#FCFAF3", "#FFB400"
+INK, PAINT, LIME, FACE, YELLOW = "#14284A", "#17427F", "#FFFFFF", "#FFFFFF", "#FFB400"
 
 
 def mark(ink: str, cap: str = YELLOW, face: str | None = None) -> str:
@@ -53,7 +53,7 @@ if __name__ == "__main__":
     letters, end = rest(LIME)
     dark, _ = rest(INK)
     word = f"0 0 {end + 2:.1f} 76"
-    # The front page paints it in the colour of its text, which changes from night to day.
+    # The front page paints it in the colour of its text, which changes from day to evening.
     (Path(__file__).resolve().parents[2] / "src/landing/logo.ts").write_text(
         "// Written by scripts/logo/logo.py. Change it there.\n"
         f"export const MARK = `{mark('currentColor')}`;\nexport const WORD = `{mark('currentColor')}{rest('currentColor')[0]}`;\n"
@@ -64,7 +64,7 @@ if __name__ == "__main__":
         "mark-white": svg(mark("#FFFFFF", cap="none"), "0 0 64 76"),
         "word-light": svg(mark(LIME) + letters, word),
         "word-dark": svg(mark(INK, face=FACE) + dark, word),
-        "tile": svg(f'<path fill="{INK}" d="M0 0h128v128H0z"/><g transform="translate(32.4 26.3) scale(.99)">{mark(LIME)}</g>', "0 0 128 128"),
-        "tile-round": svg(f'<rect width="128" height="128" rx="28" fill="{INK}"/><g transform="translate(23.7 14.9) scale(1.26)">{mark(LIME)}</g>', "0 0 128 128"),
+        "tile": svg(f'<path fill="{PAINT}" d="M0 0h128v128H0z"/><g transform="translate(32.4 26.3) scale(.99)">{mark(LIME)}</g>', "0 0 128 128"),
+        "tile-round": svg(f'<rect width="128" height="128" rx="28" fill="{PAINT}"/><g transform="translate(23.7 14.9) scale(1.26)">{mark(LIME)}</g>', "0 0 128 128"),
     }.items():
         (out / f"{name}.svg").write_text(picture, encoding="utf-8", newline="\n")

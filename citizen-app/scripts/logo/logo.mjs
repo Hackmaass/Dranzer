@@ -9,13 +9,13 @@ const from = path.resolve(process.argv[2]);
 const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const office = path.resolve(app, "../admin-web/public");
 
-const INK = "#14110D";
+const PAINT = "#17427F";
 /** File, width, height, picture, how much of the height it fills, paint behind it. */
 const PICTURES = [
-  [`${app}/assets/icon.png`, 1024, 1024, "mark-light", 0.62, INK],
-  [`${app}/assets/splash-icon.png`, 1024, 1024, "mark-light", 0.46, INK],
+  [`${app}/assets/icon.png`, 1024, 1024, "mark-light", 0.62, PAINT],
+  [`${app}/assets/splash-icon.png`, 1024, 1024, "mark-light", 0.46, PAINT],
   [`${app}/assets/nivaran-logo.png`, 1024, 1024, "tile-round", 1],
-  [`${app}/assets/android-icon-background.png`, 1024, 1024, null, 0, INK],
+  [`${app}/assets/android-icon-background.png`, 1024, 1024, null, 0, PAINT],
   [`${app}/assets/android-icon-foreground.png`, 1024, 1024, "mark-light", 0.46], // Android may cut everything outside the middle two thirds.
   [`${app}/assets/android-icon-monochrome.png`, 1024, 1024, "mark-white", 0.46],
   [`${app}/assets/favicon.png`, 64, 64, "tile-round", 1],

@@ -23,6 +23,6 @@ const styles = StyleSheet.create({
   words: { flexShrink: 1 },
   logo: { width: 34, height: 40 },
   word: { width: 112, height: 40 },
-  name: { fontFamily: bodyFont, fontSize: 20, lineHeight: 26, fontWeight: "700", color: color.lime },
-  place: { fontFamily: bodyFont, fontSize: 14, lineHeight: 22, color: color.lime },
+  name: { fontFamily: bodyFont, fontSize: 20, lineHeight: 26, fontWeight: "700", color: color.onPaint },
+  place: { fontFamily: bodyFont, fontSize: 14, lineHeight: 22, color: color.onPaint },
 });

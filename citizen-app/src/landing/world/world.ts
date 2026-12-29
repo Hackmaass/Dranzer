@@ -1,584 +1,488 @@
 import * as THREE from "three";
-import { clouds, dice } from "./noise";
-import { glow, letters, type Pictures } from "./paint";
-import { KEYS, shotAt, sunAt, type Shot } from "./time";
+import type { ProblemName } from "../../i18n/translations";
+import { shotAt, between, wayAt } from "./tour";
 
-const W = 0.62; // the stone, in metres
-const DEPTH = 0.24;
-const LAMP = { x: 1.3, z: -0.15, tall: 4.1 };
+/** How high the highest hill stands, in units. About 25 times its real height, or the district would look flat. */
+const TOP = 0.46;
+const BASE = -0.17;
+const DEGREE = Math.PI / 180;
 
-export { loadPictures } from "./paint"; // One way in, so three.js arrives only with the picture.
-export type World = ReturnType<typeof createWorld>;
-export type Lettering = { place: string; one: string; many: string };
+/** public/landing/map.json, made by scripts/landing/map.py. Lines are flat lists of x, z in thousandths of a unit. */
+export type MapData = {
+  half: [number, number];
+  reach: number;
+  metres: [low: number, high: number];
+  border: number[];
+  talukas: number[][];
+  rivers: Array<[width: number, line: number[]]>;
+  lakes: number[][];
+  roads: number[][];
+  route: number[];
+  towns: Record<string, { en: string; mr: string; at: [number, number] }>;
+  dots: Array<[x: number, z: number, state: number, problem: ProblemName | ""]>;
+};
+export type Wants = { problem: ProblemName; closed: boolean };
+export type World = Awaited<ReturnType<typeof createWorld>>;
 
-const lerp = THREE.MathUtils.lerp;
-const smooth = THREE.MathUtils.smoothstep;
+const { clamp } = THREE.MathUtils;
+const points = (line: number[]) => Array.from({ length: line.length / 2 }, (_, i) => new THREE.Vector2(line[i * 2] / 1000, line[i * 2 + 1] / 1000));
 
-/** Sky, light and air through one day. The sun's height decides, so evening and morning match by themselves. */
-const SKY: Array<[height: number, zenith: string, horizon: string, fog: string, ambient: number]> = [
-  [-1, "#03050b", "#10131c", "#0a0c12", 0.1],
-  [-0.22, "#070b18", "#1d2030", "#11131c", 0.13],
-  [-0.05, "#1a2440", "#8a4b34", "#3a2c30", 0.32],
-  [0.08, "#41597f", "#e59a58", "#a67a5c", 0.62],
-  [0.3, "#5e88b4", "#ead0a4", "#cdb894", 0.95],
-  [1, "#4f86bd", "#dfe0d2", "#cfcdbc", 1.15],
-];
-const zenith = new THREE.Color();
-const horizon = new THREE.Color();
-const fogged = new THREE.Color();
-const other = new THREE.Color();
-function skyAt(height: number) {
-  let i = 0;
-  while (i < SKY.length - 2 && height > SKY[i + 1][0]) i++;
-  const [a, b] = [SKY[i], SKY[i + 1]];
-  const t = THREE.MathUtils.clamp((height - a[0]) / (b[0] - a[0]), 0, 1);
-  zenith.set(a[1]).lerp(other.set(b[1]), t);
-  horizon.set(a[2]).lerp(other.set(b[2]), t);
-  fogged.set(a[3]).lerp(other.set(b[3]), t);
-  return lerp(a[4], b[4], t);
-}
+/** The colours of the picture are written as they are on the screen, so there is no light or colour space to set. */
+const paint = (hex: string) => {
+  const n = parseInt(hex.slice(1), 16);
+  return new THREE.Vector3((n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255);
+};
 
-/** Adds a few lines to three's own material, so that light, shadow and fog stay correct. */
-function extend(name: string, material: THREE.Material, uniforms: Record<string, THREE.IUniform>, change: (shader: { vertexShader: string; fragmentShader: string }) => void) {
-  material.customProgramCacheKey = () => change.toString() + name;
-  material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms);
-    change(shader);
+/** Height, distance to the border and slope for every point, from the picture that map.py made. */
+async function readRelief(map: MapData) {
+  const picture = new Image();
+  picture.src = "/landing/relief.webp";
+  await picture.decode();
+  const [w, h] = [picture.naturalWidth, picture.naturalHeight];
+  const el = document.createElement("canvas");
+  Object.assign(el, { width: w, height: h });
+  const c = el.getContext("2d", { willReadFrequently: true })!;
+  c.drawImage(picture, 0, 0);
+  const raw = c.getImageData(0, 0, w, h).data;
+  const height = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) height[i] = (raw[i * 4] * 16 + raw[i * 4 + 1] / 17) / 4095;
+  const half = new Uint16Array(w * h * 4);
+  const pack = THREE.DataUtils.toHalfFloat;
+  const [stepX, stepZ] = [(2 * map.half[0]) / (w - 1), (2 * map.half[1]) / (h - 1)];
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      const [l, r] = [height[y * w + Math.max(0, x - 1)], height[y * w + Math.min(w - 1, x + 1)]];
+      const [u, d] = [height[Math.max(0, y - 1) * w + x], height[Math.min(h - 1, y + 1) * w + x]];
+      half.set([pack(height[i]), pack(((raw[i * 4 + 2] - 128) / 127) * map.reach), pack((r - l) / 2 / stepX), pack((d - u) / 2 / stepZ)], i * 4);
+    }
+  const texture = new THREE.DataTexture(half, w, h, THREE.RGBAFormat, THREE.HalfFloatType);
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.generateMipmaps = true;
+  texture.needsUpdate = true;
+  /** The height at a place, in units. */
+  const at = (x: number, z: number) => {
+    const u = clamp((x / map.half[0] / 2 + 0.5) * (w - 1), 0, w - 1.001);
+    const v = clamp((z / map.half[1] / 2 + 0.5) * (h - 1), 0, h - 1.001);
+    const [i, j] = [Math.floor(u), Math.floor(v)];
+    const [s, t] = [u - i, v - j];
+    const row = (n: number) => height[n * w + i] * (1 - s) + height[n * w + i + 1] * s;
+    return (row(j) * (1 - t) + row(j + 1) * t) * TOP;
   };
+  return { texture, at, size: new THREE.Vector2(w, h) };
 }
 
-/** How far a wide brush has come across the stone: 0 nothing, 1 all of it. */
-const BRUSH = `
-  uniform float uWipe;
-  float brushAt(vec2 p) {
-    float row = floor(p.y * 9.0);
-    float r = fract(sin(row * 91.7) * 4375.5);
-    float hair = fract(sin(floor(p.y * 260.0) * 12.98) * 43758.5);
-    return smoothstep(0.0, 0.05, uWipe * 1.5 - p.x - r * 0.36 - hair * 0.05);
+const GROUND = /* glsl */ `
+  uniform sampler2D uMap; uniform vec2 uSize, uHalf; uniform vec3 uSun; uniform float uRise;
+  /* Smooth between the measured points, also from very near. */
+  vec4 relief(vec2 at) {
+    vec2 p = (at / uHalf * 0.5 + 0.5) * (uSize - 1.0);
+    vec2 f = fract(p), i = floor(p) + 0.5;
+    vec2 w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0, w1 = (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0;
+    vec2 w3 = f * f * f / 6.0, w2 = 1.0 - w0 - w1 - w3;
+    vec2 a = w0 + w1, b = w2 + w3, s = (i - 1.0 + w1 / a) / uSize, t = (i + 1.0 + w3 / b) / uSize;
+    return (texture2D(uMap, s) * a.x + texture2D(uMap, vec2(t.x, s.y)) * b.x) * a.y + (texture2D(uMap, vec2(s.x, t.y)) * a.x + texture2D(uMap, t) * b.x) * b.y;
   }`;
 
-export function createWorld(canvas: HTMLCanvasElement, pictures: Pictures, words: Lettering, small: boolean) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFShadowMap;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1;
-
+/** The district as a relief model on the page. The page is the background; only the model and its shadow are drawn. */
+export async function createWorld(canvas: HTMLCanvasElement, small: boolean) {
+  const map: MapData = await (await fetch("/landing/map.json")).json();
+  const relief = await readRelief(map);
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" });
+  renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
   const scene = new THREE.Scene();
-  const fog = new THREE.FogExp2(0x000000, 0.03);
-  scene.fog = fog;
-  const camera = new THREE.PerspectiveCamera(40, 1, 0.05, 220);
-  const time = { value: 0 };
-  const roll = dice(7);
+  const camera = new THREE.PerspectiveCamera(26, 1, 0.5, 80);
 
-  /* The sky */
-  const skyLook = { top: { value: zenith }, low: { value: horizon }, stars: { value: 1 }, warm: { value: 0 }, sun: { value: new THREE.Vector3() } };
-  const sky = new THREE.Mesh(
-    new THREE.SphereGeometry(180, 32, 20),
-    new THREE.ShaderMaterial({
-      side: THREE.BackSide,
-      depthWrite: false,
-      fog: false,
-      uniforms: skyLook,
-      vertexShader: "varying vec3 dir; void main(){ dir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }",
-      fragmentShader: `
-        varying vec3 dir; uniform vec3 top, low, sun; uniform float stars, warm;
-        float hash(vec3 p){ p = fract(p * .3183099 + .1); p *= 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
-        float soft(vec3 x){ vec3 i = floor(x), f = fract(x); f = f*f*(3.-2.*f);
-          return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),
-                     mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z); }
-        void main(){
-          vec3 d = normalize(dir);
-          float up = max(d.y, 0.);
-          vec3 c = mix(low, top, pow(smoothstep(0., .75, up), .55));
-          vec3 q = d / (up + .22) * 1.6;
-          float cloud = smoothstep(.5, .86, soft(q * 1.3) * .6 + soft(q * 3.1) * .28 + soft(q * 7.) * .12);
-          c = mix(c, mix(c * 1.12, low * 1.18, .65), cloud * .55 * smoothstep(.02, .2, up));
-          c += low * warm * .55 * pow(max(dot(d, normalize(vec3(sun.x, .05, -.9))), 0.), 5.) * (1. - up);
-          vec3 g = d * 120., s = floor(g);
-          float seed = hash(s);
-          float star = step(.988, seed) * smoothstep(.16 + .2 * hash(s + 3.), .0, length(fract(g) - .5 - (hash(s + 5.) - .5) * .4)) * (.15 + 1.1 * pow(hash(s + 9.), 3.));
-          c += star * stars * smoothstep(.04, .4, up) * (1. - cloud);
-          gl_FragColor = vec4(c, 1.);
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
+  const shared = {
+    uMap: { value: relief.texture },
+    uSize: { value: relief.size },
+    uHalf: { value: new THREE.Vector2(...map.half) },
+    uSun: { value: new THREE.Vector3() },
+    uRise: { value: 0 },
+    uTime: { value: 0 },
+    /** Lines keep about the same width on the screen, near and far. */
+    uWide: { value: 1 },
+    uPixel: { value: 1 },
+  };
+  type Uniforms = Record<string, THREE.IUniform>;
+  const look = (vertexShader: string, fragmentShader: string, own: Uniforms = {}, more: THREE.ShaderMaterialParameters = {}) =>
+    new THREE.ShaderMaterial({ vertexShader, fragmentShader, uniforms: { ...shared, ...own }, ...more });
+  const over = { transparent: true, depthWrite: false } as const;
+
+  /* The land */
+  const heat = Array.from({ length: 32 }, () => new THREE.Vector2(99, 99));
+  const land = {
+    uHeat: { value: heat },
+    uWarm: { value: 0 },
+    uWave: { value: new THREE.Vector3(0, 0, -1) },
+    uMetres: { value: new THREE.Vector2(...map.metres) },
+  };
+  const [w, h] = map.half.map((v) => v * 2);
+  const ground = new THREE.PlaneGeometry(w, h, small ? 200 : 320, small ? 240 : 384).rotateX(-Math.PI / 2);
+  const spot = ground.attributes.position;
+  for (let i = 0; i < spot.count; i++) spot.setY(i, relief.at(spot.getX(i), spot.getZ(i)));
+  scene.add(
+    new THREE.Mesh(
+      ground,
+      look(
+        /* glsl */ `varying vec2 vAt; uniform float uRise; void main() { vAt = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position.x, position.y * uRise, position.z, 1.0); }`,
+        /* glsl */ `${GROUND}
+        varying vec2 vAt; uniform vec2 uHeat[32]; uniform float uWarm; uniform vec3 uWave; uniform vec2 uMetres;
+        /* "climb" is how many metres one pixel climbs. */
+        float contour(float metres, float climb, float every) { float v = metres / every, wide = max(climb / every, 1e-4); return (1.0 - smoothstep(0.5, 1.3, abs(fract(v - 0.5) - 0.5) / wide)) * smoothstep(0.42, 0.12, wide) * smoothstep(0.0012, 0.006, wide); }
+        void main() {
+          vec4 here = relief(vAt);
+          float edge = fwidth(here.y), whole = smoothstep(-0.003 - edge, -0.003 + edge, here.y);
+          if (whole < 0.02) discard;
+          float high = here.x;
+          vec3 normal = normalize(vec3(-here.z * ${TOP} * uRise, 1.0, -here.w * ${TOP} * uRise));
+          /* Greens in the river plain, warm on the hills */
+          vec3 tone = mix(vec3(0.835, 0.905, 0.868), vec3(0.945, 0.946, 0.895), smoothstep(0.1, 0.42, high));
+          tone = mix(tone, vec3(0.976, 0.900, 0.815), smoothstep(0.42, 0.72, high));
+          tone = mix(tone, vec3(0.953, 0.815, 0.745), smoothstep(0.72, 1.0, high));
+          float lit = dot(normal, uSun) / uSun.y;
+          /* Hills throw a soft shadow */
+          float free = 1.0;
+          for (int i = 1; i <= ${small ? 7 : 14}; i++) {
+            float far = float(i) * ${small ? "0.055" : "0.028"};
+            float there = texture2D(uMap, ((vAt + uSun.xz / uSun.y * far) / uHalf * 0.5 + 0.5)).x;
+            free = min(free, 1.0 - smoothstep(0.0, 0.05, (there - high) * ${TOP} * uRise - far * 0.62));
+          }
+          float deep = clamp((textureLod(uMap, vAt / uHalf * 0.5 + 0.5, 4.5).x - high) * 3.4 * uRise, -0.5, 0.6);
+          float shade = clamp((1.0 - lit) * 0.95 + (1.0 - free) * 0.32 + deep * 0.42, 0.0, 1.0);
+          vec3 color = mix(tone, tone * vec3(0.52, 0.61, 0.83), shade);
+          color += vec3(1.0, 0.965, 0.90) * clamp(lit - 1.0, 0.0, 0.6) * 0.22;
+          float metres = mix(uMetres.x, uMetres.y, high);
+          float climb = (abs(dot(here.zw, dFdx(vAt))) + abs(dot(here.zw, dFdy(vAt)))) * (uMetres.y - uMetres.x);
+          color = mix(color, vec3(0.30, 0.42, 0.62), (contour(metres, climb, 20.0) * 0.17 + contour(metres, climb, 100.0) * 0.2) * uRise);
+          /* Where the complaints of one kind are */
+          float warm = 0.0;
+          for (int i = 0; i < 32; i++) { vec2 d = vAt - uHeat[i]; warm += exp(-dot(d, d) * 5.5); }
+          warm = 1.0 - exp(-warm * 0.85);
+          vec3 glow = mix(vec3(1.0, 0.86, 0.50), vec3(0.98, 0.55, 0.30), smoothstep(0.35, 0.95, warm));
+          color = mix(color, glow * mix(1.0, 0.74, shade), smoothstep(0.12, 0.8, warm) * 0.82 * uWarm);
+          /* The good news travels */
+          float from = distance(vAt, uWave.xy);
+          float ring = exp(-pow((from - uWave.z) / 0.16, 2.0)) + 0.35 * smoothstep(1.6, 0.0, uWave.z - from) * step(from, uWave.z);
+          color = mix(color, vec3(0.42, 0.78, 0.56), clamp(ring, 0.0, 1.0) * 0.75 * smoothstep(10.0, 5.0, uWave.z) * step(0.0, uWave.z));
+          gl_FragColor = vec4(color, whole);
         }`,
-    })
+        land,
+        { alphaToCoverage: true }
+      )
+    )
   );
-  scene.add(sky);
 
-  /* Light */
-  const ambient = new THREE.HemisphereLight(0xffffff, 0x6b4f38, 1);
-  const sun = new THREE.DirectionalLight(0xffffff, 0);
-  sun.castShadow = true;
-  sun.shadow.mapSize.setScalar(small ? 1024 : 2048);
-  Object.assign(sun.shadow.camera, { left: -4, right: 4, top: 4.5, bottom: -2, near: 1, far: 26 });
-  sun.shadow.bias = -0.0004;
-  sun.shadow.normalBias = 0.012;
-  sun.shadow.radius = 3;
-  const moon = new THREE.DirectionalLight(0x8fa6d8, 0);
-  moon.position.set(-5, 4, -5);
-  const torch = new THREE.SpotLight(0xffe2b0, 0, 14, 0.3, 0.85, 1.4);
-  torch.castShadow = true;
-  torch.shadow.mapSize.setScalar(small ? 512 : 1024);
-  torch.shadow.bias = -0.0008;
-  torch.shadow.camera.near = 0.3;
-  const lamp = new THREE.SpotLight(0xffc27c, 0, 16, 0.92, 0.8, 1.25);
-  lamp.castShadow = true;
-  lamp.shadow.mapSize.setScalar(small ? 512 : 1024);
-  lamp.shadow.bias = -0.0006;
-  lamp.shadow.radius = 4;
-  scene.add(ambient, sun, sun.target, moon, torch, torch.target, lamp, lamp.target);
-
-  /* The ground */
-  const { soil: soilMap, "soil-relief": soilBump, tar } = pictures;
-  soilMap.repeat.set(26, 26);
-  soilBump.repeat.set(26, 26);
-  const lumps = clouds(2, 6, 4);
-  const heightAt = (x: number, z: number) => (lumps(x / 9 + 0.5, z / 9 + 0.5) - 0.5) * 0.22 * smooth(Math.hypot(x, z), 0.35, 2.4) * (1 - smooth(x, 1.9, 2.5));
-  const groundShape = new THREE.PlaneGeometry(52, 52, small ? 130 : 260, small ? 130 : 260).rotateX(-Math.PI / 2);
-  const spots = groundShape.attributes.position;
-  for (let i = 0; i < spots.count; i++) spots.setY(i, heightAt(spots.getX(i), spots.getZ(i)));
-  groundShape.computeVertexNormals();
-  const ground = new THREE.Mesh(groundShape, new THREE.MeshStandardMaterial({ map: soilMap, bumpMap: soilBump, bumpScale: 5, roughness: 1 }));
-  ground.receiveShadow = true;
-  const far = new THREE.Mesh(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x6b5138, roughness: 1 }));
-  far.position.y = -0.2;
-  scene.add(ground, far);
-
-  tar.repeat.set(3, 60);
-  const roadShape = new THREE.PlaneGeometry(6.4, 160, 24, 900).rotateX(-Math.PI / 2);
-  const edges = roadShape.attributes.position;
-  for (let i = 0; i < edges.count; i++) {
-    const x = edges.getX(i);
-    if (x < -3.1) edges.setX(i, x + (lumps(0.1, edges.getZ(i) / 3) - 0.5) * 0.34);
-    edges.setY(i, 0.035 - (x / 3.2) ** 2 * 0.03 - (x < -3.1 ? 0.05 : 0));
-  }
-  roadShape.computeVertexNormals();
-  const road = new THREE.Mesh(roadShape, new THREE.MeshStandardMaterial({ map: tar, bumpMap: tar, bumpScale: 1.6, roughness: 0.82 }));
-  road.position.set(5.6, 0, -60);
-  road.receiveShadow = true;
-  scene.add(road);
-  const lineShape = new THREE.PlaneGeometry(0.11, 2.6).rotateX(-Math.PI / 2);
-  const lines = new THREE.InstancedMesh(lineShape, new THREE.MeshStandardMaterial({ color: 0xb9b6a8, roughness: 0.9 }), 26);
-  const at = new THREE.Object3D();
-  for (let i = 0; i < 26; i++) {
-    at.position.set(5.6, 0.042, 3 - i * 5.2);
-    at.updateMatrix();
-    lines.setMatrixAt(i, at.matrix);
-  }
-  scene.add(lines);
-
-  /* Pebbles */
-  const pebbleShape = new THREE.SphereGeometry(1, 11, 8);
-  const corners = pebbleShape.attributes.position;
-  const bent = clouds(61, 4, 2);
-  for (let i = 0; i < corners.count; i++) {
-    const [x, y, z] = [corners.getX(i), corners.getY(i), corners.getZ(i)];
-    const k = 0.62 + bent(x * 0.35 + 0.5 + y * 0.12, z * 0.35 + y * 0.2 + 0.5) * 0.76;
-    corners.setXYZ(i, x * k, y * k * 0.62, z * k);
-  }
-  pebbleShape.computeVertexNormals();
-  const pebbleCount = small ? 900 : 2600;
-  const pebbles = new THREE.InstancedMesh(pebbleShape, new THREE.MeshStandardMaterial({ roughness: 0.95, bumpMap: soilBump, bumpScale: 2 }), pebbleCount);
-  const shade = new THREE.Color();
-  for (let i = 0; i < pebbleCount; i++) {
-    const near = roll() < 0.6;
-    const x = near ? (roll() - 0.5) * 4.4 : -9 + roll() * 11;
-    const z = near ? (roll() - 0.4) * 3.4 : -12 + roll() * 14;
-    const size = 0.005 + roll() ** 7 * 0.05;
-    at.position.set(x, heightAt(x, z) + size * 0.2, z);
-    at.rotation.set(roll(), roll() * 6, roll());
-    at.scale.set(size * (0.8 + roll() * 0.6), size, size);
-    at.updateMatrix();
-    if (Math.abs(x) < 0.5 && Math.abs(z) < 0.3) at.matrix.makeScale(0, 0, 0);
-    pebbles.setMatrixAt(i, at.matrix);
-    pebbles.setColorAt(i, shade.setHSL(0.07 + roll() * 0.03, 0.1 + roll() * 0.16, 0.15 + roll() * 0.2));
-  }
-  pebbles.castShadow = pebbles.receiveShadow = true;
-  scene.add(pebbles);
-
-  /* Dry grass */
-  const blade = new THREE.PlaneGeometry(1, 1, 1, 4).translate(0, 0.5, 0);
-  const tips = blade.attributes.position;
-  for (let i = 0; i < tips.count; i++) {
-    const y = tips.getY(i);
-    tips.setXYZ(i, tips.getX(i) * (1 - y * 0.92), y, y * y * 0.42);
-  }
-  blade.computeVertexNormals();
-  const bladeCount = small ? 4200 : 15000;
-  const grassLook = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.9 });
-  extend("grass", grassLook, { uTime: time }, (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nuniform float uTime;")
-      .replace(
-        "#include <begin_vertex>",
-        `#include <begin_vertex>
-        vec3 root = instanceMatrix[3].xyz;
-        float gust = sin(uTime * 1.3 + root.x * 1.1 + root.z * .7) * .6 + sin(uTime * 3.1 + root.x * 5.) * .25;
-        transformed.z += gust * position.y * position.y * .22;`
-      );
+  /* The cut side of the model, and its shadow on the page */
+  const rim = points(map.border);
+  const wall = new THREE.BufferGeometry();
+  const sides: number[] = [];
+  const faces: number[] = [];
+  rim.forEach((p, i) => {
+    sides.push(p.x, relief.at(p.x, p.y), p.y, p.x, BASE, p.y);
+    if (i) faces.push(i * 2 - 2, i * 2 - 1, i * 2, i * 2, i * 2 - 1, i * 2 + 1);
   });
-  const grass = new THREE.InstancedMesh(blade, grassLook, bladeCount);
-  const closeEyes = KEYS.filter((k) => k.eye[2] < 3).flatMap((k) => [k.eye, k.eye.map((n) => n * 1.32)]);
-  let tuft = { x: 0, z: 0, tall: 0.2, dry: 0.5 };
-  for (let i = 0; i < bladeCount; i++) {
-    if (i % 26 === 0) {
-      const kind = roll();
-      if (kind < 0.13) {
-        // Around the foot of the stone and of the lamp, where nobody cuts it.
-        const a = roll() * Math.PI * 2;
-        const foot = roll() < 0.75;
-        tuft = { x: (foot ? 0 : LAMP.x) + Math.cos(a) * (foot ? 0.52 : 0.16), z: (foot ? 0 : LAMP.z) + Math.sin(a) * (foot ? 0.31 : 0.16), tall: 0.08 + roll() * 0.15, dry: roll() };
-      } else {
-        const z = 1.9 - roll() ** 1.5 * 20;
-        tuft = { x: 1.7 - roll() ** 0.8 * (5 + Math.max(0, -z) * 0.9), z, tall: 0.1 + roll() * 0.3, dry: roll() };
-        if (Math.abs(tuft.x) < 0.62 && tuft.z > -0.1) tuft.tall *= 0.35;
-      }
-    }
-    const x = tuft.x + (roll() - 0.5) * 0.16;
-    const z = tuft.z + (roll() - 0.5) * 0.16;
-    at.position.set(x, heightAt(x, z) - 0.01, z);
-    at.rotation.set(0, roll() * 6.3, 0);
-    const tall = tuft.tall * (0.5 + roll() * 0.8);
-    at.scale.set(0.005 + roll() * 0.007, tall, tall);
-    at.updateMatrix();
-    // Nothing grows through the stone, and no blade stands right before the camera.
-    const near = Math.min(...closeEyes.map((e) => Math.hypot(e[0] - x, e[2] - z)));
-    if ((Math.abs(x) < 0.45 && Math.abs(z) < 0.24) || near < 1.15) at.matrix.makeScale(0, 0, 0);
-    grass.setMatrixAt(i, at.matrix);
-    grass.setColorAt(i, shade.setHSL(lerp(0.19, 0.115, tuft.dry), lerp(0.36, 0.42, roll()), lerp(0.2, 0.46, roll() * 0.6 + tuft.dry * 0.4)));
-  }
-  grass.castShadow = grass.receiveShadow = true;
-  scene.add(grass);
+  wall.setAttribute("position", new THREE.Float32BufferAttribute(sides, 3)).setIndex(faces);
+  scene.add(
+    new THREE.Mesh(
+      wall,
+      look(
+        /* glsl */ `varying vec3 vAt; uniform float uRise; void main() { vAt = vec3(position.x, position.y > 0.0 ? position.y * uRise : position.y, position.z); gl_Position = projectionMatrix * modelViewMatrix * vec4(vAt, 1.0); }`,
+        /* glsl */ `varying vec3 vAt;
+        void main() {
+          vec3 n = normalize(cross(dFdx(vAt), dFdy(vAt)));
+          float light = 0.5 + 0.5 * dot(n.xz, normalize(vec2(-0.75, 0.65)));
+          vec3 color = mix(vec3(0.60, 0.68, 0.82), vec3(0.86, 0.90, 0.955), light);
+          gl_FragColor = vec4(mix(color, vec3(0.93, 0.95, 0.98), smoothstep(0.22, ${BASE}, vAt.y) * 0.6), 1.0);
+        }`,
+        {},
+        { side: THREE.DoubleSide }
+      )
+    )
+  );
+  const under = new THREE.Mesh(
+    new THREE.PlaneGeometry(w + 2, h + 2).rotateX(-Math.PI / 2).translate(0, BASE - 0.01, 0),
+    look(
+      /* glsl */ `varying vec2 vAt; void main() { vAt = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      /* glsl */ `uniform sampler2D uMap; uniform vec2 uHalf; varying vec2 vAt;
+      float near(vec2 at) { return texture2D(uMap, at / uHalf * 0.5 + 0.5, 2.0).y; }
+      void main() {
+        float wide = smoothstep(-0.58, 0.25, near(vAt - vec2(0.14, 0.16))), tight = smoothstep(-0.16, 0.06, near(vAt - vec2(0.03, 0.04)));
+        gl_FragColor = vec4(0.078, 0.157, 0.29, wide * wide * 0.26 + tight * 0.16);
+      }`,
+      {},
+      over
+    )
+  );
+  under.renderOrder = -1;
+  scene.add(under);
 
-  /* Trees and lights far away */
-  const trees = [[-36, 9, 0], [-62, 15, 0.37]].map(([z, tall, turn]) => {
-    const cut = pictures.trees.clone();
-    cut.offset.x = turn;
-    const row = new THREE.Mesh(new THREE.PlaneGeometry(150, tall), new THREE.MeshLambertMaterial({ color: 0x2c3018, alphaMap: cut, transparent: true, depthWrite: false }));
-    row.position.set(-14, tall / 2 - 0.4, z);
-    scene.add(row);
-    return row;
-  });
-
-  const spark = glow();
-  const village = new THREE.BufferGeometry();
-  village.setAttribute("position", new THREE.Float32BufferAttribute(Array.from({ length: 34 }, () => [-52 + roll() * 70, 0.6 + roll() * 2.2, -33 + roll() * 2]).flat(), 3));
-  const windows = new THREE.Points(village, new THREE.PointsMaterial({ map: spark, color: 0xffb867, size: 1.1, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
-  scene.add(windows);
-
-  /* The stone */
-  const stone = new THREE.Group();
-  const outline = new THREE.Shape();
-  outline.moveTo(-W / 2, 0);
-  outline.lineTo(-W / 2, 1 - W / 2);
-  outline.absarc(0, 1 - W / 2, W / 2, Math.PI, 0, true);
-  outline.lineTo(W / 2, 0);
-  const bevel = 0.022;
-  const slab = new THREE.ExtrudeGeometry(outline, { depth: DEPTH - bevel * 2, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelOffset: -bevel, bevelSegments: 5, curveSegments: 48 });
-  slab.translate(0, 0, -DEPTH / 2 + bevel);
-  const place = slab.attributes.position;
-  const facing = slab.attributes.normal;
-  for (let i = 0; i < place.count; i++) {
-    const side = Math.abs(facing.getZ(i)) < 0.5;
-    slab.attributes.uv.setXY(i, side ? 0.5 + place.getZ(i) / W : 0.5 + place.getX(i) / W, place.getY(i));
-  }
-  const capLook = { uCap: { value: pictures["stone-cap"] }, uBefore: { value: new THREE.Color("#0c0b0a") }, uAfter: { value: new THREE.Color("#0c0b0a") }, uWipe: { value: 1 } };
-  const stoneLook = new THREE.MeshStandardMaterial({ map: pictures.stone, bumpMap: pictures["stone-relief"], bumpScale: 2.4, roughness: 0.88 });
-  extend("stone", stoneLook, capLook, (shader) => {
-    shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", `#include <common>\nuniform sampler2D uCap; uniform vec3 uBefore, uAfter;${BRUSH}`)
-      .replace(
-        "#include <map_fragment>",
-        `#include <map_fragment>
-        vec3 capPaint = mix(uBefore, uAfter, brushAt(vMapUv));
-        diffuseColor.rgb = mix(diffuseColor.rgb, capPaint + diffuseColor.rgb * .035, texture2D(uCap, vMapUv).r);`
-      );
-  });
-  const body = new THREE.Mesh(slab, stoneLook);
-  body.position.y = 0.05;
-  const foot = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.14, 0.46, 1, 1, 1), new THREE.MeshStandardMaterial({ color: 0xb4ad9c, bumpMap: soilBump, bumpScale: 3, roughness: 1 }));
-  foot.position.y = 0.0;
-  for (const part of [body, foot]) part.castShadow = part.receiveShadow = true;
-  stone.add(body, foot);
-  stone.rotation.set(-0.012, -0.16, 0.018); // Nobody ever set one perfectly straight.
-  scene.add(stone);
-
-  const sign = (text: THREE.Texture | null, wipe: THREE.IUniform, coming: boolean) => {
-    const look = new THREE.MeshStandardMaterial({ map: text, transparent: true, roughness: 0.75, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
-    extend(coming ? "new" : "old", look, { uWipe: wipe }, (shader) => {
-      shader.fragmentShader = shader.fragmentShader
-        .replace("#include <common>", `#include <common>${BRUSH}`)
-        .replace("#include <map_fragment>", `#include <map_fragment>\ndiffuseColor.a *= ${coming ? "brushAt(vMapUv)" : "1. - brushAt(vMapUv)"};`);
-    });
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(W, 1), look);
-    mesh.position.set(0, 0.55, DEPTH / 2 + 0.0015);
-    mesh.receiveShadow = true;
-    stone.add(mesh);
-    return look;
-  };
-  const font = (size: number) => `400 ${size}px Yatra, Anek, sans-serif`;
-  const always = { value: 1 };
-  const nameText = () =>
-    letters(pictures["stone-wear"], (c, w, h) => {
-      c.fillStyle = "#ece8da";
-      c.textAlign = "center";
-      c.font = font(118);
-      c.fillText(words.place, w / 2, h * 0.232);
-    });
-  const nameLook = sign(nameText(), always, true);
-  const faces = new Map<string, THREE.Texture>();
-  const face = (n: number | "done") => {
-    const key = String(n);
-    let made = faces.get(key);
-    if (!made) {
-      made = letters(pictures["stone-wear"], (c, w, h) => {
-        c.fillStyle = c.strokeStyle = "#12100e";
-        c.textAlign = "center";
-        if (n === "done") {
-          c.lineWidth = 64;
-          c.lineCap = "butt";
-          c.lineJoin = "miter";
-          c.beginPath();
-          c.moveTo(w * 0.24, h * 0.56);
-          c.lineTo(w * 0.42, h * 0.68);
-          c.lineTo(w * 0.77, h * 0.41);
-          c.stroke();
-          return;
-        }
-        c.font = font(430);
-        c.fillText(String(n), w / 2, h * 0.665);
-        c.font = font(112);
-        c.fillText(n === 1 ? words.one : words.many, w / 2, h * 0.815);
+  /** A flat band along a line on the ground. "along" is the way from its start, "side" goes from -1 to 1 across it. */
+  const band = (all: Array<[width: number, line: THREE.Vector2[]]>, lift: number, own: Uniforms, fragment: string, order: number) => {
+    const [place, out, along, index]: number[][] = [[], [], [], []];
+    for (const [width, raw] of all) {
+      // Short steps, so the band follows the hills.
+      const line = raw.flatMap((p, i) => {
+        if (!i) return [p];
+        const steps = Math.max(1, Math.ceil(p.distanceTo(raw[i - 1]) / 0.035));
+        return Array.from({ length: steps }, (_, n) => raw[i - 1].clone().lerp(p, (n + 1) / steps));
       });
-      faces.set(key, made);
+      let gone = 0;
+      line.forEach((p, i) => {
+        const [a, b] = [line[Math.max(0, i - 1)], line[Math.min(line.length - 1, i + 1)]];
+        const across = new THREE.Vector2(-(b.y - a.y), b.x - a.x).normalize();
+        if (i) gone += p.distanceTo(line[i - 1]);
+        for (const side of [-1, 1]) {
+          const n = place.length / 3;
+          place.push(p.x, relief.at(p.x, p.y), p.y);
+          out.push(across.x * width * side, across.y * width * side, side);
+          along.push(gone);
+          if (i && side === 1) index.push(n - 3, n - 1, n - 2, n - 2, n - 1, n);
+        }
+      });
     }
-    return made;
+    const shape = new THREE.BufferGeometry();
+    shape.setAttribute("position", new THREE.Float32BufferAttribute(place, 3)).setAttribute("out3", new THREE.Float32BufferAttribute(out, 3)).setAttribute("along", new THREE.Float32BufferAttribute(along, 1)).setIndex(index);
+    const mesh = new THREE.Mesh(
+      shape,
+      look(
+        /* glsl */ `attribute vec3 out3; attribute float along; uniform float uRise, uWide; varying float vAlong, vSide;
+        void main() { vAlong = along; vSide = out3.z; vec4 at = modelViewMatrix * vec4(position.x + out3.x * uWide, position.y * uRise + ${lift.toFixed(4)}, position.z + out3.y * uWide, 1.0); at.xyz *= 0.995; gl_Position = projectionMatrix * at; }`,
+        `varying float vAlong, vSide; uniform float uTime; float soft() { float wide = fwidth(vSide); return 1.0 - smoothstep(1.0 - 1.5 * wide, 1.0, abs(vSide)); }\n${fragment}`,
+        own,
+        { ...over, side: THREE.DoubleSide }
+      )
+    );
+    mesh.renderOrder = order;
+    scene.add(mesh);
+    return mesh;
   };
-  const wipe = { value: 1 };
-  let shown: number | "done" = 5;
-  const oldFace = sign(face(5), wipe, false);
-  const newFace = sign(face(5), wipe, true);
-  /** The same stone in another language. */
-  const say = (next: Lettering) => {
-    words = next;
-    nameLook.map?.dispose();
-    nameLook.map = nameText();
-    faces.forEach((t) => t.dispose());
-    faces.clear();
-    oldFace.map = newFace.map = face(shown);
-  };
-  const paintNumber = (n: number | "done") => {
-    if (n === shown) return;
-    oldFace.map = face(shown);
-    newFace.map = face(n);
-    shown = n;
-    wipe.value = 0;
-  };
-  const paintCap = (hex: string) => {
-    other.set(hex);
-    if (capLook.uAfter.value.equals(other)) return;
-    capLook.uBefore.value.copy(capLook.uAfter.value);
-    capLook.uAfter.value.copy(other);
-    capLook.uWipe.value = 0;
-  };
-
-  /* The lamps along the road. The first one is ours. */
-  const steel = new THREE.MeshStandardMaterial({ color: 0x74736c, roughness: 0.6, metalness: 0.55, bumpMap: soilBump, bumpScale: 0.6 });
-  const makeLamp = () => {
-    const g = new THREE.Group();
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.062, LAMP.tall, 16).translate(0, LAMP.tall / 2, 0), steel);
-    const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(0, LAMP.tall - 0.03, 0), new THREE.Vector3(-0.05, LAMP.tall + 0.32, 0.12), new THREE.Vector3(-0.72, LAMP.tall + 0.36, 0.52));
-    const arm = new THREE.Mesh(new THREE.TubeGeometry(curve, 16, 0.026, 10), steel);
-    const head = new THREE.Group();
-    head.position.set(-0.84, LAMP.tall + 0.35, 0.59);
-    head.rotation.y = Math.atan2(-0.72, 0.52) + Math.PI / 2;
-    const hood = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2).scale(0.27, 0.1, 0.125), steel);
-    const bulbLook = new THREE.MeshBasicMaterial({ color: 0x1a1917 });
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2).scale(0.23, 0.05, 0.1), bulbLook);
-    head.add(hood, bulb);
-    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: spark, color: 0xffb060, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
-    halo.scale.setScalar(2.2);
-    halo.position.copy(head.position).y -= 0.05;
-    g.add(pole, arm, head, halo);
-    for (const part of [pole, arm, hood]) part.castShadow = true;
-    g.position.set(LAMP.x, 0, LAMP.z);
-    scene.add(g);
-    return { g, bulbLook, halo };
-  };
-  const ours = makeLamp();
-  const others = Array.from({ length: small ? 4 : 6 }, (_, i) => {
-    const one = makeLamp();
-    one.g.position.z = LAMP.z - 13 * (i + 1);
-    const pool = new THREE.Mesh(new THREE.PlaneGeometry(9, 9).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: spark, color: 0xb06a28, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-    pool.position.set(LAMP.x + 0.4, 0.09, one.g.position.z + 0.6);
-    scene.add(pool);
-    return { ...one, pool };
+  const flow = { uDrawn: { value: 0 } };
+  const wet = /* glsl */ `uniform float uDrawn;
+    void main() {
+      float run = fract(vAlong * 0.55 - uTime * 0.16);
+      float light = smoothstep(0.0, 0.5, run) * smoothstep(1.0, 0.86, run);
+      gl_FragColor = vec4(mix(vec3(0.16, 0.42, 0.76), vec3(0.52, 0.78, 0.97), light * 0.85), soft() * smoothstep(uDrawn, uDrawn - 0.4, vAlong));
+    }`;
+  band(map.talukas.map((line) => [0.0095, points(line)]), 0.004, {}, `void main() { gl_FragColor = vec4(1.0, 1.0, 1.0, soft() * 0.92); }`, 1);
+  band([[0.0085, rim]], 0.006, {}, `void main() { gl_FragColor = vec4(1.0, 1.0, 1.0, soft()); }`, 4);
+  const quiet = { uShow: { value: 0 } };
+  band(map.roads.map((line) => [0.007, points(line)]), 0.004, quiet, `uniform float uShow; void main() { gl_FragColor = vec4(0.42, 0.47, 0.58, soft() * 0.5 * uShow); }`, 2);
+  band(map.rivers.map(([width, line]) => [0.006 + width * 0.0042, points(line)]), 0.005, flow, wet, 3);
+  const lakes = map.lakes.map((line) => {
+    const flat = new THREE.ShapeGeometry(new THREE.Shape(points(line)));
+    const p = flat.attributes.position;
+    for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i), relief.at(p.getX(i), p.getY(i)), p.getY(i));
+    return flat;
   });
-  const headAt = new THREE.Vector3(LAMP.x - 0.84, LAMP.tall + 0.28, LAMP.z + 0.59);
-  lamp.position.copy(headAt).z += 0.75; // A little in front of its glass, or the painted face stays dark.
-  lamp.target.position.set(0.18, 0, 0.35);
-
-  const beam = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.12, 2.5, LAMP.tall + 0.2, 48, 1, true).translate(0, -(LAMP.tall + 0.2) / 2, 0),
-    new THREE.ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
-      uniforms: { power: { value: 0 }, uTime: time },
-      vertexShader: "varying vec2 vUv; varying vec3 n; varying vec3 v; void main(){ vUv = uv; vec4 p = modelViewMatrix * vec4(position,1.); n = normalMatrix * normal; v = -p.xyz; gl_Position = projectionMatrix * p; }",
-      fragmentShader: "varying vec2 vUv; varying vec3 n; varying vec3 v; uniform float power; void main(){ float f = abs(dot(normalize(n), normalize(v))); gl_FragColor = vec4(vec3(1., .66, .32) * pow(f, 2.6) * pow(vUv.y, 2.2) * power, 1.); }",
-    })
+  const lake = look(
+    /* glsl */ `uniform float uRise; void main() { vec4 at = modelViewMatrix * vec4(position.x, position.y * uRise + 0.004, position.z, 1.0); at.xyz *= 0.995; gl_Position = projectionMatrix * at; }`,
+    /* glsl */ `uniform float uDrawn; void main() { gl_FragColor = vec4(0.24, 0.52, 0.84, min(1.0, uDrawn)); }`,
+    flow,
+    { ...over, side: THREE.DoubleSide }
   );
-  beam.position.copy(headAt);
-  scene.add(beam);
+  for (const shape of lakes) scene.add(Object.assign(new THREE.Mesh(shape, lake), { renderOrder: 3 }));
 
-  /* The ladder of the person who came. */
-  const ladder = new THREE.Group();
-  const wood = new THREE.MeshStandardMaterial({ color: 0x9a7440, roughness: 0.8, bumpMap: soilBump, bumpScale: 1 });
-  for (const x of [-0.17, 0.17]) ladder.add(new THREE.Mesh(new THREE.BoxGeometry(0.045, 3.9, 0.028).translate(x, 1.95, 0), wood));
-  for (let i = 0; i < 12; i++) ladder.add(new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.34, 8).rotateZ(Math.PI / 2).translate(0, 0.28 + i * 0.31, 0), wood));
-  ladder.traverse((part) => (part.castShadow = true));
-  ladder.position.set(LAMP.x - 0.35, 0, LAMP.z + 0.95);
-  ladder.rotation.set(-0.23, 0.32, 0, "YXZ");
-  scene.add(ladder);
-
-  /* The helmet is left on the stone while the work goes on. */
-  const helmet = new THREE.Group();
-  const shell = new THREE.MeshStandardMaterial({ color: 0xf0a800, roughness: 0.38 });
-  const dome = new THREE.SphereGeometry(1, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2);
-  helmet.add(
-    new THREE.Mesh(dome.clone().scale(0.115, 0.1, 0.14), shell),
-    new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.09, 32).scale(0.135, 0.1, 0.172).translate(0, 0.004, 0.012), shell),
-    ...[-0.045, 0, 0.045].map((x) => new THREE.Mesh(dome.clone().scale(0.011, 0.108 - Math.abs(x) * 0.12, 0.146).translate(x, 0, 0), shell))
+  /* The way of the complaint: through the air to the office, and back by road */
+  const place = (town: string) => new THREE.Vector2(...map.towns[town].at).divideScalar(1000);
+  const [office, home] = [place("Nanded"), place("Kinwat")];
+  const road = points(map.route);
+  road[0].copy(office);
+  road[road.length - 1].copy(home);
+  const miles = [0];
+  for (let i = 1; i < road.length; i++) miles.push(miles[i - 1] + road[i].distanceTo(road[i - 1]));
+  const length = miles[miles.length - 1];
+  const onRoad = (share: number) => {
+    const way = clamp(share, 0, 1) * length;
+    const i = Math.max(1, miles.findIndex((m) => m >= way));
+    return road[i - 1].clone().lerp(road[i], (way - miles[i - 1]) / Math.max(1e-6, miles[i] - miles[i - 1]));
+  };
+  const air = (share: number) => {
+    const p = home.clone().lerp(office, share);
+    const foot = relief.at(home.x, home.y) * (1 - share) + relief.at(office.x, office.y) * share;
+    return new THREE.Vector3(p.x, foot + Math.sin(share * Math.PI) * 1.25, p.y);
+  };
+  const drive = { uGone: { value: 0 }, uShow: { value: 0 } };
+  band([[0.021, road]], 0.008, drive, `uniform float uGone, uShow; void main() { float gone = step(vAlong, uGone); float core = 1.0 - smoothstep(0.5, 0.62, abs(vSide)); gl_FragColor = vec4(mix(vec3(1.0), mix(vec3(0.62, 0.70, 0.83), vec3(0.09, 0.32, 0.68), gone), core), soft() * uShow); }`, 4);
+  const flight = { uGone: { value: 0 }, uShow: { value: 0 } };
+  const line = new THREE.Mesh(
+    new THREE.TubeGeometry(new THREE.CatmullRomCurve3(Array.from({ length: 40 }, (_, i) => air(i / 39))), 120, 0.014, 8),
+    look(
+      /* glsl */ `varying float vAlong; uniform float uWide; void main() { vAlong = uv.x; gl_Position = projectionMatrix * modelViewMatrix * vec4(position + normal * 0.014 * (uWide - 1.0), 1.0); }`,
+      /* glsl */ `varying float vAlong; uniform float uGone, uShow; void main() { if (vAlong > uGone) discard; gl_FragColor = vec4(mix(vec3(0.09, 0.32, 0.68), vec3(0.30, 0.60, 0.95), smoothstep(uGone - 0.35, uGone, vAlong)), uShow * smoothstep(-0.05, 0.25, vAlong)); }`,
+      flight,
+      over
+    )
   );
-  helmet.traverse((part) => (part.castShadow = part.receiveShadow = true));
-  helmet.position.set(0.03, 1.045, 0);
-  helmet.rotation.set(0.1, 0.75, -0.09);
-  stone.add(helmet);
+  line.renderOrder = 6;
+  scene.add(line);
 
-  /* Moths under the lamp, dust in the torch. */
-  const mothCount = 26;
-  const mothSpots = new Float32Array(mothCount * 3);
-  const moths = new THREE.Points(new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(mothSpots, 3)), new THREE.PointsMaterial({ map: spark, color: 0xffd9a0, size: 0.075, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
-  moths.frustumCulled = false;
-  scene.add(moths);
+  /* Rings on the ground where the complaint is */
+  const ring = { uTint: { value: paint("#17529f") }, uShow: { value: 0 } };
+  const rings = new THREE.Mesh(
+    new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2),
+    look(
+      /* glsl */ `varying vec2 vAt; uniform float uWide; void main() { vAt = position.xz; vec4 at = modelViewMatrix * vec4(position * uWide * 0.34, 1.0); at.xyz *= 0.97; gl_Position = projectionMatrix * at; }`,
+      /* glsl */ `varying vec2 vAt; uniform float uTime, uShow; uniform vec3 uTint;
+      void main() {
+        float far = length(vAt), edge = fwidth(far), all = 0.0;
+        for (int i = 0; i < 3; i++) { float wide = fract(uTime * 0.28 + float(i) / 3.0); all += (1.0 - smoothstep(0.012, 0.012 + 1.5 * edge, abs(far - wide * 0.95))) * (1.0 - wide) * smoothstep(0.08, 0.2, wide); }
+        float white = 1.0 - smoothstep(0.13, 0.13 + 1.5 * edge, far), core = 1.0 - smoothstep(0.085, 0.085 + 1.5 * edge, far), fill = 0.16 * smoothstep(0.95, 0.1, far);
+        float alpha = max(max(all, fill), white);
+        gl_FragColor = vec4(mix(uTint, vec3(1.0), white * (1.0 - core)), alpha * uShow);
+      }`,
+      ring,
+      over
+    )
+  );
+  rings.renderOrder = 7;
+  scene.add(rings);
 
-  const eye = new THREE.Vector3();
-  const look = new THREE.Vector3();
-  const hand = new THREE.Vector2(0.18, 0.05);
-  const toHand = new THREE.Vector2(0.18, 0.05);
-  const ray = new THREE.Raycaster();
-  const wall = new THREE.Plane(new THREE.Vector3(0, 0, 1), -0.15);
-  const spot = new THREE.Vector3(0, 0.6, 0.15);
+  /* Every sample complaint is a point: waiting, being fixed, or fixed */
+  const kinds: Array<ProblemName | ""> = ["", "water", "light", "road", "garbage", "drain", "power"];
+  const dots = new THREE.BufferGeometry();
+  dots.setAttribute("position", new THREE.Float32BufferAttribute(map.dots.flatMap(([x, z]) => [x / 1000, relief.at(x / 1000, z / 1000), z / 1000]), 3));
+  dots.setAttribute("info", new THREE.Float32BufferAttribute(map.dots.flatMap(([, , state, kind], i) => [state, kinds.indexOf(kind), (i * 0.61803) % 1]), 3));
+  const field = { uShow: { value: 0 }, uKind: { value: 0 }, uOnly: { value: 0 }, uGood: { value: -1 }, uFrom: { value: office } };
+  const crowd = new THREE.Points(
+    dots,
+    look(
+      /* glsl */ `attribute vec3 info; varying vec3 vTint; varying float vRing, vAlpha; uniform float uRise, uTime, uShow, uKind, uOnly, uGood, uPixel; uniform vec2 uFrom;
+      void main() {
+        float mine = step(abs(info.y - uKind), 0.1);
+        float good = max(step(1.5, info.x), step(distance(position.xz, uFrom), uGood));
+        vTint = mix(info.x < 0.5 ? vec3(1.0, 0.69, 0.0) : vec3(0.12, 0.40, 0.84), vec3(0.13, 0.60, 0.36), good);
+        vTint = mix(vTint, vec3(0.86, 0.36, 0.10), uOnly);
+        float turn = fract(uTime * 0.09 + info.z * 7.0);
+        vRing = turn < 0.16 && (good < 0.5 || uOnly > 0.5) ? turn / 0.16 : 0.0;
+        float born = smoothstep(info.z, info.z + 0.12, uShow * 1.12);
+        vAlpha = born * mix(good > 0.5 ? 0.85 : 1.0, mine, uOnly);
+        vec4 at = modelViewMatrix * vec4(position.x, position.y * uRise + 0.012, position.z, 1.0);
+        at.xyz *= 0.985;
+        gl_Position = projectionMatrix * at;
+        gl_PointSize = vAlpha < 0.01 ? 0.0 : uPixel * mix(good > 0.5 ? 0.62 : 0.8, 1.0, uOnly) * mix(2.2, 1.0, born);
+      }`,
+      /* glsl */ `varying vec3 vTint; varying float vRing, vAlpha;
+      void main() {
+        float far = length(gl_PointCoord - 0.5) * 2.0, edge = fwidth(far);
+        float white = 1.0 - smoothstep(0.27, 0.27 + edge, far), core = 1.0 - smoothstep(0.19, 0.19 + edge, far);
+        float wave = vRing > 0.0 ? (1.0 - smoothstep(0.03, 0.03 + edge * 1.5, abs(far - 0.2 - vRing * 0.72))) * (1.0 - vRing) : 0.0;
+        gl_FragColor = vec4(mix(vTint, vec3(1.0), white * (1.0 - core) * 0.9), max(white, wave) * vAlpha);
+      }`,
+      field,
+      over
+    )
+  );
+  crowd.renderOrder = 5;
+  scene.add(crowd);
+
+  const hand = new THREE.Vector2();
+  const toHand = new THREE.Vector2();
+  const goal = new THREE.Vector3();
+  const seen = new THREE.Vector3();
+  const complaint = new THREE.Vector3();
   let size = { w: 1, h: 1 };
-  let power = 0;
+  let clock = 0;
+  let shown: ProblemName | undefined;
+  let waved = -1;
+  let last = 0;
 
-  /** Draws one picture. `lit` is whether our lamp works. */
-  const draw = (seconds: number, dt: number, trip: number, options: { lit: boolean; torch: boolean; hasHand: boolean }) => {
-    time.value = seconds;
-    const shot: Shot = shotAt(trip, size.w / size.h);
-    const day = sunAt(shot.hour);
-    const strength = skyAt(day.y);
-    const night = 1 - smooth(day.y, -0.12, 0.12);
+  const draw = (dt: number, trip: number, wants: Wants, calm: boolean) => {
+    clock += dt;
+    const shot = shotAt(trip, size.w / size.h);
+    // The land rises once, then the rivers run, then the complaints come in.
+    const grown = calm ? 1 : between(0.1, 1.9, clock);
+    shared.uRise.value = grown;
+    shared.uTime.value = calm ? 1.2 : clock;
+    flow.uDrawn.value = calm ? 99 : between(0.7, 3.2, clock) * 9;
+    const whole = 1 - between(0.25, 0.8, trip) + between(4.3, 5, trip);
+    field.uShow.value = (calm ? 1 : between(1.4, 3.6, clock)) * clamp(whole, 0, 1);
+    quiet.uShow.value = 1 - clamp(whole, 0, 1);
 
-    ambient.color.copy(zenith).lerp(other.set("#ffffff"), 0.45);
-    ambient.groundColor.set("#7a5a3c");
-    ambient.intensity = strength * 1.1;
-    fog.color.copy(fogged);
-    fog.density = lerp(0.016, 0.03, night);
-    skyLook.stars.value = night;
-    skyLook.warm.value = smooth(day.y, -0.25, 0.02) * (1 - smooth(day.y, 0.1, 0.5));
-    skyLook.sun.value.set(day.x, day.y, day.z);
-    sun.position.set(day.x * 12, Math.max(day.y, 0.02) * 12, day.z * 12);
-    sun.intensity = smooth(day.y, -0.01, 0.2) * 6;
-    sun.color.set("#ff9a4d").lerp(other.set("#fff1dc"), smooth(day.y, 0.03, 0.5));
-    sun.shadow.autoUpdate = sun.intensity > 0;
-    moon.intensity = night * (0.55 + 2.2 * smooth(trip, 0.4, 1)); // Between two days nobody holds a torch.
-    for (const row of trees) row.material.color.set("#3b421f").multiplyScalar(lerp(0.85, 0.5, night));
-    windows.material.opacity = night * 0.9;
-
-    /* The torch: a real light, held a little to the right of the eye. */
-    const held = options.torch ? night * (1 - smooth(trip, 0.25, 0.8)) : 0;
-    if (!options.hasHand) toHand.set(shot.at[0] * 2 - 1 + Math.sin(seconds * 0.55) * 0.16, 1 - shot.at[1] * 2 + 0.12 + Math.sin(seconds * 0.83) * 0.14);
-    hand.lerp(toHand, 1 - Math.exp(-dt * 7));
-
-    /* Lamps */
-    const wanted = options.lit ? night : 0;
-    power += (wanted - power) * (1 - Math.exp(-dt * 5));
-    const faulty = options.lit ? 1 : 0;
-    const blink = faulty ? 1 : night * (Math.sin(seconds * 2.1) + Math.sin(seconds * 5.7) > 1.72 ? 0.14 * (0.5 + 0.5 * Math.sin(seconds * 70)) : 0);
-    const glowNow = Math.max(power, faulty ? 0 : blink);
-    lamp.intensity = glowNow * 78;
-    lamp.shadow.autoUpdate = lamp.intensity > 0;
-    ours.bulbLook.color.setRGB(0.04 + glowNow * 2.6, 0.04 + glowNow * 1.9, 0.035 + glowNow * 1.05);
-    ours.halo.material.opacity = glowNow * 0.85;
-    beam.material.uniforms.power.value = glowNow * 0.2;
-    moths.visible = glowNow > 0.3;
-    for (const { bulbLook, halo, pool } of others) {
-      bulbLook.color.setRGB(0.2 + night * 2.6, 0.2 + night * 1.8, 0.18 + night * 0.9);
-      halo.material.opacity = night * 0.9;
-      pool.material.opacity = night * 0.32;
+    // One kind of problem: the old warmth goes, then the new one comes.
+    const asking = between(4.55, 4.95, trip) * (1 - between(5.05, 5.6, trip));
+    if (shown !== wants.problem && land.uWarm.value < 0.03) {
+      shown = wants.problem;
+      const found = map.dots.filter((dot) => dot[3] === shown);
+      heat.forEach((spot, i) => (found[i] ? spot.set(found[i][0] / 1000, found[i][1] / 1000) : spot.set(99, 99)));
+      field.uKind.value = kinds.indexOf(shown);
     }
-    if (moths.visible) {
-      for (let i = 0; i < mothCount; i++) {
-        const a = seconds * (0.9 + (i % 7) * 0.24) + i * 2.4;
-        const r = 0.12 + ((i * 37) % 11) * 0.045;
-        mothSpots[i * 3] = headAt.x + Math.cos(a) * r + Math.sin(a * 3.7) * 0.05;
-        mothSpots[i * 3 + 1] = headAt.y - 0.12 - ((i * 13) % 17) * 0.035 + Math.sin(a * 2.3) * 0.08;
-        mothSpots[i * 3 + 2] = headAt.z + Math.sin(a) * r;
-      }
-      moths.geometry.attributes.position.needsUpdate = true;
+    const warmth = shown === wants.problem ? asking : 0;
+    land.uWarm.value += (warmth - land.uWarm.value) * (calm ? 1 : 1 - Math.exp(-dt * 9));
+    field.uOnly.value = asking;
+
+    // When the citizen says yes, the news goes out from Kinwat. At the end the whole map is done.
+    const ending = trip > 5.55;
+    if (ending !== last > 5.55 || (wants.closed && waved < 0)) waved = wants.closed || ending ? 0 : -1;
+    if (!wants.closed && !ending) waved = -1;
+    if (waved >= 0) waved += dt * (ending ? 2.4 : 1.5);
+    const source = ending ? office : home;
+    land.uWave.value.set(source.x, source.y, calm ? -1 : waved);
+    field.uGood.value = ending ? (calm ? 99 : waved) : -1;
+    last = trip;
+
+    const way = wayAt(trip);
+    const story = between(0.45, 0.95, trip) * (1 - between(4.15, 4.5, trip));
+    flight.uGone.value = Math.min(1, way);
+    flight.uShow.value = story * (1 - between(1.05, 1.4, way));
+    drive.uGone.value = clamp(way - 1, 0, 1) * length;
+    drive.uShow.value = story * between(0.9, 1, way);
+    if (way < 1) complaint.copy(air(way));
+    else {
+      const p = onRoad(way - 1);
+      complaint.set(p.x, relief.at(p.x, p.y), p.y);
     }
+    ring.uShow.value = story;
+    ring.uTint.value.copy(wants.closed ? GREEN : BLUE);
+    rings.position.set(complaint.x, (way < 1 ? complaint.y : complaint.y * grown) + 0.01, complaint.z);
 
-    ladder.visible = helmet.visible = shot.ladder;
-    if (wipe.value < 1) wipe.value = Math.min(1, wipe.value + dt / 0.75);
-    if (capLook.uWipe.value < 1) capLook.uWipe.value = Math.min(1, capLook.uWipe.value + dt / 0.9);
-
-    /* The camera, with the smallest breath of a person standing there. */
-    eye.set(...shot.eye);
-    look.set(...shot.look);
-    eye.x += hand.x * 0.07 * (options.hasHand ? 1 : 0.3) + Math.sin(seconds * 0.4) * 0.006;
-    eye.y += hand.y * 0.03 + Math.sin(seconds * 0.6) * 0.005;
-    camera.position.copy(eye);
-    camera.lookAt(look);
-    camera.fov = shot.fov;
+    hand.lerp(toHand, 1 - Math.exp(-dt * 3.5));
+    const drift = calm ? 0 : Math.sin(clock * 0.22) * 1.6;
+    const [turn, tilt] = [(shot.turn + drift + hand.x * 4) * DEGREE, (shot.tilt + hand.y * 2.5) * DEGREE];
+    const [x, z] = shot.look;
+    goal.set(x, relief.at(x, z) * 0.6 * (1 - between(9, 15, shot.far)), z);
+    camera.position.set(goal.x + Math.sin(turn) * Math.cos(tilt) * shot.far, goal.y + Math.sin(tilt) * shot.far, goal.z + Math.cos(turn) * Math.cos(tilt) * shot.far);
+    camera.lookAt(goal);
     camera.setViewOffset(size.w, size.h, (0.5 - shot.at[0]) * size.w, (0.5 - shot.at[1]) * size.h, size.w, size.h);
     camera.updateMatrixWorld();
-
-    if (held > 0.01) {
-      ray.setFromCamera(hand, camera);
-      if (ray.ray.intersectPlane(wall, spot)) spot.set(THREE.MathUtils.clamp(spot.x, -4, 3), THREE.MathUtils.clamp(spot.y, -0.2, 3), 0.15);
-      torch.position.set(eye.x + 0.35, eye.y + 0.25, eye.z + 0.1);
-      torch.target.position.copy(spot);
-    }
-    torch.intensity = held * 17;
-    torch.shadow.autoUpdate = held > 0.01;
-
+    const sun = shot.sun * DEGREE;
+    shared.uSun.value.set(Math.sin(sun) * 0.72, 0.69, -Math.cos(sun) * 0.72).normalize();
+    shared.uWide.value = Math.pow(shot.far / 21, 0.72);
+    shared.uPixel.value = renderer.getPixelRatio() * clamp(size.h / 40, 13, 26);
     renderer.render(scene, camera);
   };
+  const [BLUE, GREEN] = [paint("#17529f"), paint("#1f8a50")];
+
+  /** Where a place of the map is on the screen now, in CSS pixels. */
+  const onScreen = (at: THREE.Vector3): [number, number] => {
+    seen.copy(at).project(camera);
+    return [(seen.x * 0.5 + 0.5) * size.w, (0.5 - seen.y * 0.5) * size.h];
+  };
+  const towns = Object.entries(map.towns).map(([id, { en, mr }]) => {
+    const p = place(id);
+    return { id, en, mr, at: new THREE.Vector3(p.x, relief.at(p.x, p.y), p.y) };
+  });
 
   return {
     draw,
-    say,
-    paintNumber,
-    paintCap,
+    towns,
+    onScreen,
+    complaint,
     point: (x: number, y: number) => toHand.set(x, y),
-    resize: (w: number, h: number, ratio: number) => {
-      size = { w, h };
+    resize: (width: number, height: number, ratio: number) => {
+      size = { w: width, h: height };
       renderer.setPixelRatio(ratio);
-      renderer.setSize(w, h, false);
-      camera.aspect = w / h;
+      renderer.setSize(width, height, false);
+      camera.aspect = width / height;
     },
     dispose: () => {
       scene.traverse((part) => {
-        const mesh = part as THREE.Mesh;
+        const mesh = part as THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
         mesh.geometry?.dispose();
-        for (const material of [mesh.material].flat()) material?.dispose();
+        mesh.material?.dispose();
       });
-      faces.forEach((t) => t.dispose());
+      relief.texture.dispose();
       renderer.dispose();
     },
   };

@@ -149,7 +149,7 @@ export function CaseRow({
     return (
       <button type="button" data-case-row aria-current={current || undefined} onClick={onOpen} className="case-row case-row--slim">
         <span className={`row-span-2 min-w-13 text-center text-sm font-semibold leading-5 ${time.className}`}>
-          {time.big ? <span className="block font-display text-2xl font-normal leading-7">{time.big}</span> : <Check className="mx-auto size-6 text-emerald-600" aria-hidden="true" />}
+          {time.big ? <span className="block text-2xl font-bold leading-7">{time.big}</span> : <Check className="mx-auto size-6 text-emerald-600" aria-hidden="true" />}
           <span className="block text-xs">{time.unit}</span>
         </span>
         <span className="min-w-0">

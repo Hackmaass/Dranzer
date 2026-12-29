@@ -207,7 +207,7 @@ export function CommandAssistantPage({
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder="Ask about complaints, departments or delays"
+              placeholder="Ask about complaints or delays"
               className="flex-1 resize-none bg-transparent min-h-11 py-2.5 text-sm text-slate-900 focus:outline-none"
             />
             <button

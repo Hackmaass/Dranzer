@@ -19,7 +19,7 @@
         "CAMERA"
       ],
       "adaptiveIcon": {
-        "backgroundColor": "#14110D",
+        "backgroundColor": "#17427F",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"

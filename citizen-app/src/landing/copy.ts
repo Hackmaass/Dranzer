@@ -4,8 +4,6 @@ type Words = {
   title: string;
   lead: string;
   signs: Array<[title: string, text: string]>;
-  yes: string;
-  no: string;
   closed: string;
   again: string;
   daysTitle: string;
@@ -27,7 +25,7 @@ type Words = {
   tellUs: string;
   officers: string;
   note: string;
-  place: string;
+  map: string;
   close: string;
 };
 
@@ -40,11 +38,9 @@ export const LANDING: Record<AppLanguage, Words> = {
     signs: [
       ["You say it", "Speak, type or send a photo. In Marathi, Hindi or English, at any hour."],
       ["The right office gets it", "Your complaint goes to the department that does this work. If it is unclear or serious, an officer reads it first."],
-      ["Someone comes to fix it", "A field worker gets the job. The stone always shows how many days are left."],
-      ["You have the last word", "Is the light on? Only you can close the complaint."],
+      ["Someone comes to fix it", "A field worker gets the job. You always see how many days are left."],
+      ["You have the last word", "Is it really fixed? Only you can close the complaint."],
     ],
-    yes: "Yes, it is on",
-    no: "No, still dark",
     closed: "You said yes. The complaint is closed.",
     again: "Then it opens again, and an officer checks the work.",
     daysTitle: "How many days does yours get?",
@@ -66,7 +62,7 @@ export const LANDING: Record<AppLanguage, Words> = {
       { problem: "water", words: [["No water in the tap", "what"], [" in "], ["CIDCO", "where"], [" "], ["for a week", "since"], ["."]] },
     ],
     worries: [
-      ["What if nobody comes in time?", "The stone turns red, and the district's officers are warned about the late case."],
+      ["What if nobody comes in time?", "It turns red, and the district's officers are warned about the late case."],
       ["What if I do not want to write?", "Speak. Nivaran listens in Marathi, Hindi and English, and reads its answer aloud."],
       ["What if I do not want to give my number?", "Start without one. You can follow the complaint on the same phone."],
     ],
@@ -74,7 +70,7 @@ export const LANDING: Record<AppLanguage, Words> = {
     tellUs: "Report a problem",
     officers: "Officer sign in",
     note: "A working prototype by Team Dranzer for HackFusion 4.0. It is not an official government service. The names, limits and complaints shown are sample data.",
-    place: "Nanded",
+    map: "Map",
     close: "Close",
   },
   mr: {
@@ -83,11 +79,9 @@ export const LANDING: Record<AppLanguage, Words> = {
     signs: [
       ["तुम्ही सांगता", "बोला, लिहा किंवा फोटो पाठवा. मराठी, हिंदी किंवा इंग्रजीत, कोणत्याही वेळी."],
       ["योग्य कार्यालयाला मिळते", "हे काम करणाऱ्या विभागाकडे तक्रार जाते. ती अस्पष्ट किंवा गंभीर असेल, तर आधी अधिकारी वाचतात."],
-      ["कर्मचारी दुरुस्तीला येतो", "काम कर्मचाऱ्याला दिलं जातं. किती दिवस बाकी आहेत ते दगडावर कायम दिसतं."],
-      ["शेवटचा शब्द तुमचा", "दिवा लागला का? तक्रार फक्त तुम्हीच बंद करू शकता."],
+      ["कर्मचारी दुरुस्तीला येतो", "काम कर्मचाऱ्याला दिलं जातं. किती दिवस बाकी आहेत ते तुम्हाला कायम दिसतं."],
+      ["शेवटचा शब्द तुमचा", "काम खरंच झालं का? तक्रार फक्त तुम्हीच बंद करू शकता."],
     ],
-    yes: "हो, लागला",
-    no: "नाही, अजून अंधार आहे",
     closed: "तुम्ही हो म्हणालात. तक्रार बंद झाली.",
     again: "मग तक्रार पुन्हा उघडते आणि अधिकारी काम तपासतात.",
     daysTitle: "तुमच्या कामाला किती दिवस?",
@@ -109,7 +103,7 @@ export const LANDING: Record<AppLanguage, Words> = {
       { problem: "water", words: [["सिडकोमध्ये", "where"], [" "], ["आठवड्यापासून", "since"], [" "], ["नळाला पाणी येत नाही", "what"], ["."]] },
     ],
     worries: [
-      ["वेळेत कोणी आलं नाही तर?", "दगड लाल होतो आणि उशीर झाल्याची सूचना जिल्ह्याच्या अधिकाऱ्यांना मिळते."],
+      ["वेळेत कोणी आलं नाही तर?", "तक्रार लाल रंगात दिसते आणि उशीर झाल्याची सूचना जिल्ह्याच्या अधिकाऱ्यांना मिळते."],
       ["लिहायचं नसेल तर?", "बोला. निवारण मराठी, हिंदी आणि इंग्रजी ऐकतं आणि उत्तर वाचून दाखवतं."],
       ["नंबर द्यायचा नसेल तर?", "नंबर न देता सुरू करा. त्याच फोनवर तक्रार पुढे पाहता येते."],
     ],
@@ -117,7 +111,7 @@ export const LANDING: Record<AppLanguage, Words> = {
     tellUs: "तक्रार सांगा",
     officers: "अधिकारी लॉगिन",
     note: "HackFusion 4.0 साठी Team Dranzer ने बनवलेला नमुना. ही अधिकृत सरकारी सेवा नाही. इथली नावं, मुदती आणि तक्रारी नमुन्यासाठी आहेत.",
-    place: "नांदेड",
+    map: "नकाशा",
     close: "बंद करा",
   },
   hi: {
@@ -126,11 +120,9 @@ export const LANDING: Record<AppLanguage, Words> = {
     signs: [
       ["आप बताते हैं", "बोलिए, लिखिए या फ़ोटो भेजिए. मराठी, हिन्दी या अंग्रेज़ी में, किसी भी समय."],
       ["सही दफ़्तर को मिलती है", "शिकायत उसी विभाग को जाती है जो यह काम करता है. बात साफ़ न हो या गंभीर हो, तो पहले अधिकारी पढ़ते हैं."],
-      ["कर्मचारी ठीक करने आता है", "काम कर्मचारी को दिया जाता है. कितने दिन बाकी हैं, यह पत्थर पर हमेशा दिखता है."],
-      ["आख़िरी बात आपकी", "क्या लाइट जल गई? शिकायत सिर्फ़ आप ही बंद कर सकते हैं."],
+      ["कर्मचारी ठीक करने आता है", "काम कर्मचारी को दिया जाता है. कितने दिन बाकी हैं, यह आपको हमेशा दिखता है."],
+      ["आख़िरी बात आपकी", "क्या काम सच में हो गया? शिकायत सिर्फ़ आप ही बंद कर सकते हैं."],
     ],
-    yes: "हाँ, जल गई",
-    no: "नहीं, अब भी अंधेरा है",
     closed: "आपने हाँ कहा. शिकायत बंद हो गई.",
     again: "तब शिकायत फिर खुलती है और अधिकारी काम जाँचते हैं.",
     daysTitle: "आपके काम को कितने दिन?",
@@ -152,7 +144,7 @@ export const LANDING: Record<AppLanguage, Words> = {
       { problem: "water", words: [["सिडको में", "where"], [" "], ["एक हफ़्ते से", "since"], [" "], ["नल में पानी नहीं आ रहा", "what"], ["."]] },
     ],
     worries: [
-      ["समय पर कोई न आए तो?", "पत्थर लाल हो जाता है और देरी की सूचना ज़िले के अधिकारियों को मिलती है."],
+      ["समय पर कोई न आए तो?", "शिकायत लाल रंग में दिखती है और देरी की सूचना ज़िले के अधिकारियों को मिलती है."],
       ["लिखना न चाहें तो?", "बोलिए. निवारण मराठी, हिन्दी और अंग्रेज़ी सुनता है और जवाब पढ़कर सुनाता है."],
       ["नंबर न देना चाहें तो?", "बिना नंबर के शुरू कीजिए. उसी फ़ोन पर शिकायत आगे देख सकते हैं."],
     ],
@@ -160,7 +152,7 @@ export const LANDING: Record<AppLanguage, Words> = {
     tellUs: "शिकायत बताइए",
     officers: "अधिकारी लॉगिन",
     note: "HackFusion 4.0 के लिए Team Dranzer का बनाया नमूना. यह आधिकारिक सरकारी सेवा नहीं है. यहाँ के नाम, समय सीमाएँ और शिकायतें नमूने के लिए हैं.",
-    place: "नांदेड",
+    map: "नक्शा",
     close: "बंद करें",
   },
 };

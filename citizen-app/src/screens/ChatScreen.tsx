@@ -25,7 +25,7 @@ import { Stone, Way } from "../components/Milestone";
 import { Arrive, Voice } from "../components/motion";
 import { Button, Notice } from "../components/ui";
 import { errorText, PROBLEMS, stageText, TRANSLATIONS, type AppLanguage, type ProblemName, type Strings } from "../i18n/translations";
-import { bodyFont, color, headingFont, headingWeight, ui } from "../theme";
+import { bodyFont, color, ui } from "../theme";
 
 const LONGEST_SECONDS = 60;
 // In a browser the text box grows with the words. The Android app does that by itself.
@@ -197,7 +197,7 @@ export function ChatScreen({
                     onPress={() => say({ text: sentence })}
                     style={({ pressed }) => [styles.tile, pressed && styles.pressed]}
                   >
-                    <Icon name={name} size={34} tint={color.ink} />
+                    <Icon name={name} size={28} tint={color.paint} />
                     <Text style={styles.tileText}>{label}</Text>
                   </Pressable>
                 );
@@ -225,12 +225,12 @@ export function ChatScreen({
             <>
               <View style={styles.talkRow}>
                 <View style={styles.round}>
-                  <Icon name={talk.state === "speaking" ? "speaker" : "mic"} size={32} tint={color.ink} />
+                  <Icon name={talk.state === "speaking" ? "speaker" : "mic"} size={32} tint={color.paint} />
                 </View>
                 <Text accessibilityLiveRegion="polite" style={styles.talkState}>
                   {talk.state === "off" ? "" : t[talk.state]}
                 </Text>
-                {talk.state === "listening" ? <Voice level={talk.level} tint={color.yellow} /> : null}
+                {talk.state === "listening" ? <Voice level={talk.level} tint={color.onPaint} /> : null}
               </View>
               <Button label={t.talkStop} onPress={stopTalking} style={styles.talkStop} />
             </>
@@ -271,7 +271,7 @@ export function ChatScreen({
                 />
                 {text.trim() ? (
                   <Pressable accessibilityRole="button" accessibilityLabel={t.sendVoice} onPress={sendText} style={styles.send}>
-                    <Icon name="send" size={24} tint={color.ink} />
+                    <Icon name="send" size={24} tint={color.onPaint} />
                   </Pressable>
                 ) : null}
               </View>
@@ -308,7 +308,7 @@ function Action({ icon, label, onPress, main = false }: { icon: IconName; label:
       onPress={onPress}
       style={({ pressed }) => [styles.action, main && styles.actionMain, pressed && (main ? styles.pressedMain : styles.pressed)]}
     >
-      <Icon name={icon} size={main ? 34 : 28} tint={color.ink} />
+      <Icon name={icon} size={main ? 32 : 26} tint={main ? color.onPaint : color.paint} />
       <Text style={[styles.actionText, main && styles.actionTextMain]}>{label}</Text>
     </Pressable>
   );
@@ -464,24 +464,24 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   messages: { width: "100%", maxWidth: 720, alignSelf: "center", padding: 16, gap: 16 },
   bubble: { maxWidth: "88%", borderRadius: 4, paddingHorizontal: 16, paddingVertical: 12, gap: 8 },
-  mine: { alignSelf: "flex-end", backgroundColor: color.ink },
-  onInk: { color: color.lime },
+  mine: { alignSelf: "flex-end", backgroundColor: color.paint },
+  onInk: { color: color.onPaint },
   theirs: { alignSelf: "flex-start", backgroundColor: color.surface, paddingBottom: 0 },
   helper: { gap: 12 },
   under: { flexDirection: "row", alignItems: "center", gap: 16 },
   words: { fontFamily: bodyFont, fontSize: 18, lineHeight: 29, color: color.ink },
   photo: { width: 200, height: 150, borderRadius: 8, backgroundColor: color.line },
-  card: { borderRadius: 4, borderWidth: 2, borderColor: color.ink, backgroundColor: color.surface, padding: 16, gap: 12 },
+  card: { borderRadius: 4, borderWidth: 1, borderColor: color.line, backgroundColor: color.surface, padding: 16, gap: 12 },
   cell: { flexGrow: 1, flexShrink: 1 },
   pair: { flexDirection: "row", gap: 16 },
   beside: { flexDirection: "row", alignItems: "center", gap: 14 },
   cardWords: { flex: 1, gap: 2 },
   common: { gap: 10 },
   tiles: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  tile: { flexGrow: 1, flexBasis: "47%", minHeight: 72, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 4, backgroundColor: color.surface },
-  tileText: { flex: 1, fontFamily: headingFont, fontSize: 20, lineHeight: 27, fontWeight: headingWeight, color: color.ink },
+  tile: { flexGrow: 1, flexBasis: "47%", minHeight: 72, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 4, borderWidth: 1, borderColor: color.line, backgroundColor: color.surface },
+  tileText: { flex: 1, fontFamily: bodyFont, fontSize: 18, lineHeight: 26, fontWeight: "600", color: color.ink },
   pressed: { backgroundColor: color.tint, transform: [{ scale: 0.98 }] },
-  pressedMain: { backgroundColor: color.yellowPressed, transform: [{ scale: 0.98 }] },
+  pressedMain: { backgroundColor: color.paintPressed, transform: [{ scale: 0.98 }] },
   choices: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   help: { minHeight: 56, borderRadius: 8, backgroundColor: color.red, justifyContent: "center", alignItems: "center", paddingHorizontal: 16, paddingVertical: 8 },
   helpText: { fontFamily: bodyFont, fontSize: 18, lineHeight: 28, fontWeight: "600", color: color.surface, textAlign: "center" },
@@ -489,23 +489,23 @@ const styles = StyleSheet.create({
   waiting: { flexDirection: "row", alignItems: "center", gap: 8 },
   failed: { gap: 8 },
   dock: { borderTopWidth: 1, borderTopColor: color.line, backgroundColor: color.surface },
-  dockTalking: { backgroundColor: color.ink, borderTopColor: color.ink },
+  dockTalking: { backgroundColor: color.paint, borderTopColor: color.paint },
   bottom: { width: "100%", maxWidth: 720, alignSelf: "center", padding: 12, gap: 12 },
   row: { flexDirection: "row", alignItems: "center", gap: 8 },
   input: { flex: 1, maxHeight: 120, fontSize: 18, lineHeight: 26, paddingVertical: 12 },
-  send: { width: 52, height: 52, borderRadius: 4, backgroundColor: color.yellow, alignItems: "center", justifyContent: "center" },
+  send: { width: 52, height: 52, borderRadius: 4, backgroundColor: color.paint, alignItems: "center", justifyContent: "center" },
   actions: { flexDirection: "row", gap: 8 },
-  action: { flex: 1, minHeight: 80, alignItems: "center", justifyContent: "center", gap: 4, paddingHorizontal: 4, borderRadius: 4, borderWidth: 2, borderColor: color.ink },
-  actionMain: { flex: 1.5, borderColor: color.yellow, backgroundColor: color.yellow },
+  action: { flex: 1, minHeight: 80, alignItems: "center", justifyContent: "center", gap: 4, paddingHorizontal: 4, borderRadius: 4, borderWidth: 1, borderColor: color.control },
+  actionMain: { flex: 1.5, backgroundColor: color.paint },
   actionText: { fontFamily: bodyFont, fontSize: 15, lineHeight: 22, fontWeight: "600", color: color.ink, textAlign: "center" },
-  actionTextMain: { fontSize: 18, lineHeight: 26, fontWeight: "700" },
+  actionTextMain: { fontSize: 18, lineHeight: 26, color: color.onPaint },
   recording: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 56 },
   shrink: { flexShrink: 1 },
-  round: { width: 56, height: 56, borderRadius: 28, alignItems: "center", justifyContent: "center", backgroundColor: color.yellow },
+  round: { width: 56, height: 56, borderRadius: 28, alignItems: "center", justifyContent: "center", backgroundColor: color.onPaint },
   dot: { width: 14, height: 14, borderRadius: 7, backgroundColor: color.red },
   time: { marginLeft: "auto", fontFamily: bodyFont, fontSize: 28, lineHeight: 36, fontWeight: "700", color: color.ink, fontVariant: ["tabular-nums"] },
   tall: { minHeight: 64 },
   talkRow: { flexDirection: "row", alignItems: "center", gap: 16, padding: 4 },
-  talkState: { flex: 1, fontFamily: bodyFont, fontSize: 22, lineHeight: 32, fontWeight: "700", color: color.lime },
-  talkStop: { minHeight: 64, borderColor: color.yellow, backgroundColor: color.yellow },
+  talkState: { flex: 1, fontFamily: bodyFont, fontSize: 22, lineHeight: 32, fontWeight: "700", color: color.onPaint },
+  talkStop: { minHeight: 64, backgroundColor: color.onPaint },
 });

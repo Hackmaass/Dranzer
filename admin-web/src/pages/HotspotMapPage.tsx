@@ -72,7 +72,7 @@ export function HotspotMapPage({ token }: HotspotMapPageProps) {
                   center={[t.lat, t.lng]}
                   radius={radius}
                   pathOptions={{
-                    color: hasAlert ? "#B3201E" : "#14110D",
+                    color: hasAlert ? "#B3201E" : "#17427F",
                     fillColor: hasAlert ? "#EEAAA5" : "#9A8D6F",
                     fillOpacity: 0.45,
                   }}
@@ -97,7 +97,7 @@ export function HotspotMapPage({ token }: HotspotMapPageProps) {
                   center={[pin.lat, pin.lng]}
                   radius={5}
                   pathOptions={{
-                    color: "#14110D",
+                    color: "#17427F",
                     fillColor: "#FFB400",
                     fillOpacity: 0.9,
                   }}

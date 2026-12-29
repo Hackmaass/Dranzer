@@ -44,7 +44,7 @@ function StageTag({ stage, label }: { stage: Stage; label: string }) {
       style={[
         styles.tag,
         attention && { backgroundColor: color.amberTint, color: color.amber },
-        working && { backgroundColor: color.ink, color: color.lime },
+        working && { backgroundColor: color.paint, color: color.onPaint },
         stage === "closed" && { backgroundColor: color.greenTint, color: color.green },
       ]}
     >

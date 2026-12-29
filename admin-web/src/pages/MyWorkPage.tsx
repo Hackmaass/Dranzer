@@ -78,7 +78,7 @@ export function MyWorkPage({ token, officer, onSignOut, onChangePassword }: MyWo
       <header className="on-plate sticky top-0 z-10 flex items-center gap-3 bg-brand-900 px-4 py-3 text-white">
         <img src="/logo.svg" alt="" width={32} height={38} />
         <div className="min-w-0 flex-1">
-          <h1 className="font-display text-lg font-semibold leading-6">{words.title}</h1>
+          <h1 className="text-lg font-semibold leading-6">{words.title}</h1>
           <p className="truncate text-xs text-brand-200">{officer.full_name}</p>
         </div>
         <select
