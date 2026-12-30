@@ -574,7 +574,7 @@ The citizen app is built with **Expo SDK 58**, **React Native**, and **TypeScrip
     <td><img src="docs/images/android-qr.png" alt="QR code to install the Takrarsathi Android app" width="160" /></td>
     <td>
       Scan the code, or open <a href="https://expo.dev/accounts/atharvchaskar333s-team/projects/nivaran-citizen/builds/1c75492b-edbe-4fb6-9079-82e5795ee55f"><b>the install page</b></a> on the phone. The <a href="https://expo.dev/artifacts/eas/rQBa8dS1fGTC0M09zri9_4btcMt7aeeW1cKbvblMhCM.apk">APK file</a> itself is 70 MB.<br /><br />
-      Version 2.0.0 with the new look, built on 30 December 2026. Expo keeps a build for about two weeks; newer ones are on the <a href="https://expo.dev/accounts/atharvchaskar333s-team/projects/nivaran-citizen/builds">builds page</a> (Expo login).<br /><br />
+      Version 2.0.0 with the new look, built on 30 December 2026 from <code>main</code>. Expo keeps a build for about two weeks; newer ones are on the <a href="https://expo.dev/accounts/atharvchaskar333s-team/projects/nivaran-citizen/builds">builds page</a> (Expo login).<br /><br />
       <b>An older Takrarsathi or Nivaran app must be removed first</b>: it was signed with another key.<br /><br />
       If Android warns about an unknown app: <b>Settings</b>, allow this source, go back, <b>Install</b>.
     </td>
