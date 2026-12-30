@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { Segments } from "./Segments";
 import type { Department, Grievance, Officer } from "../lib/api";
 import {
   extensions,
@@ -197,13 +198,13 @@ function PhotoCheck({ token, gid, review, officer, onDone }: { token: string; gi
         <p><strong className="font-semibold">{DECIDED[review.decision.decision]}.</strong> {review.decision.reason}</p>
       ) : officer.may.includes("resolve") ? (
         <form className="space-y-3" onSubmit={(event) => void decide(event)}>
-          <div className="segments" role="group" aria-label="Your decision about the photo">
+          <Segments role="group" aria-label="Your decision about the photo">
             {choices.map((name) => (
               <button key={name} type="button" className="choice" aria-pressed={choice === name} onClick={() => setChoice(name)}>
                 {{ accept: "Accept it", request_more: "Ask for a new photo", reject: "Refuse it" }[name]}
               </button>
             ))}
-          </div>
+          </Segments>
           <label className="block">
             <span className="label">Why?</span>
             <input name="reason" className="field" required minLength={3} maxLength={500} />

@@ -1,4 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import { Segments } from "../components/Segments";
 import { CaseColumns, CaseRow, CaseRowsSkeleton } from "../components/ui";
 import type { Category, Department, Grievance } from "../lib/api";
 import { isAutoRouted, isDone, isLate, needsOfficerDecision } from "../lib/plainEnglish";
@@ -117,9 +118,9 @@ export function QueuePage({
         onChange={(e) => setSearch(e.target.value)}
         onKeyDown={(e) => e.key === "Escape" && e.currentTarget.blur()}
         placeholder={slim ? "Search" : "Search by problem, place or number"}
-        className="field pr-12"
+        className={`field ${slim ? "" : "pr-12"}`}
       />
-      {!search && <kbd className="pointer-events-none absolute right-2 top-2 max-lg:hidden">/</kbd>}
+      {!search && !slim && <kbd className="pointer-events-none absolute right-2 top-2 max-lg:hidden">/</kbd>}
     </div>
   );
   const list = loading ? (
@@ -195,7 +196,7 @@ export function QueuePage({
     );
 
   return (
-    <div className="sheet space-y-5 pt-6">
+    <div className="sheet space-y-4 pt-3">
       <header className="room">
       <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3">
       <h1 className="page-title">Complaints</h1>
@@ -208,13 +209,13 @@ export function QueuePage({
 
       {/* On a phone the choices are one row to swipe, so the first complaint is on the first screen. */}
       <div className="mt-4 flex flex-wrap items-center gap-2">
-      <div className="segments" role="group" aria-label="Show">
+      <Segments role="group" aria-label="Show">
         {views.map((v) => (
           <button key={v.id} type="button" className="choice" aria-pressed={v.id === view} onClick={() => setView(v.id)}>
             {v.label} <span>{v.n}</span>
           </button>
         ))}
-      </div>
+      </Segments>
         {filtered && shown.length > 0 && (
           <button type="button" className="btn btn-quiet shrink-0" onClick={clear}>
             Clear filters
@@ -226,7 +227,7 @@ export function QueuePage({
       <p className="sr-only" aria-live="polite">
         {loading ? "Loading" : `${shown.length} of ${queue.length} complaints`}
       </p>
-      <section className="rows @container !mt-2" aria-label="Complaints, most urgent first">
+      <section className="panel @container" aria-label="Complaints, most urgent first">
         {shown.length > 0 && <CaseColumns />}
         {list}
       </section>

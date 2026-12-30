@@ -91,23 +91,28 @@ export function CommandAssistantPage({
     }
   };
 
+  const questions = (
+    <ul className="mt-1 divide-y divide-brand-800/20 border-b border-brand-800/20">
+      {STARTER_PROMPTS.map((q) => (
+        <li key={q}>
+          <button type="button" disabled={busy} onClick={() => void sendMessage(q)} className="flex min-h-12 w-full items-center py-2.5 text-left font-medium hover:underline hover:underline-offset-4">
+            {q}
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+  const fresh = messages.length === 0;
+
   return (
-    <div className="talk">
+    <div className="talk" data-new={fresh || undefined}>
       <header className="talk-side">
         <h1 className="page-title">Ask the assistant</h1>
         <p className="mt-2 text-sm text-slate-600">
           Answers come from the live complaints and past cases. Check the case before acting on them.
         </p>
         <h2 className="mt-8 text-base font-bold">You can ask, for example</h2>
-        <ul className="mt-1 divide-y divide-brand-800/20 border-b border-brand-800/20">
-          {STARTER_PROMPTS.map((q) => (
-            <li key={q}>
-              <button type="button" disabled={busy} onClick={() => void sendMessage(q)} className="flex min-h-12 w-full items-center py-2.5 text-left font-medium hover:underline hover:underline-offset-4">
-                {q}
-              </button>
-            </li>
-          ))}
-        </ul>
+        {questions}
         {messages.length > 0 && (
           <button
             type="button"
@@ -123,20 +128,25 @@ export function CommandAssistantPage({
       </header>
       <section className="flex min-h-0 flex-col max-xl:min-h-[60vh]">
         <div role="log" aria-label="Answers" className="mx-auto w-full max-w-3xl flex-1 space-y-4 overflow-y-auto px-4 py-8">
-          {messages.length === 0 ? (
-            <p className="grid h-full place-content-center text-center text-[1.75rem] font-bold leading-9 tracking-tight">What do you want to know about the district?</p>
+          {fresh ? (
+            <div className="grid min-h-full content-center text-base">
+              <h1 className="board-title">What do you want to know about the district?</h1>
+              <p className="mt-3 text-slate-600">Answers come from the live complaints and past cases. Check the case before acting on them.</p>
+              <h2 className="mt-8 font-bold">You can ask, for example</h2>
+              {questions}
+            </div>
           ) : (
             <div className="space-y-3.5">
               {messages.map((m) =>
                 m.role === "user" ? (
                   <div key={m.id} className="flex justify-end">
-                    <div className="max-w-[78%] px-4 py-2.5 rounded-lg bg-brand-600 text-white text-sm leading-relaxed">
+                    <div className="max-w-[78%] px-4 py-2.5 rounded-3xl rounded-br-md bg-plate text-white text-sm leading-relaxed">
                       {m.content}
                     </div>
                   </div>
                 ) : (
                   <div key={m.id} className="flex justify-start">
-                    <div className="max-w-[88%] rounded-lg bg-brand-50 px-4 py-3 space-y-2.5">
+                    <div className="max-w-[88%] rounded-3xl rounded-bl-md bg-brand-100 px-4 py-3 space-y-2.5">
                       <div className="text-sm text-slate-900 whitespace-pre-wrap leading-relaxed">
                         {m.content}
                       </div>
@@ -191,7 +201,7 @@ export function CommandAssistantPage({
         </div>
 
         <form onSubmit={handleSubmit} className="mx-auto w-full max-w-3xl shrink-0 px-4 pb-6 pt-2">
-          <div className="flex items-center gap-2 border border-slate-400 rounded-lg pl-4 pr-1.5 py-1.5 bg-white has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-offset-2 has-[textarea:focus-visible]:outline-brand-600">
+          <div className="flex items-center gap-2 border border-slate-400 rounded-3xl pl-4 pr-1.5 py-1.5 bg-white has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-offset-2 has-[textarea:focus-visible]:outline-brand-600">
             <textarea
               aria-label="Your question"
               rows={1}

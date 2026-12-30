@@ -1,9 +1,14 @@
 import { useSyncExternalStore } from "react";
 
-/** Room for the list, the complaint and the decision side by side. The same width as Tailwind's "xl". */
-const wide = window.matchMedia("(width >= 80rem)");
-const follow = (changed: () => void) => {
-  wide.addEventListener("change", changed);
-  return () => wide.removeEventListener("change", changed);
+const watch = (query: string) => {
+  const media = window.matchMedia(query);
+  const follow = (changed: () => void) => {
+    media.addEventListener("change", changed);
+    return () => media.removeEventListener("change", changed);
+  };
+  return () => useSyncExternalStore(follow, () => media.matches);
 };
-export const useWide = () => useSyncExternalStore(follow, () => wide.matches);
+/** Room for the list, the complaint and the decision side by side. The same width as Tailwind's "xl". */
+export const useWide = watch("(width >= 80rem)");
+/** Room for the whole menu at the side, with the pages of the open place. The same width as Tailwind's "2xl". */
+export const useMenu = watch("(width >= 96rem)");

@@ -37,19 +37,19 @@ export function isAutoRouted(g: Grievance): boolean {
 export function formatStatusBadge(status: string): { label: string; className: string } {
   switch (status) {
     case "In Review":
-      return { label: "Waiting for you", className: "bg-amber-50 text-amber-800" };
+      return { label: "Waiting for you", className: "bg-amber-400 text-slate-900" };
     case "In Progress":
-      return { label: "Work started", className: "bg-brand-100 text-brand-900" };
+      return { label: "Work started", className: "bg-slate-800 text-white" };
     case "Auto-Resolved":
-      return { label: "Question answered, citizen to accept", className: "bg-emerald-50 text-emerald-700" };
+      return { label: "Question answered, citizen to accept", className: "bg-emerald-600 text-white" };
     case "Resolved":
-      return { label: "Fixed, citizen to confirm", className: "bg-emerald-50 text-emerald-700" };
+      return { label: "Fixed, citizen to confirm", className: "bg-emerald-600 text-white" };
     case "Closed":
       return { label: "Closed", className: "bg-slate-100 text-slate-600" };
     case "Disputed":
-      return { label: "Reopened by citizen", className: "bg-amber-50 text-amber-700" };
+      return { label: "Reopened by citizen", className: "bg-amber-400 text-slate-900" };
     case "Escalated":
-      return { label: "Escalated", className: "bg-rose-50 text-rose-700" };
+      return { label: "Escalated", className: "bg-rose-600 text-white" };
     default:
       return { label: status || "Submitted", className: "bg-slate-100 text-slate-800" };
   }
@@ -154,10 +154,10 @@ export const moodOf = (g: Grievance): string => MOODS[g.sentiment ?? ""] ?? (g.s
 /** The warning about the deadline. Null while there is nothing to warn about. */
 export function lateAlert(g: Grievance): { label: string; className: string } | null {
   if (!isLate(g)) return null;
-  if (g.sla_alert_status === "BREACHED") return { label: "Deadline missed", className: "bg-rose-50 text-rose-700" };
+  if (g.sla_alert_status === "BREACHED") return { label: "Deadline missed", className: "bg-rose-600 text-white" };
   return {
     label: g.sla_alert_status === "ESCALATED" ? "Deadline is close" : "May run late",
-    className: "bg-amber-50 text-amber-700",
+    className: "bg-amber-400 text-slate-900",
   };
 }
 
@@ -307,6 +307,11 @@ export function isDone(g: Grievance): boolean {
 /** Late or likely to be late. A finished case keeps its old alert, but nobody has to act on it. */
 export function isLate(g: Grievance): boolean {
   return !isDone(g) && g.sla_alert_status !== "NONE";
+}
+
+/** The promised day has passed. Only this is red; what may still be in time is not. */
+export function isOverdue(g: Grievance): boolean {
+  return !isDone(g) && (g.sla_alert_status === "BREACHED" || new Date(g.due_at).getTime() < Date.now());
 }
 
 export function needsOfficerDecision(g: Grievance): boolean {

@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Linking, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Linking, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { citizenApi, type CategoryItem, type CitizenGrievance, type OpenQuestion } from "../api/client";
 import { AuthenticatedTicketImage } from "../components/AuthenticatedTicketImage";
 import { ListenButton } from "../components/ListenButton";
@@ -19,7 +19,7 @@ import {
   TRANSLATIONS,
   type AppLanguage,
 } from "../i18n/translations";
-import { color, ui } from "../theme";
+import { color, pane, round, tall, ui, WIDE } from "../theme";
 
 interface TicketDetailScreenProps {
   ticket: CitizenGrievance;
@@ -53,6 +53,10 @@ export function TicketDetailScreen({ ticket, language, categories, question, onB
   const open = stage !== "closed" && stage !== "fixed";
   const late = open && new Date(ticket.due_at).getTime() < Date.now();
 
+  const wide = useWindowDimensions().width >= WIDE;
+  const turn = stage === "fixed";
+  const onBand = { color: turn ? color.ink : color.onPaint };
+
   const spoken = stoneWords(ticket.due_at, t);
 
   const answer = async (action: "confirm" | "dispute") => {
@@ -83,26 +87,27 @@ export function TicketDetailScreen({ ticket, language, categories, question, onB
   };
 
   return (
-    <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
-      <Band>
-        <Button kind="quiet" onDark label={t.back} onPress={onBack} style={styles.back} />
+    <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={[styles.page, wide && styles.pageWide]}>
+      <Band turn={turn} width={wide ? 1160 : 640}>
+        <Button kind="quiet" onDark={!turn} label={t.back} onPress={onBack} style={styles.back} />
         <View style={styles.title}>
           <View style={styles.rim}>
             <Stone stage={stage} due={ticket.due_at} t={t} />
           </View>
           <View style={styles.fill}>
-            <Text accessibilityRole="header" style={[ui.h1, { color: color.onPaint }]}>
+            <Text accessibilityRole="header" style={[ui.h1, tall(wide ? 60 : 40), onBand]}>
               {name}
             </Text>
-            <Text style={[ui.small, { color: color.onRoom }]}>
+            <Text style={[ui.body, onBand]}>
               {ticket.broad_location_locality}, {talukaName(ticket.broad_location_taluka, language)}
             </Text>
-            <Text style={[ui.small, { color: color.onRoom }]}>{ticket.grievance_id}</Text>
+            <Text style={[ui.small, onBand]}>{ticket.grievance_id}</Text>
           </View>
         </View>
       </Band>
-      <View style={[ui.page, styles.top]}>
+      <View style={[ui.page, styles.top, wide && styles.halves]}>
 
+      <View style={[styles.card, styles.way, wide && styles.fill]}>
       <Steps stage={stage} t={t} now={status.label}>
         <Text style={ui.body}>{status.sentence}</Text>
         {(done === "thanks" && stage === "closed") || (done === "reopened" && stage === "reopened") ? <Notice tone="info">{t[done]}</Notice> : null}
@@ -133,16 +138,8 @@ export function TicketDetailScreen({ ticket, language, categories, question, onB
               maxLength={1000}
               style={[ui.input, styles.textarea]}
             />
-            <View style={styles.row}>
-              <Button label={t.cancel} disabled={busy} onPress={() => setReopening(false)} />
-              <Button
-                kind="primary"
-                style={{ flex: 1 }}
-                label={t.reopen}
-                busy={busy}
-                onPress={() => void answer("dispute")}
-              />
-            </View>
+            <Button kind="primary" label={t.reopen} busy={busy} onPress={() => void answer("dispute")} />
+            <Button label={t.cancel} disabled={busy} onPress={() => setReopening(false)} />
           </View>
         ) : null}
         {error ? <Notice tone="attention">{typeof error === "string" ? t[error] : errorText(error, language)}</Notice> : null}
@@ -158,14 +155,18 @@ export function TicketDetailScreen({ ticket, language, categories, question, onB
         />
         {reader.silent ? <Text style={ui.small}>{t.noVoice}</Text> : null}
       </Steps>
-      <View>
+      </View>
+      <View style={[styles.rest, wide && styles.fill]}>
+      <View style={[styles.card, styles.facts]}>
+        <View style={styles.first}>
         <Fact label={t.targetDate} value={open ? formatDate(ticket.due_at, language) : ""} />
         <Fact label={t.department} value={department} />
         <Fact label={t.sentOn} value={formatDate(ticket.created_at, language)} />
       </View>
+      </View>
 
       {ticket.resolution_text && (stage === "fixed" || stage === "closed") ? (
-        <View style={{ gap: 8 }}>
+        <View style={styles.card}>
           <Text style={ui.h2}>{answered ? t.answerTitle : t.whatWasDone}</Text>
           <Text style={ui.body}>{ticket.resolution_text}</Text>
         </View>
@@ -201,17 +202,27 @@ export function TicketDetailScreen({ ticket, language, categories, question, onB
         />
       ) : null}
       </View>
+      </View>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  top: { paddingTop: 20, gap: 24 },
+  page: { paddingHorizontal: 12, paddingTop: 4 },
+  pageWide: { paddingHorizontal: 24, paddingTop: 24 },
+  halves: { maxWidth: 1160, flexDirection: "row", alignItems: "flex-start", gap: 16 },
+  rest: { gap: 12 },
+  top: { paddingHorizontal: 0, paddingTop: 12, gap: 12 },
+  card: { ...pane, padding: 18, gap: 8 },
+  /** The last step brings its own room below. */
+  way: { paddingBottom: 0 },
+  facts: { gap: 0, paddingVertical: 10, overflow: "hidden" },
+  /** The first fact needs no line above it: the edge of the card is there. */
+  first: { marginTop: -11, paddingTop: 0 },
   /** Without it a black cap is lost on the green plate. */
   rim: { paddingTop: 2, borderTopLeftRadius: 41, borderTopRightRadius: 41, backgroundColor: color.surface },
   back: { alignSelf: "flex-start", marginLeft: -8 },
   title: { flexDirection: "row", alignItems: "center", gap: 16 },
   fill: { flex: 1 },
-  textarea: { minHeight: 96, lineHeight: 26, textAlignVertical: "top" },
-  row: { flexDirection: "row", gap: 8 },
+  textarea: { minHeight: 96, borderRadius: round.part, lineHeight: 26, textAlignVertical: "top" },
 });

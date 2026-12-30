@@ -57,6 +57,12 @@ const KINDS: Record<string, IconName> = {
 
 export const kindOf = (categoryId: string): IconName => KINDS[categoryId] ?? "office";
 
-/** The chat sends the type only by its name. */
-export const kindNamed = (name: string, language: AppLanguage, categories: CategoryItem[]): IconName =>
-  kindOf(categories.find((c) => categoryName(c.category_id, language, c.subcategory) === name)?.category_id ?? "");
+/** The chat sends the type only by its name, in the language that was spoken then. */
+const named = (name: string, categories: CategoryItem[]) =>
+  categories.find((c) => c.subcategory === name || (["mr", "hi", "en"] as const).some((language) => categoryName(c.category_id, language, c.subcategory) === name));
+export const kindNamed = (name: string, categories: CategoryItem[]): IconName => kindOf(named(name, categories)?.category_id ?? "");
+/** The same type in the language that is chosen now. */
+export const nameNow = (name: string, language: AppLanguage, categories: CategoryItem[]): string => {
+  const kind = named(name, categories);
+  return kind ? categoryName(kind.category_id, language, kind.subcategory) : name;
+};

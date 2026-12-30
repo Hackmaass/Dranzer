@@ -99,7 +99,7 @@ export function DuplicatesPage({
         groups?.map((group) => {
           const waiting = group.status === "SUGGESTED";
           return (
-            <section key={group.group_id} className="border-t-2 border-slate-900">
+            <section key={group.group_id} className="panel px-5 pb-5">
               <div className="flex flex-wrap items-start justify-between gap-4 py-5">
                 <div>
                   <h2 className="section-title">
@@ -144,12 +144,12 @@ export function DuplicatesPage({
                 {group.tickets.map((ticket) => {
                   const status = formatStatusBadge(ticket.status);
                   return (
-                    <article key={ticket.grievance_id} className="flex flex-col rounded-lg bg-ground p-5">
+                    <article key={ticket.grievance_id} className="flex flex-col rounded-xl bg-brand-50 p-5">
                       <p className="flex items-center justify-between gap-3 text-sm">
                         <span>
                           <strong className="font-semibold">{ticket.grievance_id}</strong>, {formatDay(ticket.created_at)}
                         </span>
-                        <span className={`tag ${status.className}`}>{status.label}</span>
+                        <span className={`tag shrink-0 ${status.className}`}>{status.label}</span>
                       </p>
                       <p className="mb-5 mt-3 text-lg">{ticket.ai_summary}</p>
                       <div className="mt-auto flex flex-wrap gap-2">

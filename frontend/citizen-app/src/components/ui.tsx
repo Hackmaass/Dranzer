@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useContext, useEffect, useRef, useState } from "react";
 import {
   AccessibilityInfo,
   Animated,
@@ -12,7 +12,7 @@ import {
 } from "react-native";
 import type { OpenQuestion } from "../api/client";
 import { fill, formatDate, TRANSLATIONS, type AppLanguage } from "../i18n/translations";
-import { bodyFont, color, ui } from "../theme";
+import { bodyFont, color, Inside, round, ui } from "../theme";
 
 export function Button({
   label,
@@ -35,6 +35,7 @@ export function Button({
   style?: StyleProp<ViewStyle>;
 }) {
   const off = disabled || busy;
+  const inside = useContext(Inside);
   return (
     <Pressable
       accessibilityRole="button"
@@ -44,9 +45,11 @@ export function Button({
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
+        inside && styles.pill,
         kind === "primary" && styles.primary,
+        inside && kind === "primary" && styles.ink,
         kind === "quiet" && styles.quiet,
-        pressed && (kind === "primary" ? styles.primaryPressed : styles.pressed),
+        pressed && (kind === "primary" ? (inside ? styles.inkPressed : styles.primaryPressed) : styles.pressed),
         pressed && styles.smaller,
         off && styles.off,
         style,
@@ -55,17 +58,20 @@ export function Button({
       <Text style={[styles.text, kind === "primary" && styles.textPrimary, kind === "quiet" && styles.textQuiet, onDark && { color: color.onPaint }]}>
         {label}
       </Text>
+      {inside && kind === "primary" ? <View style={styles.sun}><View style={styles.dot} /></View> : null}
     </Pressable>
   );
 }
 
 export function Notice({ tone, children }: { tone: "info" | "attention" | "danger"; children: string }) {
+  const inside = useContext(Inside);
   return (
     <View
       accessibilityLiveRegion="polite"
       role={tone === "danger" ? "alert" : undefined}
       style={[
         styles.notice,
+        inside && { borderRadius: round.part },
         tone === "attention" && { backgroundColor: color.amberTint },
         tone === "danger" && { backgroundColor: color.redTint },
       ]}
@@ -139,7 +145,7 @@ export function Skeleton({ height, width = "100%" }: { height: number; width?: V
     loop.start();
     return () => loop.stop();
   }, [opacity, reduced]);
-  return <Animated.View style={{ height, width, opacity, borderRadius: 4, backgroundColor: color.line }} />;
+  return <Animated.View style={{ height, width, opacity, borderRadius: 10, backgroundColor: color.line }} />;
 }
 
 export function UndoRow({ text, action, onUndo }: { text: string; action: string; onUndo: () => void }) {
@@ -163,13 +169,20 @@ const styles = StyleSheet.create({
     borderColor: color.control,
     backgroundColor: color.surface,
   },
+  pill: { borderRadius: round.pill, paddingHorizontal: 22 },
+  /** The black pill of the front page. */
+  ink: { flexDirection: "row", gap: 14, paddingRight: 8, backgroundColor: color.ink, borderColor: color.ink },
+  /** The sun at the end of the pill, as on "Enter". */
+  sun: { width: 34, height: 34, borderRadius: 17, marginLeft: "auto", alignItems: "center", justifyContent: "center", backgroundColor: color.yellow },
+  dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: color.ink },
+  inkPressed: { backgroundColor: color.going, borderColor: color.going },
   primary: { backgroundColor: color.paint, borderColor: color.paint },
   primaryPressed: { backgroundColor: color.paintPressed },
   quiet: { backgroundColor: "transparent", borderColor: "transparent", paddingHorizontal: 8 },
   pressed: { backgroundColor: color.tint },
   smaller: { transform: [{ scale: 0.97 }] },
   off: { opacity: 0.55 },
-  text: { fontFamily: bodyFont, fontSize: 17, lineHeight: 26, fontWeight: "600", color: color.ink, textAlign: "center" },
+  text: { flexShrink: 1, fontFamily: bodyFont, fontSize: 17, lineHeight: 26, fontWeight: "600", color: color.ink, textAlign: "center" },
   textPrimary: { color: color.onPaint },
   textQuiet: { color: color.ink, textDecorationLine: "underline" },
   notice: { borderRadius: 6, paddingHorizontal: 16, paddingVertical: 12, backgroundColor: color.tint },

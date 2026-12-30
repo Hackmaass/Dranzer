@@ -3,7 +3,7 @@ import { Image, Platform, StyleSheet, Text, View } from "react-native";
 import { citizenApi } from "../api/client";
 import { useCitizenAuth } from "../context/CitizenAuthContext";
 import type { Strings } from "../i18n/translations";
-import { color, ui } from "../theme";
+import { color, round, ui } from "../theme";
 import { Skeleton } from "./ui";
 
 interface AuthenticatedTicketImageProps {
@@ -113,5 +113,5 @@ export function AuthenticatedTicketImage({
 
 const styles = StyleSheet.create({
   wrap: { gap: 8 },
-  image: { width: "100%", height: 200, borderRadius: 6, backgroundColor: color.line },
+  image: { width: "100%", height: 200, borderRadius: round.part, backgroundColor: color.line },
 });

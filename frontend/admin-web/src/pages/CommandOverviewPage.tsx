@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
+import { Deadlines, Strip } from "../components/Charts";
 import { DistrictCharts } from "../components/DistrictCharts";
 import { DistrictMap } from "../components/DistrictMap";
-import type { AdminTab } from "../lib/pages";
 import { NextUp } from "../components/NextUp";
-import { Road } from "../components/ui";
 import { api, type Category, type CommandAnalytics, type Department, type Grievance } from "../lib/api";
-import { isAutoRouted, isDone, isLate, needsOfficerDecision } from "../lib/plainEnglish";
-import { VIEWS } from "./QueuePage";
+import type { AdminTab } from "../lib/pages";
+import { isAutoRouted, isDone, isLate, isOverdue, needsOfficerDecision } from "../lib/plainEnglish";
 
 interface CommandOverviewPageProps {
   token: string;
@@ -17,7 +16,12 @@ interface CommandOverviewPageProps {
   onSelectTicket: (ticket: Grievance) => void;
   onNavigateTab: (tab: AdminTab) => void;
   onOpenFilteredQueue: (filters: { dept?: string; search?: string; view?: string }) => void;
+  runningDemo: boolean;
+  onRunDemo: () => void;
 }
+
+/** How many talukas stand beside the map. All of them are on the map. */
+const PLACES = 7;
 
 export function CommandOverviewPage({
   token,
@@ -28,6 +32,8 @@ export function CommandOverviewPage({
   onSelectTicket,
   onNavigateTab,
   onOpenFilteredQueue,
+  runningDemo,
+  onRunDemo,
 }: CommandOverviewPageProps) {
   const [analytics, setAnalytics] = useState<CommandAnalytics | null>(null);
 
@@ -52,92 +58,116 @@ export function CommandOverviewPage({
   const disputed = queue.filter((g) => g.status === "Disputed").length;
 
   const open = useMemo(() => queue.filter((g) => !isDone(g)), [queue]);
-  const late = open.filter(isLate).length;
+  const late = open.filter(isOverdue).length;
+  const soon = open.filter(isLate).length - open.filter((g) => isLate(g) && isOverdue(g)).length;
+  const working = open.length - waiting.length;
+  const done = queue.length - open.length;
   const autoRouted = queue.filter(isAutoRouted).length;
 
   const [chosen, setChosen] = useState<string | null>(null);
   const [lit, setLit] = useState<string | null>(null);
   const here = chosen ? waiting.filter((g) => g.broad_location_taluka === chosen) : waiting;
+  const places = useMemo(() => {
+    const found = new Map<string, number>();
+    for (const g of open) found.set(g.broad_location_taluka, (found.get(g.broad_location_taluka) ?? 0) + 1);
+    return [...found].sort((a, b) => b[1] - a[1]);
+  }, [open]);
+
+  const deadlines = open.length > 0 && (
+    <Deadlines
+      cases={open}
+      nameOf={(g) => catMap.get(g.category_id)?.subcategory || g.category_id}
+      onOpen={onSelectTicket}
+      onMore={() => onNavigateTab("queue")}
+    />
+  );
 
   return (
-    <>
-      <div className="today">
-        <header className="today-head">
-          <h1 className="text-[2.25rem] font-bold leading-[1.1] tracking-[-0.03em]">
-            {loading
-              ? "Checking complaints"
-              : waiting.length === 0
-                ? "Nothing is waiting for you"
-                : `${waiting.length} complaint${waiting.length === 1 ? "" : "s"} waiting for you`}
-          </h1>
-          <p className="mt-3 min-h-6 text-base">
-            {!loading && (
-              <>
-                {critical > 0 && <strong className="font-bold text-rose-700">{critical} critical. </strong>}
-                {disputed > 0 && <strong className="font-bold text-amber-800">{disputed} reopened by the citizen. </strong>}
-                {late > 0 && (
-                  <button type="button" className="mr-1 min-h-6 font-semibold underline underline-offset-4" onClick={() => onOpenFilteredQueue({ view: "late" })}>
-                    {late} late or may run late.
-                  </button>
-                )}
-              </>
-            )}
-          </p>
-          {!loading && queue.length > 0 && (
-            /* Each complaint is in one of these only. The paint is the key of the map as well. */
-            <ul className="mt-6 max-w-xs">
-              {VIEWS.filter((v) => ["waiting", "working", "done"].includes(v.id)).map((v) => (
-                <li key={v.id}>
-                  <button type="button" className="tally" onClick={() => onOpenFilteredQueue({ view: v.id })}>
-                    <span className="tally-paint" data-paint={v.id} aria-hidden="true" />
-                    <span>{v.label}</span>
-                    <b>{queue.filter(v.test).length}</b>
-                  </button>
-                </li>
-              ))}
-            </ul>
+    <div className="board">
+      <header>
+        <h1 className="board-title">
+          {loading
+            ? "Checking complaints"
+            : waiting.length === 0
+              ? "Nothing is waiting for you"
+              : `${waiting.length} complaint${waiting.length === 1 ? "" : "s"} waiting for you`}
+        </h1>
+        <p className="mt-1 min-h-6 text-base text-slate-600">
+          {late > 0 && (
+            <button type="button" className="mr-4 min-h-6 font-bold text-rose-700 pointer-coarse:min-h-11 underline underline-offset-4" onClick={() => onOpenFilteredQueue({ view: "late" })}>
+              {late} late
+            </button>
           )}
-          {autoRouted > 0 && <p className="mt-4 max-w-xs text-sm text-slate-600">{autoRouted} went to departments automatically, by the official rules.</p>}
-        </header>
+          {soon > 0 && (
+            <button type="button" className="mr-4 min-h-6 font-bold text-amber-700 underline underline-offset-4 pointer-coarse:min-h-11" onClick={() => onOpenFilteredQueue({ view: "late" })}>
+              {soon} may run late
+            </button>
+          )}
+          {!loading && autoRouted > 0 && `${autoRouted} went to departments automatically, by the official rules.`}
+        </p>
+      </header>
 
-        <section className="today-map" aria-label="Where they are">
-          <DistrictMap open={open} lit={lit} chosen={chosen} onChoose={setChosen} />
-          <p className="absolute bottom-4 right-5 flex min-h-11 items-center gap-4 text-sm" role="status">
-            {chosen && (
-              <>
-                <span>
-                  <strong className="font-bold">{chosen}</strong>, {here.length} waiting for you
-                </span>
-                <button type="button" className="btn" onClick={() => setChosen(null)}>
-                  Show the whole district
-                </button>
-              </>
-            )}
-          </p>
+      {!loading && queue.length === 0 && (
+        <section className="first-run">
+          <p>When a citizen files a complaint, it appears here straight away. Until then the numbers below are the past records.</p>
+          <button type="button" className="btn btn-primary min-h-12" disabled={runningDemo} onClick={onRunDemo}>
+            {runningDemo ? "Creating demo cases" : "Create demo cases"}
+          </button>
         </section>
-
-        <NextUp
-          key={chosen ?? ""}
-          cases={here}
-          loading={loading}
-          empty={chosen ? "The open complaints here are being worked on." : "New complaints appear here on their own, most urgent first."}
-          categories={catMap}
-          departments={deptMap}
-          onOpen={onSelectTicket}
-          onPoint={(g) => setLit(g?.broad_location_taluka ?? null)}
-          onAll={() => onOpenFilteredQueue(chosen ? { search: chosen, view: "waiting" } : { view: "waiting" })}
-        />
-      </div>
-
-      <div className="sheet space-y-14 py-12">
-      {open.length > 0 && (
-        <Road
-          cases={open}
-          nameOf={(g) => catMap.get(g.category_id)?.subcategory || g.category_id}
-          onOpen={onSelectTicket}
-          onMore={() => onNavigateTab("queue")}
-        />
       )}
+
+      <Strip
+        label="How the complaints stand"
+        parts={[
+          {
+            key: "waiting", tone: "waiting", label: "Waiting for you", value: waiting.length, onOpen: () => onOpenFilteredQueue({ view: "waiting" }),
+            foot: [critical && `${critical} critical`, disputed && `${disputed} reopened by the citizen`].filter(Boolean).join(", ") || "Check and decide",
+          },
+          { key: "working", tone: "working", label: "Work is going on", value: working, foot: "With the departments", onOpen: () => onOpenFilteredQueue({ view: "working" }) },
+          { key: "done", tone: "done", label: "Fixed or closed", value: done, foot: `Of ${queue.length} in the list`, onOpen: () => onOpenFilteredQueue({ view: "done" }) },
+        ]}
+      />
+
+      {(loading || open.length > 0) && (
+        <div className="board-row board-row--next">
+          {/* Without anybody waiting, the next promise is what matters. */}
+          {!loading && waiting.length === 0 ? deadlines : (
+            <NextUp
+              key={chosen ?? ""}
+              cases={here}
+              loading={loading}
+              empty="The open complaints here are being worked on."
+              categories={catMap}
+              departments={deptMap}
+              onOpen={onSelectTicket}
+              onPoint={(g) => setLit(g?.broad_location_taluka ?? null)}
+              onAll={() => onOpenFilteredQueue(chosen ? { search: chosen, view: "waiting" } : { view: "waiting" })}
+            />
+          )}
+          <section className="where" aria-labelledby="where-they-are">
+            <div className="where-side">
+              <h2 id="where-they-are" className="section-title">Where they are</h2>
+              <p className="mt-1 text-sm text-slate-600" role="status">
+                {chosen ? <><strong className="font-bold text-slate-900">{chosen}</strong>, {here.length} waiting for you</> : "Gold waits for you. Choose a taluka."}
+              </p>
+              <ul className="mt-4 grid gap-1" aria-label="Talukas with open complaints">
+                {places.slice(0, PLACES).map(([name, n]) => (
+                  <li key={name}>
+                    <button type="button" className="place" aria-pressed={chosen === name} onClick={() => setChosen(chosen === name ? null : name)} onPointerEnter={() => setLit(name)} onPointerLeave={() => setLit(null)}>
+                      <span className="truncate">{name}</span><b>{n}</b>
+                    </button>
+                  </li>
+                ))}
+                {places.length > PLACES && <li className="px-3 pt-1 text-sm text-slate-600">{places.length - PLACES} more on the map</li>}
+              </ul>
+              {chosen && <button type="button" className="btn mt-3" onClick={() => setChosen(null)}>Show the whole district</button>}
+            </div>
+            <DistrictMap open={open} lit={lit} chosen={chosen} onChoose={setChosen} />
+          </section>
+        </div>
+      )}
+
+      {waiting.length > 0 && deadlines}
 
       {analytics && (
         <DistrictCharts
@@ -147,7 +177,6 @@ export function CommandOverviewPage({
           onSeeDelays={() => onNavigateTab("sla")}
         />
       )}
-      </div>
-    </>
+    </div>
   );
 }

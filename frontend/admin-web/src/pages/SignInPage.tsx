@@ -5,25 +5,25 @@ import { useAuth } from "../lib/auth";
 
 function Frame({ children }: { children: ReactNode }) {
   return (
-    <main className="grid min-h-dvh max-lg:grid-rows-[auto_1fr] lg:grid-cols-2">
+    <main className="grid min-h-dvh gap-3 p-3 max-lg:grid-rows-[auto_1fr] lg:grid-cols-2 lg:gap-4 lg:p-4">
       {/* The map from the citizens' front page: the district that this office answers to. */}
-      <section className="relative overflow-hidden bg-plate px-6 pb-7 pt-6 text-white lg:px-14 lg:py-12">
+      <section className="deep relative px-6 pb-7 pt-6 lg:px-14 lg:py-12">
         <img
           src={`${import.meta.env.BASE_URL}map.webp`}
           alt=""
-          className="absolute -bottom-[1%] right-6 h-[68%] w-auto max-w-none max-lg:hidden"
+          className="absolute -bottom-[1%] right-6 h-[62%] w-auto max-w-none max-lg:hidden"
         />
         <div className="relative">
           <div className="flex items-center gap-3 text-3xl font-bold" lang="mr">
             <img src={`${import.meta.env.BASE_URL}logo.svg`} alt="" width={38} height={45} />
             तक्रारसाथी
           </div>
-          <p className="mt-4 text-[1.375rem] font-bold leading-[1.5] lg:mt-12 lg:max-w-[14ch] lg:text-[2.5rem] lg:leading-[1.35]" lang="mr">
+          <p className="mt-4 tall text-[2.25rem] leading-[1.1] lg:mt-10 lg:text-[clamp(3.5rem,4.6vw,6rem)]" lang="mr">
             प्रत्येक तक्रारीला उत्तर मिळते.
           </p>
         </div>
       </section>
-      <section className="grid px-6 py-10 lg:place-items-center">
+      <section className="panel grid px-6 py-10 max-lg:justify-items-center lg:place-items-center">
         <div className="w-full max-w-sm">{children}</div>
       </section>
     </main>

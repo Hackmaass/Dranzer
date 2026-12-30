@@ -132,8 +132,8 @@ export function SlaAlertsPage({
         </div>
       )}
 
-      <div className="grid items-start gap-x-12 gap-y-10 xl:grid-cols-[minmax(0,1fr)_23rem]">
-      <div className="min-w-0 space-y-10">
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_23rem]">
+      <div className="min-w-0 space-y-4">
       {data.alerts.length === 0 ? (
         <div className="panel p-6">
           <p className="font-semibold">Nothing is running late</p>
@@ -154,8 +154,8 @@ export function SlaAlertsPage({
         </div>
       )}
 
-      <section className="panel divide-y divide-slate-200" aria-label="What else waits">
-        {data.tasks && (
+      <section className="panel divide-y divide-slate-200 empty:hidden" aria-label="What else waits">
+        {!!data.tasks?.length && (
           <Disclosure id="open-tasks" open={!isSupervisor && taskCases.length > 0} title="Tasks shared between offices" note={`${data.tasks.length} open`}>
             {taskCases.length === 0 && <p>No open task.</p>}
             <ul className="divide-y divide-slate-200">
@@ -178,7 +178,7 @@ export function SlaAlertsPage({
             </ul>
           </Disclosure>
         )}
-        {data.escalated && (
+        {!!data.escalated?.length && (
           <Disclosure id="escalated" title="Passed up to a higher officer" note={String(data.escalated.length)}>
             {data.escalated.length === 0 && <p>No complaint had to be passed up.</p>}
             <ul className="max-h-96 divide-y divide-slate-200 overflow-y-auto">
@@ -191,7 +191,7 @@ export function SlaAlertsPage({
             </ul>
           </Disclosure>
         )}
-        {data.silent && (
+        {data.silent && data.silent.items.length + unfinished > 0 && (
           <Disclosure id="silent" open={unfinished > 0} title="Citizens who have not answered" note={String(data.silent.items.length)}>
             <p className="prose-line mb-3">The app reminds them after 24 and 72 hours. No complaint is closed because nobody answered.</p>
             {unfinished > 0 && (
@@ -248,9 +248,9 @@ export function SlaAlertsPage({
         </details>
       </div>
       </div>
-      <aside className="min-w-0 space-y-10">
+      <aside className="min-w-0 space-y-4">
       {data.supervisor && data.supervisor.length > 0 && (
-        <section>
+        <section className="panel board-part">
           <h2 className="section-title">Waiting for the supervisor ({data.supervisor.length})</h2>
           <ul className="mt-3 max-h-96 divide-y divide-slate-200 overflow-y-auto">
             {data.supervisor.map((a) => (
@@ -279,7 +279,7 @@ export function SlaAlertsPage({
         </section>
       )}
 
-      <section>
+      <section className="panel board-part">
         <h2 className="section-title">Problems that often run late</h2>
         <p className="mt-1 text-sm text-slate-600">How many past complaints ended after the deadline, and how long they took.</p>
         <ul className="mt-3 divide-y divide-slate-200">
@@ -291,9 +291,9 @@ export function SlaAlertsPage({
                   {s.avg_resolution_days} days on average{catMap.get(id) && `, the limit is ${catMap.get(id)!.sla_days}`}
                 </span>
               </span>
-              <span className="order-last col-span-2 h-2 bg-slate-200" aria-hidden="true">
+              <span className="order-last col-span-2 h-2 overflow-hidden rounded-full bg-slate-200" aria-hidden="true">
                 <span
-                  className="block h-2 bg-rose-600"
+                  className="block h-2 rounded-full bg-rose-600"
                   style={{ width: `${Math.round(s.breach_rate * 100)}%` }}
                 />
               </span>

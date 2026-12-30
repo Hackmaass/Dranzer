@@ -129,7 +129,7 @@ export function OfficersTeamsPage({
                     <div className="text-xs font-semibold text-slate-700">
                       Open complaints
                     </div>
-                    {openTickets.slice(0, 3).map((t) => (
+                    {openTickets.map((t) => (
                       <button
                         key={t.grievance_id}
                         type="button"
@@ -272,8 +272,8 @@ export function OfficersTeamsPage({
         </div>
       )}
 
-      <div className="grid items-start gap-x-10 xl:grid-cols-[25rem_minmax(0,1fr)]">
-        <ul className="divide-y divide-slate-200 border-y border-slate-200">
+      <div className="grid items-start gap-x-4 xl:grid-cols-[25rem_minmax(0,1fr)]">
+        <ul className="panel p-2">
           {filtered.map((entry) => {
             const { department: d, openTickets, urgentCount } = entry;
             const on = entry === shown;
@@ -299,7 +299,7 @@ export function OfficersTeamsPage({
           })}
         </ul>
         {wide && shown && (
-          <section className="sticky top-32 max-h-[calc(100dvh-9rem)] overflow-y-auto rounded-lg bg-ground p-8" aria-label={shown.department.department_name}>
+          <section className="sticky top-24 max-h-[calc(100dvh-7rem)] overflow-y-auto panel p-8" aria-label={shown.department.department_name}>
             <h2 className="page-title">{shown.department.department_name}</h2>
             {detail(shown)}
           </section>

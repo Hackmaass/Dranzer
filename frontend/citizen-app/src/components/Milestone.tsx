@@ -1,7 +1,7 @@
-import React from "react";
+import React, { useContext } from "react";
 import { ImageBackground, StyleSheet, Text, View } from "react-native";
 import { daysUntil, type Stage, type Strings } from "../i18n/translations";
-import { bodyFont, color } from "../theme";
+import { bodyFont, color, Inside } from "../theme";
 import { Icon } from "./Icon";
 import { Fill } from "./motion";
 
@@ -39,8 +39,8 @@ export function Stone({ stage, due, t, small: isSmall = false }: { stage: Stage;
           <Icon name="check" size={isSmall ? 28 : 40} tint={color.ink} />
         ) : (
           <>
-            <Text style={[styles.big, isSmall && styles.bigSmall, big.length > 2 && (isSmall ? styles.wordSmall : styles.word)]}>{big}</Text>
-            <Text style={[styles.small, isSmall && styles.smallSmall]}>{small}</Text>
+            <Text maxFontSizeMultiplier={1} style={[styles.big, isSmall && styles.bigSmall, big.length > 2 && (isSmall ? styles.wordSmall : styles.word)]}>{big}</Text>
+            <Text maxFontSizeMultiplier={1} style={[styles.small, isSmall && styles.smallSmall]}>{small}</Text>
           </>
         )}
       </View>
@@ -84,12 +84,13 @@ const REACHED: Record<Stage, number> = { received: 1, working: 2, reopened: 2, f
 /** The four steps of a complaint, the same in the chat, in the list and on its own page. */
 export function Way({ stage, t, named = false, onDark = false }: { stage: Stage; t: Strings; named?: boolean; onDark?: boolean }) {
   const reached = REACHED[stage];
+  const inside = useContext(Inside);
   const steps = [t.stReceived, t.stWorking, t.stepFixed, t.stepConfirm];
   return (
     <View style={styles.way} accessible accessibilityLabel={`${reached} / 4, ${steps[reached - 1]}`}>
       {steps.map((name, i) => (
         <View key={name} style={styles.step}>
-          <View style={[styles.bar, onDark && styles.barOnDark]}>
+          <View style={[styles.bar, inside && styles.barRound, onDark && styles.barOnDark]}>
             <Fill on={i < reached} delay={i * 90} style={[styles.done, stage === "closed" && { backgroundColor: color.green }, onDark && { backgroundColor: color.onPaint }]} />
           </View>
           {named ? <Text style={[styles.name, onDark && { color: color.onRoom }, i === reached - 1 && styles.nameNow, onDark && i === reached - 1 && { color: color.onPaint }]}>{name}</Text> : null}
@@ -125,8 +126,9 @@ const styles = StyleSheet.create({
   way: { flexDirection: "row", gap: 6 },
   step: { flex: 1, gap: 6 },
   bar: { height: 6, backgroundColor: color.line, overflow: "hidden" },
+  barRound: { height: 8, borderRadius: 4 },
   barOnDark: { backgroundColor: "rgba(255, 255, 255, 0.3)" },
-  done: { height: 6, backgroundColor: color.paint },
+  done: { height: "100%", backgroundColor: color.paint },
   name: { fontFamily: bodyFont, fontSize: 14, lineHeight: 20, color: color.muted },
   nameNow: { color: color.ink, fontWeight: "700" },
 });

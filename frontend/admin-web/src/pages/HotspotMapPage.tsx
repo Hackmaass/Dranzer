@@ -1,6 +1,8 @@
 import { useDistrict } from "../lib/district";
-import { useEffect, useState } from "react";
-import { CircleMarker, MapContainer, Popup, TileLayer } from "react-leaflet";
+import type { CircleMarker as Circle, LatLngBoundsExpression, Map as LeafletMap } from "leaflet";
+import { useEffect, useRef, useState } from "react";
+import { AttributionControl, CircleMarker, ImageOverlay, MapContainer, Popup, TileLayer, Tooltip, useMapEvents } from "react-leaflet";
+import { PICTURE } from "../components/DistrictMap";
 import { LoadFailed, PageSkeleton } from "../components/ui";
 import { RecurringPlaces } from "../components/RecurringPlaces";
 import { api, type Category, type HotspotTaluka, type Officer } from "../lib/api";
@@ -12,8 +14,26 @@ interface HotspotMapPageProps {
   notify: (text: string) => void;
 }
 
+const RELIEF: LatLngBoundsExpression = [[PICTURE.south, PICTURE.west], [PICTURE.north, PICTURE.east]];
+const OSM = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
+/** From here on streets help more than hills. */
+const STREETS = 11;
+
+/** The district as the relief of the front page. Close to a town the streets take its place. */
+function Ground({ relief }: { relief: boolean }) {
+  const [zoom, setZoom] = useState(0);
+  const map = useMapEvents({ zoomend: () => setZoom(map.getZoom()) });
+  return relief && zoom < STREETS ? (
+    <ImageOverlay url={`${import.meta.env.BASE_URL}district.webp`} bounds={RELIEF} attribution={OSM} />
+  ) : (
+    <TileLayer attribution={OSM} url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
+  );
+}
+
 export function HotspotMapPage({ token, officer, categories, notify }: HotspotMapPageProps) {
   const district = useDistrict();
+  const map = useRef<LeafletMap>(null);
+  const circles = useRef(new Map<string, Circle>());
   const [talukas, setTalukas] = useState<HotspotTaluka[]>([]);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -44,20 +64,25 @@ export function HotspotMapPage({ token, officer, categories, notify }: HotspotMa
     return <PageSkeleton />;
   }
 
+  const relief = district.name.en === PICTURE.of;
+  const show = (t: HotspotTaluka) => {
+    map.current?.panTo([t.lat, t.lng]);
+    circles.current.get(t.taluka)?.openPopup();
+  };
+
   return (
     <div className="text-sm">
       <div className="map-page">
         <div className="map-hold">
           <MapContainer
-            center={district.map_center}
-            zoom={9}
+            ref={map}
+            {...(relief ? { bounds: RELIEF, zoomSnap: 0.25 } : { center: district.map_center, zoom: 9 })}
+            attributionControl={false}
             scrollWheelZoom={true}
             className="h-full w-full"
           >
-            <TileLayer
-              attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-              url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-            />
+            <AttributionControl prefix={false} />
+            <Ground relief={relief} />
 
             {talukas.map((t) => {
               const radius = Math.min(26, 8 + t.live_count * 3 + Math.round(t.historical_count / 12));
@@ -65,6 +90,7 @@ export function HotspotMapPage({ token, officer, categories, notify }: HotspotMa
               return (
                 <CircleMarker
                   key={t.taluka}
+                  ref={(circle) => { if (circle) circles.current.set(t.taluka, circle); }}
                   center={[t.lat, t.lng]}
                   radius={radius}
                   pathOptions={{
@@ -73,6 +99,7 @@ export function HotspotMapPage({ token, officer, categories, notify }: HotspotMa
                     fillOpacity: 0.55,
                   }}
                 >
+                  <Tooltip permanent direction="right" offset={[radius + 2, 0]} opacity={1} className={`map-name ${t.live_count ? "" : "max-md:hidden"}`}>{t.taluka}</Tooltip>
                   <Popup>
                     <div className="text-xs space-y-1">
                       <div className="font-semibold">{t.taluka}</div>
@@ -121,7 +148,7 @@ export function HotspotMapPage({ token, officer, categories, notify }: HotspotMa
           <h2 className="section-title mb-1 mt-6">By taluka</h2>
           <div className="divide-y divide-slate-200">
             {talukas.map((t) => (
-              <div key={t.taluka} className="py-2.5 flex items-center justify-between">
+              <button key={t.taluka} type="button" className="flex min-h-11 w-full items-center justify-between py-2.5 text-left hover:bg-brand-50" onClick={() => show(t)}>
                 <div>
                   <div className="font-medium text-slate-800">{t.taluka}</div>
                   <div className="text-xs text-slate-700">
@@ -135,17 +162,17 @@ export function HotspotMapPage({ token, officer, categories, notify }: HotspotMa
                     </span>
                   )}
                   {t.escalated_count > 0 && (
-                    <span className="tag bg-amber-50 text-amber-800">
-                      {t.escalated_count} at risk
+                    <span className="tag bg-amber-400 text-slate-900">
+                      {t.escalated_count} may run late
                     </span>
                   )}
                 </div>
-              </div>
+              </button>
             ))}
           </div>
         </div>
       </div>
-      <div className="sheet py-12">
+      <div className="sheet py-4">
       {officer.may.includes("supervise") && <RecurringPlaces token={token} categories={categories} notify={notify} />}
       </div>
     </div>

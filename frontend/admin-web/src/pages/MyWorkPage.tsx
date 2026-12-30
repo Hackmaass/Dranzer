@@ -74,16 +74,15 @@ export function MyWorkPage({ token, officer, onSignOut, onChangePassword }: MyWo
     setCases((all) => all?.map((c) => (c.grievance_id === updated.grievance_id ? updated : c)) ?? all);
 
   return (
-    <div className="mx-auto min-h-dvh max-w-xl" lang={language}>
-      <header className="on-plate bg-plate text-white sticky top-0 z-10 flex items-center gap-3 px-4 py-3">
+    <div className="mx-auto min-h-dvh max-w-2xl sm:py-6" lang={language}>
+      <header className="on-plate sticky top-3 z-10 mx-3 mt-3 flex items-center gap-3 rounded-3xl bg-plate py-3 pl-4 pr-3 text-white shadow-(--shadow-float)">
         <img src={`${import.meta.env.BASE_URL}logo.svg`} alt="" width={32} height={38} />
         <div className="min-w-0 flex-1">
-          <h1 className="text-xl font-bold leading-7">{words.title}</h1>
-          <p className="truncate text-xs text-[#d5e8dd]">{officer.full_name}</p>
+          <p className="truncate font-bold">{officer.full_name}</p>
         </div>
         <select
           aria-label="भाषा / Language"
-          className="field w-auto"
+          className="field w-auto rounded-full"
           value={language}
           onChange={(event) => {
             localStorage.setItem(KEPT, event.target.value);
@@ -96,7 +95,8 @@ export function MyWorkPage({ token, officer, onSignOut, onChangePassword }: MyWo
         </select>
       </header>
 
-      <main className="space-y-4 px-3 py-4">
+      <main className="space-y-4 px-3 py-6">
+        <h1 className="page-title">{words.title}</h1>
         {failed && (
           <div role="alert" className="rounded-lg bg-amber-50 p-4 text-amber-900">
             <p>{words.failed}</p>
@@ -106,7 +106,7 @@ export function MyWorkPage({ token, officer, onSignOut, onChangePassword }: MyWo
           </div>
         )}
         {!cases && !failed && <div role="status" className="skeleton h-48 rounded-xl" />}
-        {cases?.length === 0 && <p className="panel p-6 text-base">{words.empty}</p>}
+        {cases?.length === 0 && <p className="panel px-6 py-10 text-2xl font-bold">{words.empty}</p>}
         {cases?.map((c) => (
           <Work key={c.grievance_id} token={token} work={c} language={language} onChanged={changed} />
         ))}
@@ -174,13 +174,13 @@ function Work({
     <article className="panel overflow-hidden" aria-label={work.service}>
       <div className="space-y-3 p-4">
         <div className="flex flex-wrap items-start justify-between gap-2">
-          <h2 className="text-[1.375rem] font-bold leading-8">{work.service}</h2>
+          <h2 className="tall text-[2.25rem] leading-[1.1]">{work.service}</h2>
           <span className="text-xs text-slate-600">{work.grievance_id}</span>
         </div>
         <p className="flex flex-wrap gap-2 empty:hidden">
-          {work.late && <span className="tag bg-rose-50 text-rose-700">{words.late}</span>}
-          {work.urgent && <span className="tag bg-amber-50 text-amber-700">{words.urgent}</span>}
-          {work.state === "started" && <span className="tag bg-brand-100 text-brand-700">{words.going}</span>}
+          {work.late && <span className="tag bg-rose-600 text-white">{words.late}</span>}
+          {work.urgent && <span className="tag bg-amber-400 text-slate-900">{words.urgent}</span>}
+          {work.state === "started" && <span className="tag bg-slate-800 text-white">{words.going}</span>}
         </p>
         <dl className="divide-y divide-slate-200 text-base">
           <Line name={words.place} value={[work.place, work.taluka].filter(Boolean).join(", ")} />
@@ -203,7 +203,7 @@ function Work({
       <div className="space-y-3 border-t border-slate-200 p-4">
         {work.state === "done" ? (
           <>
-            <p className="font-semibold text-emerald-700">{words.waiting}</p>
+            <p className="rounded-lg bg-emerald-600 p-3 font-semibold text-white">{words.waiting}</p>
             {work.note && <p>{work.note}</p>}
           </>
         ) : reporting ? (

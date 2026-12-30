@@ -17,10 +17,10 @@ const TEMPLATE: Record<string, string> = {
 };
 const PAINT: Record<FullTask["status"], string> = {
   waiting: "bg-slate-100 text-slate-700",
-  ready: "bg-amber-50 text-amber-800",
-  working: "bg-brand-50 text-brand-800",
-  done: "bg-emerald-50 text-emerald-800",
-  stopped: "bg-rose-100 text-rose-800",
+  ready: "bg-amber-400 text-slate-900",
+  working: "bg-slate-800 text-white",
+  done: "bg-emerald-600 text-white",
+  stopped: "bg-rose-600 text-white",
 };
 
 /** One case, several offices: each has its own task, and a task can wait for another one. */
@@ -149,7 +149,7 @@ export function CaseTasks({
               <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
                 <h3 className="font-semibold">{task.title}</h3>
                 <span className="flex gap-2">
-                  {task.late && <span className="tag bg-rose-100 text-rose-800">Late</span>}
+                  {task.late && <span className="tag bg-rose-600 text-white">Late</span>}
                   <span className={`tag ${PAINT[task.status]}`}>{taskWord[task.status]}</span>
                 </span>
               </div>

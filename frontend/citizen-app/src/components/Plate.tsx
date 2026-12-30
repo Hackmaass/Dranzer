@@ -1,14 +1,13 @@
 import React from "react";
-import { Image, StyleSheet, View } from "react-native";
-import { color } from "../theme";
+import { StyleSheet, View } from "react-native";
+import { color, round } from "../theme";
 import { Icon, type IconName } from "./Icon";
 
-/** The head of a screen: the green of the bar above it, with the hills of Mahur. Words on it are white. */
-export function Band({ width = 640, children }: { width?: number; children: React.ReactNode }) {
+/** The head of a screen. Gold with ink on it when it is the person's turn, else ink with white on it. */
+export function Band({ width = 640, turn, children }: { width?: number; turn: boolean; children: React.ReactNode }) {
   return (
-    <View style={styles.band}>
-      <Image aria-hidden source={require("../../assets/land.webp")} resizeMode="cover" style={styles.hills} />
-      <View style={[styles.inside, { maxWidth: width }]}>{children}</View>
+    <View style={[styles.band, { maxWidth: width }, turn && styles.turn]}>
+      <View style={styles.inside}>{children}</View>
     </View>
   );
 }
@@ -22,8 +21,19 @@ export function KindIcon({ icon, size = 26, tint = color.paint }: { icon: IconNa
   );
 }
 
+/** The same picture on a quiet round ground, for the tiles and cards behind the login. Gold stays for what is to be pressed. */
+export function KindRound({ icon, size = 48 }: { icon: IconName; size?: number }) {
+  return (
+    <View aria-hidden style={[styles.round, { width: size, height: size, borderRadius: size / 2 }]}>
+      <Icon name={icon} size={Math.round(size * 0.54)} tint={color.paint} />
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
-  band: { backgroundColor: color.room, overflow: "hidden" },
-  hills: { position: "absolute", top: 0, left: 0, width: "100%", height: "100%", opacity: 0.55 },
-  inside: { width: "100%", alignSelf: "center", paddingHorizontal: 16, paddingTop: 12, paddingBottom: 20, gap: 12 },
+  round: { alignItems: "center", justifyContent: "center", backgroundColor: color.tint },
+  /** The gap at the sides is that of the cards below it. */
+  band: { width: "100%", alignSelf: "center", backgroundColor: color.ink, borderRadius: round.pane, overflow: "hidden" },
+  turn: { backgroundColor: color.yellow },
+  inside: { paddingHorizontal: 18, paddingTop: 16, paddingBottom: 18, gap: 12 },
 });

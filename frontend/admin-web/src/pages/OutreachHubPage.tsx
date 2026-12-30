@@ -1,4 +1,5 @@
 import { CheckCircle2, Lock, PhoneCall, Search, Send, ShieldCheck, Volume2 } from "lucide-react";
+import { Segments } from "../components/Segments";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { LoadFailed } from "../components/ui";
 import { api, type Category, type Department, type Grievance, type OutreachStatusResponse, type VoicePreviewResponse } from "../lib/api";
@@ -258,7 +259,7 @@ export function OutreachHubPage({
             />
           </div>
 
-          <div className="segments">
+          <Segments>
             {(
               [
                 { id: "all", label: "All" },
@@ -277,9 +278,9 @@ export function OutreachHubPage({
                 {f.label}
               </button>
             ))}
-          </div>
+          </Segments>
 
-          <div className="-mx-4 max-h-[31rem] divide-y divide-slate-200 overflow-y-auto border-y border-slate-200">
+          <div className="-mx-4 max-h-[31rem] xl:max-h-[calc(100dvh-24rem)] divide-y divide-slate-200 overflow-y-auto border-y border-slate-200">
             {filteredQueue.length === 0 ? (
               <div className="p-4 text-sm text-slate-600">
                 No complaints match.
@@ -321,6 +322,7 @@ export function OutreachHubPage({
           </div>
         </section>
 
+        <div className="min-w-0 space-y-6">
         {/* Right: Autonomous Calling Agent & Dispatch Controls */}
         <section className="panel p-5 space-y-5">
           {previewFailed && selectedTicket ? (
@@ -477,8 +479,6 @@ export function OutreachHubPage({
             </>
           )}
         </section>
-      </div>
-
       {/* District Call & Message Receipts Ledger */}
       <section className="panel p-5 space-y-3">
         <h2 className="text-base font-semibold text-slate-950">
@@ -509,6 +509,8 @@ export function OutreachHubPage({
           </ul>
         )}
       </section>
+        </div>
+      </div>
     </div>
   );
 }

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { Segments } from "../components/Segments";
 import { Disclosure, LoadFailed, PageSkeleton } from "../components/ui";
 import { extensions, faultsOf, messageOf, type Activated, type Fault, type PolicyOverview, type PolicyTry } from "../lib/extensions";
+import type { Category } from "../lib/api";
 import { formatTime } from "../lib/plainEnglish";
 
 const FILES = [
@@ -14,7 +16,7 @@ const many = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : m
 /** The outcome of the last try: what changed, or every row that is wrong. */
 type Outcome = { good: Activated } | { refused: string; faults: Fault[] };
 
-export function RulesPage({ token, onActivated }: { token: string; onActivated: () => void }) {
+export function RulesPage({ token, categories, onActivated }: { token: string; categories: Category[]; onActivated: () => void }) {
   const [rules, setRules] = useState<PolicyOverview | null>(null);
   const [log, setLog] = useState<PolicyTry[]>([]);
   const [failed, setFailed] = useState(false);
@@ -93,7 +95,7 @@ export function RulesPage({ token, onActivated }: { token: string; onActivated: 
 
       <div className="grid items-start gap-x-10 gap-y-8 xl:grid-cols-[minmax(0,1fr)_28rem]">
       <div className="min-w-0 space-y-10">
-      <section className="rounded-lg bg-ground p-6 sm:p-8" aria-labelledby="rules-now">
+      <section className="panel p-6 sm:p-8" aria-labelledby="rules-now">
         <h2 id="rules-now" className="section-title">Rules {rules.active} count now</h2>
         <p className="mt-1">
           {rules.types} types of complaint, {rules.departments} offices, {many(rules.local_rules, "rule", "rules")} for single talukas and {many(rules.questions.length, "extra question", "extra questions")}.
@@ -102,19 +104,33 @@ export function RulesPage({ token, onActivated }: { token: string; onActivated: 
         <div className="mt-5 flex flex-wrap items-end gap-4">
           <div>
             <p className="label" id="rules-choose">Change to</p>
-            <div className="segments" role="group" aria-labelledby="rules-choose">
+            <Segments role="group" aria-labelledby="rules-choose">
               {rules.supplied.map((version) => (
                 <button key={version} type="button" className="choice" aria-pressed={(chosen || rules.active) === version} disabled={busy} onClick={() => setChosen(version)}>
                   {version}
                 </button>
               ))}
-            </div>
+            </Segments>
           </div>
           <button type="button" className="btn btn-primary" disabled={busy || !chosen || chosen === rules.active} onClick={() => void change(() => extensions.useRules(token, chosen))}>
             {busy ? "Checking the rules" : chosen && chosen !== rules.active ? `Use ${chosen}` : "Choose other rules"}
           </button>
         </div>
         <p className="mt-3 text-slate-600">All four files are checked first. If one row is wrong, nothing changes.</p>
+      </section>
+
+      <section className="panel pb-2" aria-labelledby="rules-types">
+        <h2 id="rules-types" className="section-title px-6 pb-3 pt-5 sm:px-8">Who does what, and how fast</h2>
+        <ul className="border-t border-slate-200 2xl:columns-2 2xl:gap-0">
+          {categories.map((c) => (
+            <li key={c.category_id} className="grid break-inside-avoid grid-cols-[minmax(0,1fr)_auto] gap-x-4 border-b border-slate-200 px-6 py-2.5 sm:px-8">
+              <span className="font-semibold">{c.subcategory}</span>
+              <span className="font-semibold tabular-nums">{many(c.sla_days, "day", "days")}</span>
+              <span className="text-slate-600">{c.responsible_department}</span>
+              <span className="text-right text-slate-600">{c.sensitive && "private"}</span>
+            </li>
+          ))}
+        </ul>
       </section>
 
       <section aria-labelledby="rules-log">
