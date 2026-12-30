@@ -254,7 +254,79 @@ export interface OpenQuestion {
   reminders: { number: number; sent_at: string; text: string }[];
 }
 
+/** What a person says about themselves to find schemes. It is kept on the device only. */
+export interface SchemeAbout {
+  age?: number;
+  gender?: "woman" | "man" | "other";
+  area?: "village" | "town";
+  work?: "farmer" | "vendor" | "artisan" | "student" | "other";
+  home?: "own" | "none" | "rent";
+  income?: "21k" | "250k" | "more";
+  bpl?: "yes" | "no";
+  category?: "sc" | "other";
+  life?: ("pregnant" | "small_child" | "widow" | "disabled" | "ill" | "earner_lost")[];
+}
+type InAll = Record<"en" | "mr" | "hi", string>;
+export interface Scheme {
+  id: string;
+  icon: string;
+  group: "farming" | "work" | "home" | "health" | "pension" | "study";
+  name: InAll;
+  gives: InAll;
+  who: InAll;
+  how: InAll;
+  source_url: string;
+  apply_url: string;
+  changed_at: string | null;
+}
+export interface SchemeList {
+  checked_on: string;
+  read_at: string | null;
+  new: { url: string; title: string; found_at: string }[];
+  schemes: Scheme[];
+}
+/** Decided by fixed rules on the server. "ask": something is still open. */
+export interface SchemeFit {
+  id: string;
+  fit: "likely" | "ask" | "no";
+  missing: (keyof SchemeAbout)[];
+}
+export interface SchemeAnswer {
+  question: string;
+  text: string;
+  cards: SchemeFit[];
+  next: keyof SchemeAbout | null;
+}
+
 export const citizenApi = {
+  getSchemes: (baseUrl: string) => apiRequest<SchemeList>(baseUrl, "/api/schemes", null),
+
+  matchSchemes: (baseUrl: string, token: string, about: SchemeAbout) =>
+    apiRequest<{ results: SchemeFit[]; next: keyof SchemeAbout | null }>(baseUrl, "/api/schemes/match", token, { method: "POST", body: JSON.stringify(about) }),
+
+  askSchemes: async (
+    baseUrl: string,
+    token: string,
+    body: {
+      question?: string;
+      audio_base64?: string;
+      audio_mime_type?: string;
+      audio_seconds?: number;
+      language: "en" | "mr" | "hi";
+      about: SchemeAbout;
+      history: { who: "me" | "helper"; text: string }[];
+      scheme_id?: string;
+    }
+  ): Promise<SchemeAnswer> => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 50_000);
+    try {
+      return await apiRequest<SchemeAnswer>(baseUrl, "/api/schemes/ask", token, { method: "POST", body: JSON.stringify(body), signal: controller.signal });
+    } finally {
+      clearTimeout(timer);
+    }
+  },
+
   checkHealth: (baseUrl: string) =>
     apiRequest<{ status: string; mode?: string }>(baseUrl, "/api/health", null),
 

@@ -168,6 +168,8 @@ class Settings(BaseSettings):
     duplicate_similarity_threshold: float = 0.82
     duplicate_time_window_days: int = 14
     sla_sweep_interval_seconds: int = 300
+    # How often the official pages of the government schemes are read again. 0: never.
+    scheme_watch_hours: float = 6
 
     @property
     def data_dir(self) -> Path:

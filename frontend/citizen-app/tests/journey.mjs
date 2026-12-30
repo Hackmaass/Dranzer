@@ -29,7 +29,7 @@ const call = caller(API);
 
 const WORDS = {
   mr: {
-    menu: "मेनू", logOut: "लॉग आउट", deleted: /तर तो पुसला जाईल/,
+    menu: "प्रोफाइल आणि सेटिंग्ज", logOut: "लॉग आउट", deleted: /तर तो पुसला जाईल/,
     saved: /हे इथे जपून ठेवलं आहे/, reminder: "अजून तुमच्या उत्तराची वाट", remindedOn: /शेवटची आठवण/,
     language: "मराठी", name: "तुमचं नाव (हवं तर)", phone: "मोबाईल नंबर", go: "पुढे जा", type: "इथे लिहा", send: "पाठवा",
     list: "माझ्या तक्रारी", back: "चॅटवर परत", arrow: "मागे", more: "अधिक पाहा", landmark: "हनुमान मंदिराच्या मागे", noNet: "इंटरनेट नाही", closed: "बंद",
@@ -41,7 +41,7 @@ const WORDS = {
     realQuestion: "पाण्याची तक्रार कोणता विभाग बघतो?", realAnswer: "पाणीपुरवठा विभाग", moment: "एक मिनिट हं, बघतो.",
   },
   hi: {
-    menu: "मेनू", logOut: "लॉग आउट", deleted: /तो वह मिट जाएगा/,
+    menu: "प्रोफ़ाइल और सेटिंग्स", logOut: "लॉग आउट", deleted: /तो वह मिट जाएगा/,
     saved: /यह यहाँ सुरक्षित रखा है/, reminder: "अब भी आपके जवाब का इंतज़ार", remindedOn: /पिछली बार याद दिलाया/,
     language: "हिन्दी", name: "आपका नाम (चाहें तो)", phone: "मोबाइल नंबर", go: "आगे बढ़ें", type: "यहाँ लिखें", send: "भेजें",
     list: "मेरी शिकायतें", back: "चैट पर वापस", arrow: "पीछे", more: "और देखें", landmark: "हनुमान मंदिर के पीछे", noNet: "इंटरनेट नहीं है", closed: "बंद",
@@ -53,7 +53,7 @@ const WORDS = {
     realQuestion: "पानी की शिकायत कौन सा विभाग देखता है?", realAnswer: "जल आपूर्ति विभाग", moment: "एक मिनट, देखता हूँ।",
   },
   en: {
-    menu: "Menu", logOut: "Log out", deleted: /it is deleted/,
+    menu: "Profile and settings", logOut: "Log out", deleted: /it is deleted/,
     saved: /This is saved here/, reminder: "still waiting for your answer", remindedOn: /Last reminder/,
     language: "English", name: "Your name (if you like)", phone: "Mobile number", go: "Continue", type: "Type here", send: "Send",
     list: "My complaints", back: "Back to the chat", arrow: "Back", more: "See more", landmark: "Behind the Hanuman temple", noNet: "No internet", closed: "Closed",
@@ -447,7 +447,8 @@ async function followAndClose(person) {
   check(!(await page.getByText("C009", { exact: true }).count()), "A code stands where the name of the problem belongs");
   await arrow.click();
   await heading.waitFor();
-  await arrow.click();
+  check(!(await arrow.count()), "The list is a place of its own and needs no Back arrow");
+  await page.getByRole("button", { name: words.back, exact: true }).click();
   await page.getByLabel(words.type).waitFor();
   check(!(await arrow.count()), "The chat has a Back arrow that leads nowhere");
   await page.getByRole("button", { name: words.more, exact: true }).last().click();

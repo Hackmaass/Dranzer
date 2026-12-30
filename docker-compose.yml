@@ -43,6 +43,7 @@ services:
       CITIZEN_OTP_NETWORK_MAX_ATTEMPTS: "3000"
       AI_REQUESTS_PER_NETWORK: "3000"
       MEDIA_UPLOAD_NETWORK_MAX_REQUESTS: "1000"
+      SCHEME_WATCH_HOURS: "0"
     logging:
       driver: json-file
       options:

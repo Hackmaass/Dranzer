@@ -32,6 +32,7 @@ from app.routers.media import router as media_router
 from app.routers.officers import router as officers_router
 from app.routers.proof import router as proof_router
 from app.routers.reference import router as reference_router
+from app.routers.schemes import router as schemes_router
 from app.routers.webhooks import router as webhooks_router
 from app.schemas import (
     CitizenOtpStartRequest,
@@ -50,7 +51,7 @@ from app.security import (
     hash_citizen_phone,
     normalize_e164_phone,
 )
-from app.services import observability, officer_accounts
+from app.services import observability, officer_accounts, scheme_watch
 from app.services.ai_client import provider_health
 from app.services.idempotency import IdempotencyStore
 from app.services.otp_service import CitizenOtpProvider, get_otp_provider
@@ -104,6 +105,8 @@ async def lifespan(app: FastAPI):
 
     if int(cfg.sla_sweep_interval_seconds) > 0:
         sweeper_task = asyncio.create_task(_sla_sweep_loop())
+    if cfg.scheme_watch_hours > 0:
+        scheme_watch.start(repo, cfg, mail_stop)
     if cfg.reads_mail:
         mail.watch(repo, cfg, mail_stop)
     try:
@@ -209,6 +212,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     app.include_router(reference_router)
     app.include_router(media_router)
     app.include_router(chat_router)
+    app.include_router(schemes_router)
     app.include_router(grievances_router)
     app.include_router(field_router)
     app.include_router(drill_router)

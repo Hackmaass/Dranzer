@@ -31,6 +31,22 @@ const ICONS = {
   check: require("../../assets/icons/check.png"),
   next: require("../../assets/icons/next.png"),
   back: require("../../assets/icons/back.png"),
+  chat: require("../../assets/icons/chat.png"),
+  list: require("../../assets/icons/list.png"),
+  scheme: require("../../assets/icons/scheme.png"),
+  person: require("../../assets/icons/person.png"),
+  search: require("../../assets/icons/search.png"),
+  home: require("../../assets/icons/home.png"),
+  money: require("../../assets/icons/money.png"),
+  elder: require("../../assets/icons/elder.png"),
+  baby: require("../../assets/icons/baby.png"),
+  sun: require("../../assets/icons/sun.png"),
+  tools: require("../../assets/icons/tools.png"),
+  shop: require("../../assets/icons/shop.png"),
+  close: require("../../assets/icons/close.png"),
+  link: require("../../assets/icons/link.png"),
+  lock: require("../../assets/icons/lock.png"),
+  save: require("../../assets/icons/save.png"),
 } satisfies Record<string, ImageSourcePropType>;
 
 export type IconName = keyof typeof ICONS;

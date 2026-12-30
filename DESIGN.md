@@ -88,7 +88,7 @@ buttons. The installed app has the tall letters in one file
 - Two close curves, `cubic-bezier(0.23, 1, 0.32, 1)` and `cubic-bezier(0.22, 1, 0.36, 1)`. Work screens stay under 300 ms (a chart that draws itself once, 480 ms), a stone that grows into a case takes 360 ms.
 - Movement shows where something came from: the stone in the row becomes the stone of the case, a new complaint slides into
   the officer's list, the four steps fill, the bars show the person's own voice.
-- The gold pill glides to what was chosen. In the citizen app each letter changes colour exactly at its edge (`Slide`).
+- In the dashboard the gold pill glides to what was chosen.
 - What is pressed answers at once. Hover styles are only for a mouse, or a tap would leave them stuck.
 - Keys move nothing on the screen. An officer who presses J forty times waits for nothing.
 - The front page opens and ends on bottle green; the steps between stand on a light page, and the ground changes softly.
@@ -155,8 +155,13 @@ Buttons say what happens. The front page says that this is a prototype with samp
 
 ## The citizen app
 
-- Two tabs in one black pill: the chat and "My complaints", with the number of answers that are missing. From 1000 px "My complaints" is the black
-  column at the side, and the chat or the open complaint fills the rest.
+- Four places in a black bar under the thumb (`BottomNav`): the chat, "My complaints" with the number of answers that are missing, the schemes, the profile.
+  The bar goes away while the phone's keyboard is open. From 1000 px "My complaints" is the black column at the side with the other places at its head.
+- The edge of the screen is 16 px everywhere. The name of the app stands above the chat only; each other place begins with its own title.
+- Beside the text field of the chat the photo, "Talk with me" and "Speak" are pictures without words, so that there is room to write. Their names are for the screen reader.
+- **Schemes**: the gold pane asks the person (or says how many schemes may fit), then the search, the groups, and the list on one white pane. A scheme says what
+  you get, who can apply and how. Green "May fit you" comes from fixed rules; the words never promise.
+- **Profile**: who you are on ink, then settings, about you, privacy, your data, help. A question opens in its own row. A switch also has a word, On or Off.
 - The first screen has one large thing to press, "Speak". "Talk with me" and the photo stand below it, then six common problems. In a
   conversation the same three stand in one row with the text field, and make room as soon as somebody types.
 - "My complaints" starts with those that need the person's answer, on full gold. From four complaints on, three numbers above lead to the parts.
