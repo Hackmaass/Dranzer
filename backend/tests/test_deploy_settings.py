@@ -57,13 +57,14 @@ ANONYMOUS_SESSION_MAX_REQUESTS=200
 CITIZEN_OTP_NETWORK_MAX_ATTEMPTS=200
 NOTIFICATION_MODE=mock
 PUBLIC_BASE_URL=https://the-server.invalid
+DEMO_SERVER_URL=http://demo:8000
 SARVAM_API_KEY=the-old-made-up-one
 DEMO_OFFICER_PASSCODE=the-old-made-up-passcode
 """
 # Writes down every call. The settings check fails when a test asks for it.
 DOCKER = """#!/usr/bin/env bash
 echo "$*" >> "$HOME/docker-calls"
-case "$*" in *validate_security_config*) [ -z "${BAD_SETTINGS:-}" ] ;; *) echo an-answer ;; esac
+case "$*" in *validate_security_config*) [ -z "${BAD_SETTINGS:-}" ] ;; *"deps demo") [ -z "${NO_DEMO:-}" ] ;; *) echo an-answer ;; esac
 """
 # Google, Langfuse, Twilio and Gmail, asked whether they know the new keys.
 CURL = """#!/usr/bin/env bash
@@ -328,3 +329,33 @@ def test_the_website_builds_the_same_from_the_repository_or_its_folder():
     assert (top["rewrites"], top["headers"]) == (folder["rewrites"], folder["headers"])
     assert top["buildCommand"] == f"cd frontend && {folder['buildCommand']}"
     assert top["outputDirectory"] == f"frontend/{folder['outputDirectory']}"
+
+
+def test_the_demo_server_can_reach_nothing_real() -> None:
+    """The second server for the guided demo gets no settings of the real one, and nobody outside can open it."""
+    text = (ROOT / "docker-compose.yml").read_text(encoding="utf-8").replace("\r\n", "\n")
+    demo = re.search(r"\n  demo:\n((?:    .*\n|\n)+)", text).group(1)
+    for never in ("env_file", "ports:", "volumes:", "DATABASE_URL", "API_KEY", "TWILIO", "live"):
+        assert never not in demo, never
+    assert "mem_limit: 400m" in demo
+    given = dict(re.findall(r"^      ([A-Z_]+): \"?([^\"\n]*)\"?$", demo, re.M))
+    from app.config import Settings
+
+    cfg = Settings(_env_file=None, **{name.lower(): value for name, value in given.items()})
+    cfg.validate_security_config()
+    assert cfg.opens_roles and not cfg.is_live and cfg.dev_citizen_mock_otp == "123456" and not cfg.demo_server_url
+
+
+def test_the_real_server_knows_where_the_demo_is_and_starts_it_last(server: Server) -> None:
+    (server.app / ".env").write_bytes(OLD_ENV.replace("DEMO_SERVER_URL=http://demo:8000\n", "").encode())
+    run = server.deploy()
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert dotenv_values(server.app / ".env")["DEMO_SERVER_URL"] == "http://demo:8000"
+    calls = server.docker_calls
+    assert calls.index("compose up -d --no-deps backend") < calls.index("compose up -d --build --no-deps demo")
+
+
+def test_a_demo_that_does_not_start_never_stops_the_deploy(server: Server) -> None:
+    run = server.deploy(NO_DEMO="1")
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert "::warning::The demo" in run.stdout
