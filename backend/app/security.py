@@ -193,6 +193,16 @@ def hash_citizen_phone(e164_phone: str, settings: Settings) -> str:
     return hmac.new(pepper, e164_phone.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
+def citizen_account_of(repo: Any, e164_phone: str, settings: Settings) -> str:
+    """The lasting account of a checked number: the same one in the app, on WhatsApp and by SMS."""
+    older = [to_auth_uuid(f"citizen-{e164_phone}")]
+    if e164_phone.startswith("+91") and len(e164_phone) == 13:
+        older.append(to_auth_uuid(f"citizen-{e164_phone.removeprefix('+91')}"))
+    return repo.get_or_create_citizen_account(
+        phone_lookup_hash=hash_citizen_phone(e164_phone, settings), verified_e164_phone=e164_phone, legacy_candidate_ids=tuple(older)
+    )
+
+
 def to_auth_uuid(user_id: str) -> str:
     """Resolve an identity subject cleanly to a canonical UUID string."""
     try:

@@ -208,6 +208,8 @@ GitHub: Settings, Secrets and variables, Actions. Never write a value in a file.
 | `TEST_CONTACTS` | The only numbers contacted first: `+919812345678,+919876543210`, or `everyone` | You choose |
 | `TWILIO_WHATSAPP_FROM` | Updates by WhatsApp (sandbox: `+14155238886`; each phone must join it first). Without it they go by SMS | console.twilio.com |
 | `SUPERVISOR_PHONES`, `SUPERVISOR_EMAILS` | Who hears of late and escalated cases. The phones must also be in `TEST_CONTACTS` | You choose |
+| `WHATSAPP_GATEWAY_SECRET` | Complaints by WhatsApp, see [CHANNELS.md](docs/CHANNELS.md) | `openssl rand -hex 32` |
+| `EMAIL_INTAKE_TO` | Complaints by email: the address citizens write to, such as `name+takrar@gmail.com` | You choose |
 | `LANGFUSE_PUBLIC_KEY` (`pk-lf-`), `LANGFUSE_SECRET_KEY` (`sk-lf-`) | Public trace links | cloud.langfuse.com |
 | `GOOGLE_MAPS_API_KEY` | Area name from GPS | console.cloud.google.com |
 | `DEMO_OFFICER_PASSCODE` | First password of `collector`, at least 16 characters | You choose |

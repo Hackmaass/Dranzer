@@ -335,6 +335,7 @@ GitHub also scans the whole history for secrets before every deploy.
 | Phone login | Twilio Verify keys are set | People continue without a number |
 | Department work orders | `WORK_ORDER_WEBHOOK_URL` and its secret are set | Recorded as `SIMULATED_SENT` |
 | Updates to citizens by WhatsApp, else SMS, and by email | `NOTIFICATION_MODE=live` and the Twilio or Gmail keys. WhatsApp also needs `TWILIO_WHATSAPP_FROM` | Shown in the chat; the message is recorded as simulated |
+| Complaints by WhatsApp, SMS, phone call and email | See [CHANNELS.md](docs/CHANNELS.md) | The app |
 | "Send on WhatsApp", "Open in Gmail" | Always: the officer sees the prepared message and sends it | |
 | Update calls (Twilio + Sarvam) | `NOTIFICATION_MODE=live` and the Twilio call keys | Recorded as `SIMULATED_SENT` |
 | Alerts to supervisors | `NOTIFICATION_MODE=live`, `SUPERVISOR_PHONES`, `SUPERVISOR_EMAILS` | Shown on the dashboard |

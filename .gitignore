@@ -40,6 +40,9 @@ Thumbs.db
 temp_audio/
 uploads/
 
+# The login of the linked WhatsApp account
+whatsapp/login/
+
 # Local-only pitch & demo presentation guides
 docs/DEMO_VIDEO_GUIDE.md
 docs/PPT_CONTENT_GUIDE.md

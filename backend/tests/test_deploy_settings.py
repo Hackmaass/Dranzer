@@ -32,6 +32,8 @@ FROM_GITHUB = [
     "TWILIO_WHATSAPP_FROM",
     "SUPERVISOR_PHONES",
     "SUPERVISOR_EMAILS",
+    "WHATSAPP_GATEWAY_SECRET",
+    "EMAIL_INTAKE_TO",
 ]
 # Some values are told apart by how they begin.
 MADE_UP = {

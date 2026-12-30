@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 from contextlib import asynccontextmanager
 import uuid
 
@@ -17,6 +18,7 @@ from app import extensions
 from app.agents import case_officer
 from app.config import Settings, get_settings
 from app.db import DatabaseRepository, get_repo
+from app.extensions.channels import mail
 from app.extensions.sweep import run_checks
 from app.routers.admin import router as admin_router
 from app.routers.calls import router as calls_router
@@ -41,11 +43,11 @@ from app.schemas import (
 )
 from app.security import (
     OfficerLoginRateLimiter,
+    citizen_account_of,
     create_access_token,
     extract_client_ip,
     hash_citizen_phone,
     normalize_e164_phone,
-    to_auth_uuid,
 )
 from app.services import observability, officer_accounts
 from app.services.ai_client import provider_health
@@ -71,6 +73,7 @@ async def lifespan(app: FastAPI):
     except psycopg.Error as exc:
         logger.error("The first officer login was not checked (%s). It happens again at the sign in.", type(exc).__name__)
     stop_event = asyncio.Event()
+    mail_stop = threading.Event()
     sweeper_task: asyncio.Task[None] | None = None
 
     async def _sla_sweep_loop() -> None:
@@ -100,10 +103,13 @@ async def lifespan(app: FastAPI):
 
     if int(cfg.sla_sweep_interval_seconds) > 0:
         sweeper_task = asyncio.create_task(_sla_sweep_loop())
+    if cfg.reads_mail:
+        mail.watch(repo, cfg, mail_stop)
     try:
         yield
     finally:
         stop_event.set()
+        mail_stop.set()
         if sweeper_task is not None:
             sweeper_task.cancel()
             try:
@@ -394,15 +400,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         citizen_otp_ip_limiter.reset(ip_key)
         citizen_otp_phone_limiter.reset(phone_key)
 
-        candidates: list[str] = [to_auth_uuid(f"citizen-{e164_phone}")]
-        if e164_phone.startswith("+91") and len(e164_phone) == 13:
-            candidates.append(to_auth_uuid(f"citizen-{e164_phone.removeprefix('+91')}"))
-
-        auth_user_id = repo.get_or_create_citizen_account(
-            phone_lookup_hash=phone_hash,
-            verified_e164_phone=e164_phone,
-            legacy_candidate_ids=tuple(candidates),
-        )
+        auth_user_id = citizen_account_of(repo, e164_phone, cfg)
         display_name = (body.name or "").strip() or "Verified Citizen"
         token = create_access_token(
             user_id=auth_user_id,
