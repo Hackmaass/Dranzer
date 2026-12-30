@@ -2,9 +2,7 @@
   <img src="frontend/citizen-app/assets/takrarsathi-logo.png" alt="Takrarsathi logo" width="88" />
 </p>
 
-> **Hand-over guide:** start with [HANDOFF.md](HANDOFF.md). All work is on `main`. The Android APK behind the QR code below is an earlier build and still has the old name, Nivaran.
-
-<h1 align="center">Takrarsathi</h1>
+<h1 align="center">Takrarsathi · तक्रारसाथी</h1>
 
 <p align="center">
   Report a public problem in Marathi, Hindi or English, by voice, text or photo.<br />
@@ -18,33 +16,49 @@
 </p>
 
 <p align="center">
-  <a href="https://nivaran-nanded.vercel.app"><b>Citizen web app</b></a> ·
-  <a href="https://expo.dev/accounts/atharvchaskar/projects/nivaran-citizen/builds/21b632b9-069a-4c83-adc5-5bec751408cf"><b>Android APK</b></a> ·
-  <a href="https://nivaran-command-centre.vercel.app"><b>Officer dashboard</b></a> ·
+  <a href="https://www.takraarsathi.in"><b>Citizen website</b></a> ·
+  <a href="https://www.takraarsathi.in/officer/"><b>Officer dashboard</b></a> ·
+  <a href="https://expo.dev/accounts/atharvchaskar333s-team/projects/nivaran-citizen/builds/027d9433-aa74-4fde-a82a-48d17ca44418"><b>Android app</b></a> ·
+  <a href="#public-decision-traces"><b>Public Langfuse traces</b></a>
+</p>
+
+<p align="center">
+  <a href="#the-problem-and-our-approach">Approach</a> ·
   <a href="#architecture">Architecture</a> ·
   <a href="#safety-and-privacy">Safety</a> ·
   <a href="#integrations-and-mock-apis">Integrations</a> ·
   <a href="#run-it-on-your-computer">Run it</a> ·
-  <a href="#android-app-development-build--install">Android</a> ·
+  <a href="#android-app">Android</a> ·
   <a href="#api">API</a> ·
   <a href="#tests-and-measurements">Tests</a> ·
   <a href="#deploy-and-operate">Deploy</a> ·
   <a href="#documents">Documents</a>
 </p>
 
-Takrarsathi is a complaint system for Nanded district in Maharashtra. People often do not know which office is responsible
-for a problem, and complaints pass their deadline before anyone notices. Takrarsathi finds the responsible department, shows
-the citizen what it understood before anything is filed, warns officers early, and records the reason for every decision.
+Takrarsathi is a complaint system for Nanded district in Maharashtra. It finds the responsible department, shows the citizen
+what it understood before anything is filed, warns officers early, and records the reason for every decision.
 
 It was built for HackFusion 4.0 (*Agentic AI for Intelligent Grievance Redressal*). It is a working prototype that uses
-the organisers' made-up data: 30 kinds of problems, 20 departments and 16 talukas. It is not an official government
-service. Officers sign in to the live dashboard with their own name and password, which the team can give you.
+the organisers' made-up data: 30 kinds of problems, 20 departments and 16 talukas. It is not an official government service.
+
+## Live system
+
+| Part | Address | Sign in |
+|---|---|---|
+| Citizen website | [www.takraarsathi.in](https://www.takraarsathi.in) | A phone code, or **Continue without a number** |
+| Officer dashboard | [www.takraarsathi.in/officer/](https://www.takraarsathi.in/officer/) | An own name and password. The team gives them to judges |
+| Android app | [Install page](https://expo.dev/accounts/atharvchaskar333s-team/projects/nivaran-citizen/builds/027d9433-aa74-4fde-a82a-48d17ca44418) · [APK file](https://expo.dev/artifacts/eas/3PL3u-X5bxNknkfoqAKc2T_uOI3xUsx5fjtlQzHpicc.apk) · [QR code](#android-app) | Same as the website |
+| Decision traces | [Five public traces](#public-decision-traces) · [Langfuse project](https://cloud.langfuse.com/project/cmx6itp0h01tcad0j9ua78vqt/traces) | The five open without a login. The project is for its members |
+| Server health | [/api/health](https://www.takraarsathi.in/api/health) | Open |
+
+The website, the dashboard and the Android app use **one server and one database**. A new complaint
+appears on a dashboard that is already open, without a reload. "The work is done" goes back to the citizen the same way.
 
 | For | What they get |
 |---|---|
-| **Citizens**, Android and web app | On the web, a front page that shows the road of one complaint. Speak, type or send a photo, with or without giving a phone number. Check the draft, follow the case, then accept the repair or reopen it |
-| **Department officers**, web dashboard | Their own department's complaints by urgency, the time left, the reason for every decision, similar reports and past cases |
-| **District supervisor**, web dashboard | Every department, alerts for late cases, a district map, and a decision log that shows if an entry was changed |
+| **Citizens**, Android and web | One chat. Speak, type or send a photo, with or without a phone number. Check the summary, follow the case, then accept the repair or reopen it |
+| **Officers**, web dashboard | Their own complaints by urgency, the time left, the reason for every decision, similar reports and past cases. Five roles: district head, grievance officer, tahsildar, department officer, field worker |
+| **District head**, web dashboard | Every department, alerts for late cases, a district map, and a decision log that shows if an entry was changed |
 
 <table>
   <tr>
@@ -53,15 +67,35 @@ service. Officers sign in to the live dashboard with their own name and password
     <th>3. Confirm the repair, or reopen</th>
   </tr>
   <tr>
-    <td><img src="docs/images/app-tell.png" alt="Citizen app in Marathi: common problems to tap, a button to speak and a box to type" width="260" /></td>
-    <td><img src="docs/images/app-check.png" alt="Citizen app: the complaint, its type, the place and how urgent it is, before sending" width="260" /></td>
+    <td><img src="docs/images/app-tell.png" alt="Citizen app in Marathi: the citizen writes that the street lights near the school are off, and the app asks whether the problem is here" width="260" /></td>
+    <td><img src="docs/images/app-check.png" alt="Citizen app: the summary with type, place, since when and urgency, and the buttons to file or change it" width="260" /></td>
     <td><img src="docs/images/app-confirm.png" alt="Citizen app: the department says the work is done; buttons for yes and no" width="260" /></td>
   </tr>
 </table>
 
-| Officers see the most urgent cases first | A sensitive case waits for a person, with the reasons |
+| Officers see the most urgent cases first | Every case explains its priority, its deadline and each AI step |
 |---|---|
-| ![Officer dashboard: list of complaints with time left and priority](docs/images/officer-queue.png) | ![Officer dashboard: a protected case with the reasons for its priority and the officer's decision](docs/images/officer-case.png) |
+| ![Officer dashboard: complaints by urgency beside one open case and the decision it needs](docs/images/officer-queue.png) | ![Officer dashboard: why this priority and deadline, and how the AI agents worked](docs/images/officer-case.png) |
+
+## The problem and our approach
+
+Complaint portals are mostly forms: submit, then wait. That fails on both sides. Citizens do not know which office is
+responsible, cannot write an English form, and find a complaint "closed" that nobody repaired. Officers sort by hand, get
+the same problem many times, and see a missed deadline too late.
+
+| What goes wrong today | What Takrarsathi does |
+|---|---|
+| English forms and unknown department names | One chat in Marathi, Hindi or English, by voice, text or photo. The organisers' list decides the department |
+| The system understood something else | A summary first. Nothing is filed without a clear yes |
+| AI that decides alone can hide a serious case | AI suggests, fixed rules decide. Sensitive or uncertain cases always wait for a person |
+| Ten reports of one broken pipe | Similar reports are linked, never merged. Everyone keeps their own number and updates |
+| Late cases are noticed too late | Alerts at half and at three quarters of the time, then the case goes one level up |
+| "Closed", but not repaired | Only the citizen closes a case. "Not fixed" opens the same case again |
+| Nobody can say why something was decided | Every AI step is logged with model, confidence, rule and reason, in a log that shows changes |
+
+The seven later extensions of the organisers are built too: changing rules by version, attacks on the AI, one complaint for
+several offices, checking repair photos, silent citizens and offline phones, places that break again, and passing late work
+up. Where each one is on the screen: [FOR_THE_UI.md](docs/extensions/FOR_THE_UI.md).
 
 ## Architecture
 
@@ -70,7 +104,7 @@ service. Officers sign in to the live dashboard with their own name and password
 ```mermaid
 flowchart LR
     citizen(["Citizen"]) --> app["Citizen app<br/>Android and web"]
-    officer(["Officer"]) --> dash["Officer dashboard<br/>on Vercel"]
+    officer(["Officer"]) --> dash["Officer dashboard<br/>web, /officer/"]
 
     subgraph server["Backend: AWS EC2, Docker Compose"]
         direction TB
@@ -95,7 +129,7 @@ flowchart LR
     end
 
     app -->|HTTPS| server
-    dash -->|HTTPS| server
+    dash -->|HTTPS, live updates| server
     server --> data
     server --> outside
 ```
@@ -106,6 +140,7 @@ flowchart LR
 | Officer dashboard, [`frontend/admin-web/`](frontend/admin-web) | React 19, Vite, Tailwind CSS, Leaflet | Complaints, decisions, delays, map and decision log, updated live |
 | Backend, [`backend/`](backend) | Python 3.12, FastAPI, LangGraph | Login, rules, the five-step pipeline, all APIs |
 | Database, [`database/`](database) | PostgreSQL with pgvector | Cases, contact details, decision log and text vectors in one place |
+| Website | Vercel, one build from [`vercel.json`](vercel.json) | Citizens at `/`, officers at `/officer/`. Passes `/api` on to the backend |
 | Reading, sorting and comparing | Sarvam Prism (danger & sorting), Sarvam-105B (chat replies), Gemini 3.5 Flash-Lite & Embedding 2 | Sorts complaints, reads photos, writes officer explanations, finds similar reports |
 | Speech | Sarvam Saaras & Bulbul. Backup: Gemini, ElevenLabs and the phone's own voice | Listens and speaks in Marathi, Hindi and English |
 | Traces | Langfuse | Shows what the system decided and why, without the citizen's words |
@@ -200,7 +235,8 @@ stateDiagram-v2
     Disputed --> Progress: officer restarts the work
 ```
 
-An officer can also mark a case as Escalated. Nobody except the citizen can close one.
+An officer can also mark a case as Escalated. Nobody except the citizen can close one. After "not fixed", the officer who
+reported the repair cannot do so again: another officer or the district head must.
 
 ### The data
 
@@ -231,6 +267,22 @@ hash of the number), `submission_keys` (stops double filing) and `schema_migrati
 | Records and vectors share one PostgreSQL | No second database to keep in step; a case is saved completely or not at all | Search and records share the same resources |
 | One backend process | Live events and limits stay simple and exact | Growing beyond one process first needs a shared store such as Redis |
 | Runs without a database or any key | A new developer starts in minutes; tests need no network | Two ways to store data, so the tests run on both |
+
+### Public decision traces
+
+Five cases from the live server, 30 December 2026. Each link opens in Langfuse **without a login** and shows the five steps,
+their times and the rule that decided:
+
+| Trace | Department | What the system did | Rule |
+|---|---|---|---|
+| [GRV-2026-0043](https://cloud.langfuse.com/project/cmx6itp0h01tcad0j9ua78vqt/traces/4ba8fe1a16f2f4cdbb1fc9dd33068b81?observation=be9ad78b48a0a743) | Public Works | **Held for an officer**: the same problem was already reported | `DUPLICATE_CLUSTER_ALERT` |
+| [GRV-2026-0042](https://cloud.langfuse.com/project/cmx6itp0h01tcad0j9ua78vqt/traces/8d0278a3de2ed52aae330d6885397a05?observation=9b4515fed843774b) | Sanitation | Work order made, delay alert raised to "escalated" | `AUTO_WORKFLOW_APPROVED` |
+| [GRV-2026-0041](https://cloud.langfuse.com/project/cmx6itp0h01tcad0j9ua78vqt/traces/8d101b14c769ee77b295deec7f5dbb74?observation=d5f8c2838ac76d59) | Sanitation | Work order made, marked as at risk of being late | `AUTO_WORKFLOW_APPROVED` |
+| [GRV-2026-0040](https://cloud.langfuse.com/project/cmx6itp0h01tcad0j9ua78vqt/traces/569f5b165a83392c473da7fc3970ddfc?observation=d0fa151a251c6ba3) | Public Works | Work order made | `AUTO_WORKFLOW_APPROVED` |
+| [GRV-2026-0039](https://cloud.langfuse.com/project/cmx6itp0h01tcad0j9ua78vqt/traces/c4eed35bbe691e3ba8c805879063046e?observation=91e1865ff960fa7d) | Water Supply | Work order made | `AUTO_WORKFLOW_APPROVED` |
+
+A trace holds case number, department, status, rule and times. The citizen's words, name and phone number are not sent. Work orders are
+simulated, because the departments are made up. A new public case gets its own link on its case page ("Why and history").
 
 ## Safety and privacy
 
@@ -282,13 +334,16 @@ GitHub also scans the whole history for secrets before every deploy.
 | Marathi, Hindi and English speech | `SARVAM_API_KEY` is set | Gemini listens, the phone's own voice speaks |
 | Phone login | Twilio Verify keys are set | People continue without a number |
 | Department work orders | `WORK_ORDER_WEBHOOK_URL` and its secret are set | Recorded as `SIMULATED_SENT` |
-| WhatsApp | Button opens a pre-filled message for the officer to send | Always assisted manually |
-| Update calls (Twilio + Sarvam) | `NOTIFICATION_MODE=live`, Twilio call keys, and recipient in `TEST_CONTACTS` | Recorded as `SIMULATED_SENT` |
+| Updates to citizens by WhatsApp, else SMS, and by email | `NOTIFICATION_MODE=live` and the Twilio or Gmail keys. WhatsApp also needs `TWILIO_WHATSAPP_FROM` | Shown in the chat; the message is recorded as simulated |
+| "Send on WhatsApp", "Open in Gmail" | Always: the officer sees the prepared message and sends it | |
+| Update calls (Twilio + Sarvam) | `NOTIFICATION_MODE=live` and the Twilio call keys | Recorded as `SIMULATED_SENT` |
+| Alerts to supervisors | `NOTIFICATION_MODE=live`, `SUPERVISOR_PHONES`, `SUPERVISOR_EMAILS` | Shown on the dashboard |
 | Work-order email (Gmail) | `NOTIFICATION_MODE=live`, `GMAIL_ADDRESS`, `GMAIL_APP_PASSWORD`, and `WORK_ORDER_EMAIL_TO` | Recorded as `SIMULATED_SENT` |
 | Area name from GPS | `GOOGLE_MAPS_API_KEY` is set | Taluka/landmark only ("Open in Google Maps" still works) |
 | Decision traces | Langfuse keys are set | Local trace numbers only |
 
-`GET /api/health` shows which services are on. The departments, contacts and 800 past complaints are the organisers'
+`GET /api/health` shows which services are on. Calls and phone messages reach only the numbers in `TEST_CONTACTS`, only a
+number that was checked with a code, and never a private case. The departments, contacts and 800 past complaints are the organisers'
 made-up data, so every department has a mock address such as `MOCK-WEBHOOK-D002`.
 
 <details>
@@ -417,7 +472,7 @@ cd frontend/citizen-app && npm ci && EXPO_PUBLIC_API_URL=http://localhost:8000 n
 
 </details>
 
-## Android app (development, build & install)
+## Android app
 
 The citizen app is built with **Expo SDK 58**, **React Native**, and **TypeScript** (`frontend/citizen-app/`).
 
@@ -426,31 +481,32 @@ The citizen app is built with **Expo SDK 58**, **React Native**, and **TypeScrip
 | Android package | `com.nivaran.citizen` (`versionCode: 2`, app version `2.0.0`) |
 | Permissions | `RECORD_AUDIO`, `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, `CAMERA` |
 | Expo plugins | `expo-audio`, `expo-secure-store`, `expo-asset` |
-| EAS project | `atharvchaskar/nivaran-citizen` (`preview` profile builds an internal **APK**) |
-| Live API URL baked into APK | `https://nivaran.3.105.246.159.sslip.io` |
+| Expo project | [`@atharvchaskar333s-team/nivaran-citizen`](https://expo.dev/accounts/atharvchaskar333s-team/projects/nivaran-citizen/builds) (the `preview` profile builds an **APK**) |
+| Server inside the APK | `https://nivaran.3.105.246.159.sslip.io`, the same one that the website uses |
 
-**1. Test on an Android phone during development (no build needed):**
-- Install [Expo Go](https://expo.dev/go) on your Android phone (same Wi-Fi as your laptop).
-- From the repo root run: `uv run start.py --phone`
-- Scan the QR code shown in the terminal. Use any fake phone number and code `123456`.
-
-**2. Install the built APK on an Android phone (no Expo account needed):**
+**1. Install the app (no Expo account needed):**
 
 <table>
   <tr>
-    <td><img src="docs/images/android-qr.png" alt="QR code to install the Takrarsathi Android APK" width="140" /></td>
+    <td><img src="docs/images/android-qr.png" alt="QR code to install the Takrarsathi Android app" width="160" /></td>
     <td>
-      Scan the QR code or open the latest build on your phone:<br />
-      <a href="https://expo.dev/accounts/atharvchaskar/projects/nivaran-citizen/builds/21b632b9-069a-4c83-adc5-5bec751408cf"><b>expo.dev/…/builds/21b632b9-069a-4c83-adc5-5bec751408cf</b></a><br /><br />
-      You can also find newer builds under GitHub → <b>Actions</b> → <b>Android APK Build (Expo EAS)</b> or the <a href="https://expo.dev/accounts/atharvchaskar/projects/nivaran-citizen/builds">Expo builds page</a>. If Android warns about an unknown app, tap <b>Settings</b> → allow this source → go back → <b>Install</b>.
+      Scan the code, or open <a href="https://expo.dev/accounts/atharvchaskar333s-team/projects/nivaran-citizen/builds/027d9433-aa74-4fde-a82a-48d17ca44418"><b>the install page</b></a> on the phone. The <a href="https://expo.dev/artifacts/eas/3PL3u-X5bxNknkfoqAKc2T_uOI3xUsx5fjtlQzHpicc.apk">APK file</a> itself is 70 MB.<br /><br />
+      Version 2.0.0, built on 30 December 2026 from commit <code>4b010fc</code>. The link works until 13 January 2027; newer builds are on the <a href="https://expo.dev/accounts/atharvchaskar333s-team/projects/nivaran-citizen/builds">builds page</a>.<br /><br />
+      <b>An older Takrarsathi or Nivaran app must be removed first</b>: it was signed with another key.<br /><br />
+      If Android warns about an unknown app: <b>Settings</b>, allow this source, go back, <b>Install</b>.
     </td>
   </tr>
 </table>
 
+**2. Try changes on a phone without a build:**
+- Install [Expo Go](https://expo.dev/go) on your Android phone (same Wi-Fi as your laptop).
+- From the repo root run: `uv run start.py --phone`
+- Scan the QR code shown in the terminal. Use any fake phone number and code `123456`.
+
 **3. Build a new APK:**
 - Automatically runs whenever changes under `frontend/citizen-app/**` are merged into `main`.
 - Manually: GitHub → **Actions** → **Android APK Build (Expo EAS)** → **Run workflow** (uses the `EXPO_TOKEN` repository secret).
-- Or locally (requires an Expo account with access to `atharvchaskar/nivaran-citizen`):
+- Or locally (requires an Expo account with access to `atharvchaskar333s-team/nivaran-citizen`):
 
 ```bash
 cd frontend/citizen-app
@@ -468,7 +524,7 @@ cd frontend/citizen-app
 npx expo export --platform android --output-dir .tmp-android-export
 ```
 
-**Live web fallback:** <https://nivaran-nanded.vercel.app> runs the exact same chat-first citizen app in any mobile browser.
+**No Android phone?** <https://www.takraarsathi.in> is the same app in any browser.
 
 <details>
 <summary><b>Use your own PostgreSQL</b></summary>
@@ -486,7 +542,7 @@ uv run python scripts/seed_supabase.py      # add --skip-embeddings without a Ge
 ## API
 
 The full list, with every field, is at `http://localhost:8000/docs` when the backend runs on your computer. The live
-server answers under `https://nivaran.3.105.246.159.sslip.io/api/` and does not publish those pages. Requests carry the
+server answers under `https://www.takraarsathi.in/api/` and does not publish those pages. Requests carry the
 sign-in token as `Authorization: Bearer <token>`.
 
 | Purpose | Main endpoints | Who |
@@ -538,16 +594,30 @@ The same backend tests also run on a real, empty PostgreSQL on your own computer
 cd backend && TEST_POSTGRES_URL=postgresql://postgres@127.0.0.1:5432/postgres TEST_POSTGRES_DISPOSABLE=1 uv run pytest -q
 ```
 
-Results on 27 December 2026 (`CI & Deploy` run `52124325242` and final harness evaluation). The backend tests ran again on 30 December, on one computer:
+The apps are also tested the way people use them: in a real browser, and in the real Android app on an emulator. Each script
+starts its own server with made-up data, needs no key and contacts nobody:
+
+| Script | What it proves |
+|---|---|
+| [`frontend/citizen-app/tests/journey.mjs`](frontend/citizen-app/tests/journey.mjs) | Citizens file, follow, dispute and close in three languages, also without internet |
+| [`frontend/citizen-app/tests/android-login.mjs`](frontend/citizen-app/tests/android-login.mjs) | Sign-in on small Android screens, with the keyboard open and with large letters |
+| [`frontend/admin-web/tests/journey.mjs`](frontend/admin-web/tests/journey.mjs) | Every role signs in and sees only its own work |
+| [`tests/demo_video.mjs`](tests/demo_video.mjs) | Records the demo: phone and dashboard side by side |
+
+Results of 30 December 2026, unless another day is named:
 
 | Check | Result |
 |---|---|
-| Backend tests (`uv run --frozen pytest -q`) | **1,813 passed, 7 skipped** |
-| Citizen app checks (`tsc --noEmit`, `npm test`, `expo export --platform android`) | Passed |
-| Officer dashboard build (`npm run build`) | Passed |
-| Final 30-complaint test (15 typed, 10 photo, 5 spoken, 3 languages) | 26 sorted as expected, 4 safely held for an officer |
-| Organizers' requirements ([REQUIREMENTS.md](docs/harness/REQUIREMENTS.md)) | 21 `works`, 4 `partly`, 0 `missing` |
-| Sensitive cases missed or closed automatically; personal details leaked | 0 |
+| Backend tests | **1,898 passed, 7 skipped** |
+| Backend tests on a real PostgreSQL | 442 passed |
+| A complaint filed on the website appears on an open dashboard (local server) | Passed, within a second |
+| Citizen journeys in the browser | 12 of 12 |
+| Officer journeys in the browser | 9 of 9 |
+| Citizen app (`tsc --noEmit`, `npm test`, `expo-doctor`) | Passed |
+| Demo of the seven extensions (`scripts/extension_demo.py`) | 7 of 7 |
+| 30 new complaints with the real AI (15 typed, 10 photo, 5 spoken, 3 languages; 27 December) | 26 sorted as expected, 4 held for an officer |
+| Sensitive cases missed or closed by the AI; personal details leaked (same 30) | 0 |
+| Organisers' requirements ([REQUIREMENTS.md](docs/harness/REQUIREMENTS.md)) | 25 of 25 work |
 | Delay risk on 496 past cases | ROC-AUC 0.63 on cases it has not seen (0.68 on its own history): a rough guide. The alerts at half and three quarters of the time are fixed rules |
 
 > [!NOTE]
@@ -566,19 +636,24 @@ flowchart LR
     build --> copy["Copy the<br/>database"]
     copy --> migrate["Update the<br/>tables"]
     migrate --> restart["Restart and<br/>check health"]
-    push --> vercel["Vercel publishes<br/>the dashboard"]
+    push --> vercel["Vercel publishes the website:<br/>citizens and officers"]
     push -->|app changed| eas["Expo builds the<br/>Android app"]
 ```
 
 If a check or a setting is wrong, the old version keeps running. Changes to documents alone do not restart the server.
 
+The website belongs to the Vercel project of the fork `Hackmaass/Takrarsathifork`. It publishes when Omkar pushes there, so after a
+change in `frontend/` the fork must be brought up to date. Server and Android app are built from this repository.
+
 | Need | Where |
 |---|---|
-| Is it healthy, and which services are on? | <https://nivaran.3.105.246.159.sslip.io/api/health> |
+| Is it healthy, and which services are on? | <https://www.takraarsathi.in/api/health> |
 | Slowest requests | `GET /api/admin/performance`, as an officer |
 | Change a key or the first officer password | GitHub secrets: [docs/harness/DEPLOY.md](docs/harness/DEPLOY.md) |
 | Go back to the previous version | [docs/harness/DEPLOY.md](docs/harness/DEPLOY.md) |
-| Android builds | [Expo project page](https://expo.dev/accounts/atharvchaskar/projects/nivaran-citizen/builds) |
+| What did the agents decide, and why? | [Langfuse](https://cloud.langfuse.com/project/cmx6itp0h01tcad0j9ua78vqt/traces): traces of the five steps, without the citizen's words |
+| Switch real calls and messages on or off | GitHub variable `NOTIFICATION_MODE` (`live` or `mock`), then run **CI & Deploy** |
+| Android builds | [Expo builds page](https://expo.dev/accounts/atharvchaskar333s-team/projects/nivaran-citizen/builds) |
 
 ## Project layout
 
@@ -598,6 +673,7 @@ backend/
 database/        Full schema and numbered migrations
 data/            Category Master, departments, past complaints, district settings
 docs/            Guides and status
+tests/           Shared browser tools and the demo recorder
 .github/         Checks and deployment
 ```
 
@@ -611,11 +687,15 @@ docs/            Guides and status
 
 ## Known limits
 
-- Live calls and work-order emails stay in `NOTIFICATION_MODE=mock` until the owner enables `live`. Only SMS login codes are live.
-- Speech was tested with computer-made voices, not yet with real people; the Android APK still needs hands-on phone testing.
+- Departments are made up, so work orders on the live server are recorded as simulated. No real department receives them.
+- Real calls and messages are limited to the team's own numbers (`TEST_CONTACTS`).
+- Speech was tested with computer-made voices, not yet with real people. The Android app was tested on an emulator; voice, photo and
+  location still need a check on real phones.
+- In the Android build linked above, the keyboard covers the text box of the chat. Speaking, photos and the buttons are not affected, and
+  the website is not either. A repair is being tested.
 - Personal details are removed from text only. A voice recording or photo reaches the AI services with everything that
   can be heard or seen in it, and the name of a third person in free text is not always redacted.
-- Repeated citizen disputes are capped at 5 per case (`MAX_DISPUTES = 5`), but a dispute is not yet assigned to a different officer.
+- A citizen can say "not fixed" at most five times for one case.
 - The backend runs as one process on one server.
 
 The full list, with the test behind each finished item, is in [docs/BACKEND_STATUS.md](docs/BACKEND_STATUS.md).
@@ -624,7 +704,8 @@ The full list, with the test behind each finished item, is in [docs/BACKEND_STAT
 
 | Read this | To |
 |---|---|
-| [HANDOFF.md](HANDOFF.md) | **Start here** for current status, live links, keys, and handover tasks |
+| [HANDOFF.md](HANDOFF.md) | **Start here** to take over: status, access, keys, next tasks |
+| [FOR_THE_UI.md](docs/extensions/FOR_THE_UI.md) | Find the seven extensions on the screen |
 | [DEMO_SCRIPT.md](docs/harness/DEMO_SCRIPT.md) | Follow the 4-minute demo script (routine, sensitive, duplicate) |
 | [REQUIREMENTS.md](docs/harness/REQUIREMENTS.md) | Check every organizer requirement with proof |
 | [FINISH_HARNESS.md](docs/harness/FINISH_HARNESS.md) | See the final hardening fixes and verification checklist |
