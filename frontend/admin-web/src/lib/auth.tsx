@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { api, registerUnauthorizedHandler, type Officer } from "./api";
+import { api, registerUnauthorizedHandler, type Officer, type RoleChoice } from "./api";
 
 const STORAGE_KEY = "takrarsathi_officer_session";
 
@@ -40,6 +40,8 @@ interface AuthState {
   loading: boolean;
   error: string | null;
   login: (username: string, password: string) => Promise<boolean>;
+  /** One click for a role, on a developer's computer. */
+  openRole: (choice: RoleChoice) => Promise<boolean>;
   signOut: () => void;
   /** After the officer chose an own password. */
   passwordChosen: () => void;
@@ -65,14 +67,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setSession(next);
   }, []);
 
-  const login = useCallback(
-    async (username: string, password: string): Promise<boolean> => {
+  const begin = useCallback(
+    async (ask: () => ReturnType<typeof api.signIn>): Promise<boolean> => {
       setLoading(true);
       setError(null);
       change(null);
       const attempt = current.current.id;
       try {
-        const { access_token, officer } = await api.signIn(username, password);
+        const { access_token, officer } = await ask();
         if (current.current.id !== attempt) return false;
         change({ token: access_token, officer });
         return true;
@@ -85,6 +87,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
     [change]
   );
+  const login = useCallback((username: string, password: string) => begin(() => api.signIn(username, password)), [begin]);
+  const openRole = useCallback((choice: RoleChoice) => begin(() => api.openRole(choice)), [begin]);
 
   const signOut = useCallback(() => {
     const token = current.current.token;
@@ -150,6 +154,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         loading,
         error,
         login,
+        openRole,
         signOut,
         passwordChosen,
         getSessionId,

@@ -123,6 +123,17 @@ def _take_prepared_ask(repo: DatabaseRepository, grievance_id: str) -> str | Non
     return ask if ask and repo.update_work_order_status(str(newest["work_order_id"]), REPLACED, only_from=HELD) else None
 
 
+SAME_PERSON = "The citizen said that it is not fixed. Another officer, or the head of the district, has to check it this time."
+
+
+def closed_it_before(repo: DatabaseRepository, case: dict[str, Any], who: str) -> bool:
+    """After "not fixed", the person who reported the work as done does not judge their own work again."""
+    if not int(case.get("dispute_count") or 0):
+        return False
+    done = [r for r in repo.list_audit_logs(case["grievance_id"], limit=1000) if r["action"] == "STATUS_UPDATED_RESOLVED"]
+    return bool(done) and done[-1]["agent_or_user_name"] == who
+
+
 def after_officer_change(repo: DatabaseRepository, cfg: Settings, case: dict[str, Any], *, who: str, note: str | None) -> None:
     """The officer changed the status of ``case``. Run it in the same transaction: the citizen is told, a department
     that starts gets its work order, and the log gets a line."""

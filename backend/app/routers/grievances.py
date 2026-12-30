@@ -54,9 +54,11 @@ from app.services.event_bus import get_event_bus
 from app.services.gemini_service import PHOTO_NOT_SEEN, REPAIR_NOT_SEEN, GeminiService
 from app.services.case_lifecycle import (
     FIXED_STATUSES,
+    SAME_PERSON,
     LifecycleError,
     after_officer_change,
     check_officer_change,
+    closed_it_before,
     confirm_fixed,
     reopen_for_citizen,
 )
@@ -997,6 +999,8 @@ def update_grievance_status(
                 updates = {"status": "In Review", **({"resolution_text": note} if note else {})}
             elif body.status == "Resolved" and not photo_id and (why := join.must_wait(repo, grievance_id, person=True, supervisor=supervisor)):
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=why)
+            elif body.status == "Resolved" and not supervisor and closed_it_before(repo, existing, officer.signature):
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=SAME_PERSON)
             elif body.status == "Resolved" and (why := tasks.refusal(repo, grievance_id)):
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=why)
             updated = repo.update_grievance(

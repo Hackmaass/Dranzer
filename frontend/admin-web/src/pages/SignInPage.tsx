@@ -1,5 +1,6 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { PasswordForm } from "../components/PasswordForm";
+import { api, type RoleOffer } from "../lib/api";
 import { useAuth } from "../lib/auth";
 
 function Frame({ children }: { children: ReactNode }) {
@@ -26,6 +27,71 @@ function Frame({ children }: { children: ReactNode }) {
         <div className="w-full max-w-sm">{children}</div>
       </section>
     </main>
+  );
+}
+
+/** On a developer's computer: every role, department and taluka without a password. The live server offers nothing here. */
+function RoleDoors() {
+  const { openRole, loading } = useAuth();
+  const [offer, setOffer] = useState<RoleOffer | null>(null);
+  const [department, setDepartment] = useState("");
+  const [taluka, setTaluka] = useState("");
+
+  useEffect(() => {
+    let here = true;
+    api.offeredRoles().then(
+      (all) => {
+        if (!here) return;
+        setOffer(all);
+        setDepartment(all.departments[0]?.department_id ?? "");
+        setTaluka(all.talukas[0] ?? "");
+      },
+      () => {} // 404: a real server. Only the form is shown.
+    );
+    return () => {
+      here = false;
+    };
+  }, []);
+
+  if (!offer) return null;
+  return (
+    <section aria-labelledby="roles-title" className="mt-10 border-t border-slate-200 pt-8">
+      <h2 id="roles-title" className="text-lg font-bold">
+        Open as a role
+      </h2>
+      <p className="mt-1 text-sm text-slate-600">Only on this computer, with made-up cases. No password is needed.</p>
+      <label htmlFor="role-department" className="label mt-4">
+        Department
+      </label>
+      <select id="role-department" className="field min-h-12" value={department} onChange={(event) => setDepartment(event.target.value)}>
+        {offer.departments.map((d) => (
+          <option key={d.department_id} value={d.department_id}>
+            {d.department_name}
+          </option>
+        ))}
+      </select>
+      <label htmlFor="role-taluka" className="label mt-4">
+        Taluka
+      </label>
+      <select id="role-taluka" className="field min-h-12" value={taluka} onChange={(event) => setTaluka(event.target.value)}>
+        {offer.talukas.map((name) => (
+          <option key={name}>{name}</option>
+        ))}
+      </select>
+      <div className="mt-4 grid gap-2">
+        {offer.roles.map(({ role, title, needs }) => (
+          <button
+            key={role}
+            type="button"
+            disabled={loading}
+            className="btn min-h-12 w-full border border-slate-500 bg-white text-base"
+            onClick={() => void openRole({ role, ...(needs === "department_id" ? { department_id: department } : needs === "taluka" ? { taluka } : {}) })}
+          >
+            {title}
+          </button>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -83,9 +149,10 @@ export function SignInPage() {
           {loading ? "Signing in" : "Sign in"}
         </button>
         <p className="mt-6 text-sm text-slate-600">
-          Forgot your password? The head of the district can give you a new one on the page “Logins”.
+          What you see depends on your role: district head, grievance officer, tahsildar, department or field worker. Forgot your password? The head of the district can give you a new one on the page “Logins”.
         </p>
       </form>
+      <RoleDoors />
     </Frame>
   );
 }

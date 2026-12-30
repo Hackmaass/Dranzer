@@ -361,12 +361,20 @@ def evaluate_sla_baseline(repo: DatabaseRepository) -> dict[str, Any]:
         labels.append(breached)
         scores.append(assessment.sla_risk_score)
 
+    # The same score on cases that the history did not contain: each fifth is judged with the other four.
+    unseen: list[float] = []
+    for i, row in enumerate(resolved):
+        others = [(r, y) for j, (r, y) in enumerate(zip(resolved, labels, strict=True)) if j % 5 != i % 5 and r["category_id"] == row["category_id"]]
+        rate = sum(y for _, y in others) / len(others) if others else 0.5
+        unseen.append(scores[i] + 0.55 * (rate - float(cached_stats[row["category_id"]]["breach_rate"])))
+
     breach_count = sum(labels)
     return {
         "resolved_rows_evaluated": len(resolved),
         "actual_breaches": breach_count,
         "actual_breach_rate": round(breach_count / len(resolved), 4) if resolved else 0.0,
         "baseline_roc_auc": round(_compute_roc_auc(labels, scores), 4),
+        "unseen_roc_auc": round(_compute_roc_auc(labels, unseen), 4),
         "baseline_pr_auc": round(_compute_pr_auc(labels, scores), 4),
         "baseline_brier_score": round(_compute_brier(labels, scores), 4),
     }
@@ -516,7 +524,7 @@ def main() -> int:
         f"tts_mr={aud['tts_mr_localized']}, tts_hi={aud['tts_hi_localized']}"
     )
     print(
-        f"SLA Baseline ({sla['resolved_rows_evaluated']} resolved): ROC-AUC={sla['baseline_roc_auc']:.4f}, "
+        f"SLA Baseline ({sla['resolved_rows_evaluated']} resolved): ROC-AUC={sla['baseline_roc_auc']:.4f}, on unseen cases {sla['unseen_roc_auc']:.4f}, "
         f"PR-AUC={sla['baseline_pr_auc']:.4f}, Brier={sla['baseline_brier_score']:.4f} "
         f"(breach_rate={sla['actual_breach_rate']:.1%})"
     )

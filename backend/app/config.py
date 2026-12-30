@@ -124,6 +124,13 @@ class Settings(BaseSettings):
     twilio_account_sid: str = ""
     twilio_auth_token: str = ""
     twilio_from_number: str = ""
+    # The WhatsApp sender at Twilio, for example +14155238886 for its sandbox. Empty: updates go by SMS.
+    twilio_whatsapp_from: str = ""
+    # Who hears about late and escalated cases, with commas between them.
+    supervisor_phones: str = ""
+    supervisor_emails: str = ""
+    # Without any key: write down which updates would go to the citizen, marked as simulated.
+    simulate_updates: bool = False
     twilio_api_key_sid: str = ""
     twilio_api_key_secret: str = ""
     twilio_verify_service_sid: str = ""
@@ -197,6 +204,11 @@ class Settings(BaseSettings):
     def is_live(self) -> bool:
         """May real people outside of the app be contacted?"""
         return self.notification_mode.strip().lower() == "live"
+
+    @property
+    def opens_roles(self) -> bool:
+        """May the officer page open every role without a password? Only on a computer whose made-up cases stay in memory."""
+        return self.is_development_env() and not (self.has_postgres or self.has_remote_storage or self.is_live)
 
     @property
     def has_twilio_calls(self) -> bool:

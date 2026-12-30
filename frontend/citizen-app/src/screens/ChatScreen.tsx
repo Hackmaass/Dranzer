@@ -148,8 +148,13 @@ export function ChatScreen({
   /** Show the end of the chat. When the newest message is longer than the screen, show where it begins. */
   const follow = (change: Partial<typeof seen.current>) => {
     Object.assign(seen.current, change);
-    const { content, view, newest } = seen.current;
-    scroll.current?.scrollTo({ y: Math.max(0, Math.min(content - view, newest - 16)), animated: false });
+    const end = () => {
+      const { content, view, newest } = seen.current;
+      scroll.current?.scrollTo({ y: Math.max(0, Math.min(content - view, newest - 16)), animated: false });
+    };
+    end();
+    // Android tells the new size before it can scroll there, and stops at the old end. With the keyboard open that hid the buttons.
+    if (Platform.OS !== "web") setTimeout(end, 80);
   };
   const isNewest = (index: number) => index === (messages?.length ?? 0) + outgoing.length - 1;
   const follows = (index: number) =>

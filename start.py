@@ -120,7 +120,11 @@ def main() -> int:
         "backend",
         {
             "APP_ENV": "development", "DATABASE_URL": "", "SUPABASE_URL": "", "SUPABASE_SERVICE_ROLE_KEY": "",
-            "NOTIFICATION_MODE": "mock", "WORK_ORDER_WEBHOOK_URL": "", "LANGFUSE_PUBLIC_KEY": "",
+            "NOTIFICATION_MODE": "mock", "LANGFUSE_PUBLIC_KEY": "",
+            # The mock department is a part of this server: it receives the signed work orders over HTTP.
+            "WORK_ORDER_WEBHOOK_URL": f"http://127.0.0.1:{SERVER}/api/extensions/messages/mock-department",
+            "WORK_ORDER_WEBHOOK_SECRET": "only-for-this-computer",
+            "SUPERVISOR_PHONES": "+919800000001", "SUPERVISOR_EMAILS": "supervisor@example.org", "SIMULATE_UPDATES": "true",
             "LANGFUSE_SECRET_KEY": "", "PUBLIC_BASE_URL": "", "PYTHONUTF8": "1",
             "JWT_SECRET": "only-for-this-computer-never-for-a-live-server", "CITIZEN_IDENTITY_PEPPER": "",
             "DEMO_OFFICER_PASSCODE": PASSWORD, "CITIZEN_OTP_PROVIDER": "mock", "DEV_CITIZEN_MOCK_OTP": CODE,
@@ -150,6 +154,7 @@ def main() -> int:
 Takrarsathi runs on this computer. Cases disappear when you stop it.
 
 Officer dashboard  http://localhost:{DASHBOARD}   name: collector   password: {PASSWORD}
+                   Or press a role below the form: no password is needed on this computer.
 Citizen app        http://localhost:{APP}   any made-up phone number, code: {CODE}
 Server             http://localhost:{SERVER}/docs{on_phone}
 

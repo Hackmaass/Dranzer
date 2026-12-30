@@ -1,14 +1,17 @@
 import { StatusBar } from "expo-status-bar";
-import React, { useEffect, useState } from "react";
-import { Platform, StyleSheet, Text, TextInput, View } from "react-native";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { BackHandler, Keyboard, Platform, StyleSheet, Text, TextInput, View, type LayoutChangeEvent } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ApiError, type CategoryItem } from "../api/client";
 import { LanguageSelector } from "../components/LanguageSelector";
 import { Button, Notice } from "../components/ui";
+import { useKeyboardOpen } from "../components/useKeyboardOpen";
 import { useCitizenAuth } from "../context/CitizenAuthContext";
 import { errorText, TRANSLATIONS, type AppLanguage } from "../i18n/translations";
 import { Landing } from "../landing/Landing";
 import { color, ui } from "../theme";
+
+const web = Platform.OS === "web";
 
 /** Language, name and number, or no number at all. A code is asked only when the server has sent one. */
 export function StartScreen({
@@ -28,7 +31,20 @@ export function StartScreen({
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
   const pending = auth.otpPendingPhone;
-  const { error, clearError } = auth;
+  const typing = useKeyboardOpen(); // Then the hints make room for the fields and both buttons.
+  const { error, clearError, resetOtpFlow } = auth;
+  const phoneField = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const [field, setField] = useState<"name" | "phone" | "code">("name");
+  const [places, setPlaces] = useState({ name: 0, phone: 0, code: 0 });
+  const stands = (which: keyof typeof places) => (event: LayoutChangeEvent) => {
+    const { y } = event.nativeEvent.layout;
+    setPlaces((all) => (all[which] === y ? all : { ...all, [which]: y }));
+  };
+
+  // The keyboard would cover the message.
+  useEffect(() => {
+    if (error && !web) Keyboard.dismiss();
+  }, [error]);
 
   // Once the server answers again, "No connection" is no longer true.
   useEffect(() => {
@@ -36,6 +52,21 @@ export function StartScreen({
     // Only when the connection returns, not when the error first appears.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [offline]);
+
+  const changeNumber = useCallback(() => {
+    setCode("");
+    resetOtpFlow();
+  }, [resetOtpFlow]);
+
+  // The phone's Back button goes from the code to the number. Without this it closes the app.
+  useEffect(() => {
+    if (!pending) return;
+    const back = BackHandler.addEventListener("hardwareBackPress", () => {
+      changeNumber();
+      return true;
+    });
+    return () => back.remove();
+  }, [pending, changeNumber]);
 
   const ready = pending ? code.trim().length >= 4 : phone.replace(/\D/g, "").length >= 10;
   const submit = () => {
@@ -47,13 +78,13 @@ export function StartScreen({
   return (
     <SafeAreaView style={styles.frame}>
       <StatusBar style="light" />
-      <Landing language={language} onChangeLanguage={onChangeLanguage} categories={categories}>
+      <Landing language={language} onChangeLanguage={onChangeLanguage} categories={categories} typingAt={places[field]}>
         <View style={styles.form}>
-          {Platform.OS === "web" ? null : <LanguageSelector value={language} onChange={onChangeLanguage} />}
+          {web ? null : <LanguageSelector value={language} onChange={onChangeLanguage} />}
           {offline ? <Notice tone="attention">{t.offlineBanner}</Notice> : null}
           {pending ? (
-            <View>
-              <Text style={ui.label}>
+            <View onLayout={stands("code")}>
+              <Text style={[ui.label, styles.label]}>
                 {t.codeSent} {pending}
               </Text>
               <TextInput
@@ -64,49 +95,56 @@ export function StartScreen({
                 maxLength={8}
                 value={code}
                 onChangeText={setCode}
+                onFocus={() => setField("code")}
                 onSubmitEditing={submit}
                 style={[ui.input, styles.code]}
               />
               <View style={styles.links}>
+                <Button kind="quiet" label={t.changeNumber} disabled={auth.loading} onPress={changeNumber} />
                 <Button
                   kind="quiet"
-                  label={t.changeNumber}
+                  label={t.resend}
                   disabled={auth.loading}
                   onPress={() => {
-                    setCode("");
-                    auth.resetOtpFlow();
+                    setCode(""); // The old code no longer counts.
+                    void auth.start(pending, name);
                   }}
                 />
-                <Button kind="quiet" label={t.resend} disabled={auth.loading} onPress={() => void auth.start(pending, name)} />
               </View>
             </View>
           ) : (
             <>
-              <View>
-                <Text style={ui.label}>{t.name}</Text>
+              <View onLayout={stands("name")}>
+                <Text style={[ui.label, styles.label]}>{t.name}</Text>
                 <TextInput
                   accessibilityLabel={t.name}
                   autoComplete="name"
                   value={name}
                   onChangeText={setName}
+                  onFocus={() => setField("name")}
+                  returnKeyType="next"
+                  submitBehavior="submit"
+                  onSubmitEditing={() => phoneField.current?.focus()}
                   maxLength={80}
                   style={ui.input}
                 />
               </View>
-              <View>
-                <Text style={ui.label}>{t.mobile}</Text>
+              <View onLayout={stands("phone")}>
+                <Text style={[ui.label, styles.label]}>{t.mobile}</Text>
                 <TextInput
+                  ref={phoneField}
                   accessibilityLabel={t.mobile}
                   autoComplete="tel"
                   inputMode="tel"
                   value={phone}
                   onChangeText={setPhone}
+                  onFocus={() => setField("phone")}
                   onSubmitEditing={submit}
                   placeholder="98765 43210"
                   placeholderTextColor={color.muted}
                   style={ui.input}
                 />
-                <Text style={[ui.small, { marginTop: 8 }]}>{t.startHint}</Text>
+                {typing ? null : <Text style={[ui.small, styles.hint]}>{t.startHint}</Text>}
               </View>
             </>
           )}
@@ -114,7 +152,7 @@ export function StartScreen({
           <Button kind="primary" label={auth.loading ? t.wait : t.go} busy={auth.loading} disabled={!ready} onPress={submit} />
           <View style={styles.or}>
             <Button label={t.anonymous} disabled={auth.loading} onPress={() => void auth.signInAnonymous()} />
-            <Text style={ui.small}>{t.anonymousNote}</Text>
+            {typing ? null : <Text style={ui.small}>{web ? `${t.anonymousNote} ${t.anonymousNoteComputer}` : t.anonymousNote}</Text>}
           </View>
           {__DEV__ ? (
             <View>
@@ -137,8 +175,10 @@ export function StartScreen({
 
 const styles = StyleSheet.create({
   frame: { flex: 1, backgroundColor: color.room },
-  form: { width: "100%", maxWidth: 512, alignSelf: "center", padding: 20, gap: 18 },
+  form: { width: "100%", maxWidth: 512, alignSelf: "center", padding: web ? 20 : 16, paddingTop: web ? 20 : 12, gap: web ? 18 : 10 },
+  label: { marginBottom: web ? 6 : 2 },
+  hint: { marginTop: web ? 8 : 4 },
   code: { fontSize: 20, letterSpacing: 4 },
-  links: { flexDirection: "row", justifyContent: "space-between", marginTop: 8 },
+  links: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", marginTop: web ? 8 : 4 },
   or: { gap: 8 },
 });

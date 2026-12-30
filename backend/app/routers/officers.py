@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 
 from app.config import Settings, get_settings
 from app.db import DatabaseRepository, get_repo
-from app.schemas import NewOfficer, OfficerChange, OfficerLogin, PasswordChange
+from app.schemas import NewOfficer, OfficerChange, OfficerLogin, PasswordChange, RoleChoice
 from app.security import AuthenticatedUser, OfficerLoginRateLimiter, extract_client_ip, require_any_officer, require_officer
 from app.services import officer_accounts
 from app.services.access import require_may
@@ -54,13 +54,36 @@ def sign_in(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=officer_accounts.WRONG)
     names.reset(name)
     networks.reset(network)
-    token, account = signed_in
+    return _session(repo, *signed_in)
+
+
+def _session(repo: DatabaseRepository, token: str, account: dict) -> dict:
     return {
         "access_token": token,
         "token_type": "bearer",
         "expires_at": account["expires_at"],
         "officer": officer_accounts.shown(repo, account),
     }
+
+
+def _developer(cfg: Settings = Depends(get_settings)) -> Settings:
+    if not cfg.opens_roles:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
+    return cfg
+
+
+@router.get("/auth/officer/demo")
+def offered_roles(_cfg: Settings = Depends(_developer), repo: DatabaseRepository = Depends(get_repo)) -> dict:
+    """On a developer's computer the sign-in page offers every role. 404 on every other server."""
+    return officer_accounts.demo_offer(repo)
+
+
+@router.post("/auth/officer/demo")
+def open_role(body: RoleChoice, cfg: Settings = Depends(_developer), repo: DatabaseRepository = Depends(get_repo)) -> dict:
+    try:
+        return _session(repo, *officer_accounts.demo_sign_in(repo, cfg, **body.model_dump()))
+    except AccountError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
 
 
 @router.get("/auth/officer/me")

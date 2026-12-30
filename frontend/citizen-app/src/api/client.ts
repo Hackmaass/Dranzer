@@ -1,5 +1,6 @@
 import type { District } from "../i18n/translations";
 import { Platform } from "react-native";
+import { photoPart } from "./photoPart";
 
 export const PRODUCTION_COMMAND_CENTRE_URL = "https://nivaran.3.105.246.159.sslip.io";
 
@@ -306,17 +307,9 @@ export const citizenApi = {
           ? "webp"
           : "jpg";
     const form = new FormData();
-    if (Platform.OS === "web") {
-      const resp = await fetch(uri);
-      const blob = await resp.blob();
-      form.append("file", blob, `complaint.${ext}`);
-    } else {
-      form.append("file", {
-        uri,
-        name: `complaint.${ext}`,
-        type: normalizedMime,
-      } as unknown as Blob);
-    }
+    const photo = await photoPart(uri, `complaint.${ext}`, normalizedMime);
+    if (Platform.OS === "web") form.append("file", photo, `complaint.${ext}`);
+    else form.append("file", photo);
     form.append("hide_identity", String(hideIdentity));
     return apiRequest(
       baseUrl,

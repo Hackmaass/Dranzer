@@ -1666,7 +1666,7 @@ class DatabaseRepository:
                 return conn.execute(
                     "SELECT grievance_id, category_id, department_id, broad_location_taluka, status, priority, "
                     "sensitive, policy_gate_reason, sla_days, due_at, created_at, sla_alert_status, sla_risk_score, "
-                    "dispute_count, assigned_officer_id "
+                    "dispute_count, assigned_officer_id, original_language, identity_hiding, case_notes, resolved_at "
                     "FROM grievances WHERE status <> ALL(%s) ORDER BY due_at",
                     (sorted(finished),),
                 ).fetchall()

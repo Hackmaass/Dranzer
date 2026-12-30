@@ -29,7 +29,8 @@ export function LanguageSelector({
             onPress={() => onChange(opt.code)}
             style={[styles.option, active && styles.active]}
           >
-            <Text {...{ lang: opt.code }} style={[styles.text, active && styles.textActive]}>{opt.label}</Text>
+            {/* Three names share one row. Larger than this, "English" breaks in two. */}
+            <Text {...{ lang: opt.code }} maxFontSizeMultiplier={1.4} style={[styles.text, active && styles.textActive]}>{opt.label}</Text>
           </Pressable>
         );
       })}

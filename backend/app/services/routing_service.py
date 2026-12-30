@@ -205,15 +205,15 @@ _CONCEPTS: dict[str, tuple[str, str]] = {
         r"|(?:बायकोला|पत्नीला|पत्नी को|बीवी को) (?:\S+ ){0,2}(?:मारत|मारहाण|पीट)",
     ),
     "spouse": (r"husband|in-?laws|navra|pati|sasar\w*", f"नवरा|नवऱ्या|पति(?![{_DEV}])|सासर|ससुराल"),
-    "beat": (r"beat(?:s|en|ing)?|hits?|hitting|tortur\w*|marto|maarto|maarta|marta|peet\w*|marhan", "मारहाण|मारत|मारते|मारतो|मारता|पीट|छळ"),
+    "beat": (r"beat(?:s|en|ing)?|hits?|hitting|tortur\w*|marto|martat|maarto|maarta|marta|peet\w*|marhan", "मारहाण|मारत|मारते|मारतो|मारता|पीट|छळ"),
     "child": (
-        r"child(?:ren)?|kids?|baby|minor (?:boy|girl|child|working|labou?r\w*)|under-?age|(?:\w+[\s-])?year[\s-]old|boys?|girls?|daughters?|sons?|lahan mul\w*|bachch?[aeio]\w*",
-        "बालक|बालि|बालम|बाल[ -]|लहान मुल|मुल[ागी]|बच्च|नाबालिग|अल्पवयीन",
+        r"child(?:ren)?|kids?|baby|minor (?:boy|girl|child|working|labou?r\w*)|under-?age|(?:\w+[\s-])?year[\s-]old|boys?|girls?|daughters?|sons?|lahan mul\w*|bachch?[aeio]\w*|por(?:ga|gi|gaa|ala|ila|anna|inna)|lekr\w*|lekar\w*",
+        rf"बालक|बालि|बालम|बाल[ -]|लहान मुल|मुल[ागी]|बच्च|नाबालिग|अल्पवयीन|(?<![{_DEV}])(?:पोर(?:[ागीं]|\b)|लेकर|लेकरू|चिमुकल|लड़क)",
     ),
     "child_harm": (
-        r"abus\w*|beat(?:s|en|ing)?|labou?r|made to work|forced|working late|traffick\w*|kidnap\w*|abduct\w*|marriage|married|begging|marhan|peet\w*|lock(?:s|ed)?|without food|starv\w*"
+        r"abus\w*|beat(?:s|en|ing)?|labou?r|made to work|forced|working late|traffick\w*|kidnap\w*|abduct\w*|marriage|married|begging|marhan|marto|martat|peet\w*|lock(?:s|ed)?|without food|starv\w*"
         r"|kaa?m karu?n ghe\w*|kamala lav\w*|wash(?:es|ing)? (?:\w+ )?(?:plates|dishes|utensils|cups)|makes (?:[\w-]+ ){1,5}work",
-        "मारहाण|मारत|मारते|भांडी|मजुर|मजूर|मजदूर|काम कर(?!त ना)|शादी|लग्न|विवाह|अपहरण|शोषण|भीक|पीट|कामाला (?:ठेव|लाव)|कामावर ठेव",
+        "मारहाण|मारत|मारते|भांडी|मजुर|मजूर|मजदूर|काम कर(?!त ना)|शादी|लग्न|विवाह|अपहरण|शोषण|भीक|पीट|कामाला (?:ठेव|लाव)|कामावर ठेव|काम पर (?:रख|लगा)",
     ),
     "child_protection": (
         r"child[\s-]?(?:safety|protection|abuse|labou?r|marriage)"

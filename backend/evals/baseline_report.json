@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-27T06:43:50.600970+00:00",
+  "generated_at": "2026-12-30T01:08:01.635661+00:00",
   "mode": "offline_deterministic",
   "dataset_integrity": {
     "departments": 20,
@@ -60,8 +60,8 @@
     "low_conf_human_holds": 2,
     "tts_mr_localized": true,
     "tts_hi_localized": true,
-    "tts_audio_playable": true,
-    "tts_provider": "sarvam",
+    "tts_audio_playable": null,
+    "tts_provider": "unavailable",
     "tts_pii_scrubbed": true
   },
   "sla_baseline": {
@@ -69,6 +69,7 @@
     "actual_breaches": 324,
     "actual_breach_rate": 0.6532,
     "baseline_roc_auc": 0.6809,
+    "unseen_roc_auc": 0.63,
     "baseline_pr_auc": 0.7917,
     "baseline_brier_score": 0.2476
   },

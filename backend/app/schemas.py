@@ -56,6 +56,12 @@ class OfficerLogin(Incoming):
     password: str = Field(min_length=1, max_length=200)
 
 
+class RoleChoice(Incoming):
+    role: str = Field(min_length=1, max_length=40)
+    department_id: str | None = Field(default=None, max_length=20)
+    taluka: str | None = Field(default=None, max_length=60)
+
+
 class PasswordChange(Incoming):
     current_password: str = Field(min_length=1, max_length=200)
     new_password: str = Field(min_length=1, max_length=200)
