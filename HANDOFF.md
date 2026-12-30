@@ -31,7 +31,7 @@ The other files in `docs/` are records of earlier work. Where they disagree with
 
 | Part | Address |
 |---|---|
-| Android app (APK) | [Install page](https://expo.dev/accounts/atharvchaskar333s-team/projects/nivaran-citizen/builds/42be6d4d-2178-4786-8b03-4c7a2e650074), QR code in the README |
+| Android app (APK) | [Install page](https://expo.dev/accounts/atharvchaskar333s-team/projects/nivaran-citizen/builds/e0b8c271-1605-4ac3-8da8-ca4f764cb381), QR code in the README |
 | Citizen app in a browser | https://nivaran-nanded.vercel.app |
 | Officer dashboard | https://nivaran-command-centre.vercel.app |
 | Server health | https://nivaran.3.105.246.159.sslip.io/api/health |
