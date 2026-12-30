@@ -9,7 +9,7 @@ The headline of the letter is the edge of the cap, and the cap is yellow: the la
 from pathlib import Path
 import sys
 
-INK, PAINT, LIGHT, FACE, YELLOW = "#0E1E40", "#1B4DA6", "#FFFFFF", "#FFFFFF", "#F0B429"
+INK, PAINT, LIGHT, FACE, YELLOW = "#111F19", "#0F5C43", "#FFFFFF", "#FFFFFF", "#F0B429"
 
 
 def mark(ink: str, cap: str = YELLOW, face: str | None = None) -> str:

@@ -22,7 +22,7 @@ export function Brand({ language, place, onDark = false, small = false }: { lang
 }
 
 const styles = StyleSheet.create({
-  brand: { flexDirection: "row", alignItems: "center", gap: 10, flexShrink: 1 },
+  brand: { flexDirection: "row", alignItems: "center", gap: 10, flexShrink: 1, alignSelf: "center", height: "100%" },
   words: { flexShrink: 1 },
   tile: { height: 44, alignSelf: "flex-start", alignItems: "center", justifyContent: "center", paddingHorizontal: 12, borderRadius: 6, backgroundColor: color.room },
   square: { width: 44, paddingHorizontal: 0 },

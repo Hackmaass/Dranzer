@@ -126,6 +126,20 @@ export function whyHeld(g: Grievance): string {
   return "An officer needs to check this case.";
 }
 
+/** The same in a few words, for a list where many cases wait for the same reason. */
+export function whyShort(g: Grievance): string {
+  const reason = g.policy_gate_reason || "";
+  if (g.status === "Disputed") return "Reopened by the citizen";
+  if (g.status === "Escalated") return "Escalated";
+  if (reason.includes("INTEGRITY_HOLD")) return "Mentions a bribe";
+  if (reason.includes("SAFETY_SCREEN_HOLD") || reason.includes("URGENT_REVIEW")) return "Possible danger";
+  if (reason.includes("OFFICER_CORRECTED_CATEGORY") || reason.includes("INTEGRITY_RELEASED")) return "Ready to start";
+  if (g.sensitive) return "Sensitive, you decide";
+  if (reason.includes("LOW_CONFIDENCE_HOLD")) return "Check the category";
+  if (reason.includes("DUPLICATE_CLUSTER_ALERT")) return "Same problem twice?";
+  return isAutoRouted(g) ? "Sent automatically" : "Check this case";
+}
+
 const MOODS: Record<string, string> = {
   Calm: "calm",
   Neutral: "calm",

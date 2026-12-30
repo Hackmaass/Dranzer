@@ -45,17 +45,9 @@ export function HotspotMapPage({ token, officer, categories, notify }: HotspotMa
   }
 
   return (
-    <div className="space-y-6 text-sm">
-      <header className="room">
-        <h1 className="page-title">District map</h1>
-        <p className="prose-line mt-1 text-sm text-slate-600">
-          Larger circles have more complaints. Red circles include an urgent or sensitive one. Protected
-          complaints show only the taluka, never the street.
-        </p>
-      </header>
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div className="panel lg:col-span-2 overflow-hidden h-[min(60vh,560px)]">
+    <div className="text-sm">
+      <div className="map-page">
+        <div className="map-hold">
           <MapContainer
             center={district.map_center}
             zoom={9}
@@ -76,8 +68,8 @@ export function HotspotMapPage({ token, officer, categories, notify }: HotspotMa
                   center={[t.lat, t.lng]}
                   radius={radius}
                   pathOptions={{
-                    color: hasAlert ? "#B3201E" : "#1A4BBF",
-                    fillColor: hasAlert ? "#FF8478" : "#62B5FF",
+                    color: hasAlert ? "#B3201E" : "#0b4a36",
+                    fillColor: hasAlert ? "#FF8478" : "#7fc3a2",
                     fillOpacity: 0.55,
                   }}
                 >
@@ -101,7 +93,7 @@ export function HotspotMapPage({ token, officer, categories, notify }: HotspotMa
                   center={[pin.lat, pin.lng]}
                   radius={5}
                   pathOptions={{
-                    color: "#0E1E40",
+                    color: "#111f19",
                     fillColor: "#FFC533",
                     fillOpacity: 0.9,
                   }}
@@ -120,12 +112,16 @@ export function HotspotMapPage({ token, officer, categories, notify }: HotspotMa
             )}
           </MapContainer>
         </div>
-
-        <div className="panel px-6 py-4 overflow-y-auto max-h-[min(60vh,560px)]">
-          <h2 className="mb-2 font-semibold">By taluka</h2>
+        <div className="map-side">
+          <h1 className="page-title">District map</h1>
+          <p className="mt-2 text-slate-600">
+            Larger circles have more complaints. Red circles include an urgent or sensitive one. Protected complaints show only the
+            taluka, never the street.
+          </p>
+          <h2 className="section-title mb-1 mt-6">By taluka</h2>
           <div className="divide-y divide-slate-200">
             {talukas.map((t) => (
-              <div key={t.taluka} className="py-2 flex items-center justify-between">
+              <div key={t.taluka} className="py-2.5 flex items-center justify-between">
                 <div>
                   <div className="font-medium text-slate-800">{t.taluka}</div>
                   <div className="text-xs text-slate-700">
@@ -149,7 +145,9 @@ export function HotspotMapPage({ token, officer, categories, notify }: HotspotMa
           </div>
         </div>
       </div>
+      <div className="sheet py-12">
       {officer.may.includes("supervise") && <RecurringPlaces token={token} categories={categories} notify={notify} />}
+      </div>
     </div>
   );
 }

@@ -152,11 +152,11 @@ export async function createWorld(canvas: HTMLCanvasElement, small: boolean) {
           }
           float deep = clamp((textureLod(uMap, vAt / uHalf * 0.5 + 0.5, 4.5).x - high) * 3.4 * uRise, -0.5, 0.6);
           float shade = clamp((1.0 - lit) * 0.95 + (1.0 - free) * 0.32 + deep * 0.42, 0.0, 1.0);
-          vec3 color = mix(tone, tone * vec3(0.52, 0.61, 0.83), shade);
+          vec3 color = mix(tone, tone * vec3(0.56, 0.68, 0.66), shade);
           color += vec3(1.0, 0.965, 0.90) * clamp(lit - 1.0, 0.0, 0.6) * 0.22;
           float metres = mix(uMetres.x, uMetres.y, high);
           float climb = (abs(dot(here.zw, dFdx(vAt))) + abs(dot(here.zw, dFdy(vAt)))) * (uMetres.y - uMetres.x);
-          color = mix(color, vec3(0.30, 0.42, 0.62), (contour(metres, climb, 20.0) * 0.17 + contour(metres, climb, 100.0) * 0.2) * uRise);
+          color = mix(color, vec3(0.34, 0.46, 0.40), (contour(metres, climb, 20.0) * 0.17 + contour(metres, climb, 100.0) * 0.2) * uRise);
           /* Where the complaints of one kind are */
           float warm = 0.0;
           for (int i = 0; i < 32; i++) { vec2 d = vAt - uHeat[i]; warm += exp(-dot(d, d) * 5.5); }
@@ -194,8 +194,8 @@ export async function createWorld(canvas: HTMLCanvasElement, small: boolean) {
         void main() {
           vec3 n = normalize(cross(dFdx(vAt), dFdy(vAt)));
           float light = 0.5 + 0.5 * dot(n.xz, normalize(vec2(-0.75, 0.65)));
-          vec3 color = mix(vec3(0.60, 0.68, 0.82), vec3(0.86, 0.90, 0.955), light);
-          gl_FragColor = vec4(mix(color, vec3(0.93, 0.95, 0.98), smoothstep(0.22, ${BASE}, vAt.y) * 0.6), 1.0);
+          vec3 color = mix(vec3(0.60, 0.70, 0.64), vec3(0.87, 0.92, 0.885), light);
+          gl_FragColor = vec4(mix(color, vec3(0.94, 0.965, 0.945), smoothstep(0.22, ${BASE}, vAt.y) * 0.6), 1.0);
         }`,
         {},
         { side: THREE.DoubleSide }
@@ -210,7 +210,7 @@ export async function createWorld(canvas: HTMLCanvasElement, small: boolean) {
       float near(vec2 at) { return texture2D(uMap, at / uHalf * 0.5 + 0.5, 2.0).y; }
       void main() {
         float wide = smoothstep(-0.58, 0.25, near(vAt - vec2(0.14, 0.16))), tight = smoothstep(-0.16, 0.06, near(vAt - vec2(0.03, 0.04)));
-        gl_FragColor = vec4(0.078, 0.157, 0.29, wide * wide * 0.26 + tight * 0.16);
+        gl_FragColor = vec4(0.03, 0.13, 0.09, wide * wide * 0.26 + tight * 0.16);
       }`,
       {},
       over
@@ -269,7 +269,7 @@ export async function createWorld(canvas: HTMLCanvasElement, small: boolean) {
   band(map.talukas.map((line) => [0.0095, points(line)]), 0.004, {}, `void main() { gl_FragColor = vec4(1.0, 1.0, 1.0, soft() * 0.92); }`, 1);
   band([[0.0085, rim]], 0.006, {}, `void main() { gl_FragColor = vec4(1.0, 1.0, 1.0, soft()); }`, 4);
   const quiet = { uShow: { value: 0 } };
-  band(map.roads.map((line) => [0.007, points(line)]), 0.004, quiet, `uniform float uShow; void main() { gl_FragColor = vec4(0.42, 0.47, 0.58, soft() * 0.5 * uShow); }`, 2);
+  band(map.roads.map((line) => [0.007, points(line)]), 0.004, quiet, `uniform float uShow; void main() { gl_FragColor = vec4(0.42, 0.50, 0.45, soft() * 0.5 * uShow); }`, 2);
   band(map.rivers.map(([width, line]) => [0.006 + width * 0.0042, points(line)]), 0.005, flow, wet, 3);
   const lakes = map.lakes.map((line) => {
     const flat = new THREE.ShapeGeometry(new THREE.Shape(points(line)));
@@ -305,13 +305,13 @@ export async function createWorld(canvas: HTMLCanvasElement, small: boolean) {
     return new THREE.Vector3(p.x, foot + Math.sin(share * Math.PI) * 1.25, p.y);
   };
   const drive = { uGone: { value: 0 }, uShow: { value: 0 } };
-  band([[0.021, road]], 0.008, drive, `uniform float uGone, uShow; void main() { float gone = step(vAlong, uGone); float core = 1.0 - smoothstep(0.5, 0.62, abs(vSide)); gl_FragColor = vec4(mix(vec3(1.0), mix(vec3(0.62, 0.70, 0.83), vec3(0.09, 0.32, 0.68), gone), core), soft() * uShow); }`, 4);
+  band([[0.021, road]], 0.008, drive, `uniform float uGone, uShow; void main() { float gone = step(vAlong, uGone); float core = 1.0 - smoothstep(0.5, 0.62, abs(vSide)); gl_FragColor = vec4(mix(vec3(1.0), mix(vec3(0.62, 0.74, 0.67), vec3(0.06, 0.36, 0.26), gone), core), soft() * uShow); }`, 4);
   const flight = { uGone: { value: 0 }, uShow: { value: 0 } };
   const line = new THREE.Mesh(
     new THREE.TubeGeometry(new THREE.CatmullRomCurve3(Array.from({ length: 40 }, (_, i) => air(i / 39))), 120, 0.014, 8),
     look(
       /* glsl */ `varying float vAlong; uniform float uWide; void main() { vAlong = uv.x; gl_Position = projectionMatrix * modelViewMatrix * vec4(position + normal * 0.014 * (uWide - 1.0), 1.0); }`,
-      /* glsl */ `varying float vAlong; uniform float uGone, uShow; void main() { if (vAlong > uGone) discard; gl_FragColor = vec4(mix(vec3(0.09, 0.32, 0.68), vec3(0.30, 0.60, 0.95), smoothstep(uGone - 0.35, uGone, vAlong)), uShow * smoothstep(-0.05, 0.25, vAlong)); }`,
+      /* glsl */ `varying float vAlong; uniform float uGone, uShow; void main() { if (vAlong > uGone) discard; gl_FragColor = vec4(mix(vec3(0.06, 0.36, 0.26), vec3(0.94, 0.70, 0.16), smoothstep(uGone - 0.35, uGone, vAlong)), uShow * smoothstep(-0.05, 0.25, vAlong)); }`,
       flight,
       over
     )
@@ -320,7 +320,7 @@ export async function createWorld(canvas: HTMLCanvasElement, small: boolean) {
   scene.add(line);
 
   /* Rings on the ground where the complaint is */
-  const ring = { uTint: { value: paint("#17529f") }, uShow: { value: 0 } };
+  const ring = { uTint: { value: paint("#0f5c43") }, uShow: { value: 0 } };
   const rings = new THREE.Mesh(
     new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2),
     look(
@@ -353,7 +353,7 @@ export async function createWorld(canvas: HTMLCanvasElement, small: boolean) {
       void main() {
         float mine = step(abs(info.y - uKind), 0.1);
         float good = max(step(1.5, info.x), step(distance(position.xz, uFrom), uGood));
-        vTint = mix(info.x < 0.5 ? vec3(1.0, 0.69, 0.0) : vec3(0.12, 0.40, 0.84), vec3(0.13, 0.60, 0.36), good);
+        vTint = mix(info.x < 0.5 ? vec3(1.0, 0.69, 0.0) : vec3(0.13, 0.19, 0.16), vec3(0.20, 0.60, 0.26), good);
         vTint = mix(vTint, vec3(0.86, 0.36, 0.10), uOnly);
         float turn = fract(uTime * 0.09 + info.z * 7.0);
         vRing = turn < 0.16 && (good < 0.5 || uOnly > 0.5) ? turn / 0.16 : 0.0;
@@ -435,7 +435,7 @@ export async function createWorld(canvas: HTMLCanvasElement, small: boolean) {
       complaint.set(p.x, relief.at(p.x, p.y), p.y);
     }
     ring.uShow.value = story;
-    ring.uTint.value.copy(wants.closed ? GREEN : BLUE);
+    ring.uTint.value.copy(wants.closed ? GREEN : START);
     rings.position.set(complaint.x, (way < 1 ? complaint.y : complaint.y * grown) + 0.01, complaint.z);
 
     hand.lerp(toHand, 1 - Math.exp(-dt * 3.5));
@@ -453,7 +453,7 @@ export async function createWorld(canvas: HTMLCanvasElement, small: boolean) {
     shared.uPixel.value = renderer.getPixelRatio() * clamp(size.h / 40, 13, 26);
     renderer.render(scene, camera);
   };
-  const [BLUE, GREEN] = [paint("#17529f"), paint("#1f8a50")];
+  const [START, GREEN] = [paint("#0f5c43"), paint("#2a8038")];
 
   /** Where a place of the map is on the screen now, in CSS pixels. */
   const onScreen = (at: THREE.Vector3): [number, number] => {

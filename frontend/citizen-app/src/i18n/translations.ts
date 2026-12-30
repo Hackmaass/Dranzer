@@ -141,6 +141,9 @@ const en = {
   logOutNote: "After you log out you cannot see your complaints here again.",
   logOutUnsent: "A message has not been sent yet. If you log out now, it is deleted.",
   backToChat: "Back to the chat",
+  chatTab: "Chat",
+  yourTurn: "Your answer is needed",
+  notDone: "Not done yet",
   newComplaint: "Tell about a problem",
 };
 
@@ -285,6 +288,9 @@ const mr: Strings = {
   logOutNote: "लॉग आउट केल्यावर तुमच्या तक्रारी इथे पुन्हा दिसणार नाहीत.",
   logOutUnsent: "एक संदेश अजून पाठवलेला नाही. आता लॉग आउट केलंत तर तो पुसला जाईल.",
   backToChat: "चॅटवर परत",
+  chatTab: "चॅट",
+  yourTurn: "तुमचं उत्तर हवं आहे",
+  notDone: "अजून बाकी",
   newComplaint: "समस्या सांगा",
 };
 
@@ -427,6 +433,9 @@ const hi: Strings = {
   logOutNote: "लॉग आउट करने के बाद आपकी शिकायतें यहाँ फिर नहीं दिखेंगी।",
   logOutUnsent: "एक संदेश अभी भेजा नहीं गया है। अभी लॉग आउट करेंगे तो वह मिट जाएगा।",
   backToChat: "चैट पर वापस",
+  chatTab: "चैट",
+  yourTurn: "आपका जवाब चाहिए",
+  notDone: "अभी बाकी",
   newComplaint: "समस्या बताइए",
 };
 

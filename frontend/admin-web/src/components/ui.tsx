@@ -2,7 +2,7 @@ import { Check, Lock, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, ViewTransition, type CSSProperties, type ReactNode } from "react";
 import type { Category, Department, Grievance } from "../lib/api";
 import { kindOf } from "../lib/kinds";
-import { AI_LABEL, formatStatusBadge, formatTimeLeft, isAutoRouted, isDone, isLate, JOURNEY, journeyStep, maybeNoComplaint, moodOf, whyHeld } from "../lib/plainEnglish";
+import { AI_LABEL, formatStatusBadge, formatTimeLeft, isAutoRouted, isDone, isLate, JOURNEY, journeyStep, maybeNoComplaint, moodOf, whyShort } from "../lib/plainEnglish";
 
 const FIELD_WORDS = { given: "Given to", started: "At work:", done: "Says it is done:" };
 
@@ -11,8 +11,8 @@ export function Stone({ ticket, big = false }: { ticket: Grievance; big?: boolea
   const time = formatTimeLeft(ticket);
   return (
     <span className={`stone ${big ? "stone--big" : ""}`} data-state={time.state}>
-      {time.big ? <b>{time.big}</b> : <Check className={big ? "size-9" : "size-6"} strokeWidth={3} aria-hidden="true" />}
-      <small>{time.unit}</small>
+      {time.big ? <b>{time.big}</b> : <Check className={big ? "size-9" : "size-5"} strokeWidth={3} aria-hidden="true" />}
+      {big && <small>{time.unit}</small>}
     </span>
   );
 }
@@ -24,7 +24,7 @@ export function KindIcon({ department, category, className = "" }: { department?
 }
 
 const DAY = 86_400_000;
-const CAPS = { ok: "var(--color-brand-600)", near: "var(--color-amber-400)", late: "var(--color-rose-600)", done: "" };
+const CAPS = { ok: "var(--color-slate-800)", near: "var(--color-amber-400)", late: "var(--color-rose-600)", done: "" };
 const ON_ROAD = 6;
 
 /** Every open case stands on the road at the day when its promise ends. A pile of stones is a day that needs people. */
@@ -48,7 +48,7 @@ export function Road({
   const label = (i: number) =>
     i === 0 ? "Late" : i === 1 ? "Today" : i === 8 ? "Later" : new Date(midnight + (i - 1) * DAY + DAY / 2).toLocaleDateString("en-IN", { weekday: "short" });
   return (
-    <section aria-labelledby="road-title" className="panel p-4 sm:p-6">
+    <section aria-labelledby="road-title">
       <header className="flex flex-wrap items-baseline justify-between gap-x-4">
         <h2 id="road-title" className="section-title">
           Deadlines, day by day
@@ -98,8 +98,8 @@ export function Journey({ status }: { status: string }) {
     <ol className="grid grid-cols-4 gap-1.5" aria-label="How far the case is">
       {JOURNEY.map((name, i) => (
         <li key={name} aria-current={i === at ? "step" : undefined} className="min-w-0 text-xs">
-          <span className={`block h-1.5 ${i > at ? "bg-white/25" : "bg-white"}`} />
-          <span className={`mt-1.5 block ${i === at ? "font-bold" : "text-[#dce7f7]"}`}>{name}</span>
+          <span className={`block h-1.5 ${i > at ? "bg-slate-200" : i === 3 ? "bg-emerald-600" : "bg-brand-600"}`} />
+          <span className={`mt-1 block ${i === at ? "font-bold" : "text-slate-600"}`}>{name}</span>
         </li>
       ))}
     </ol>
@@ -108,20 +108,22 @@ export function Journey({ status }: { status: string }) {
 
 /** Why the case stands where it stands, in one sentence. */
 function standing(g: Grievance): string {
-  if (isDone(g)) return `${formatStatusBadge(g.status).label}.`;
-  if (g.field) return `${FIELD_WORDS[g.field.state]} ${g.field.name}.`;
-  if (g.status !== "In Progress") return whyHeld(g);
-  return isAutoRouted(g) ? "Sent to the department automatically." : "Work started.";
+  if (isDone(g)) return formatStatusBadge(g.status).label;
+  if (g.field) return `${FIELD_WORDS[g.field.state]} ${g.field.name}`;
+  if (g.status !== "In Progress") return whyShort(g);
+  return isAutoRouted(g) ? "Sent automatically" : "Work started";
 }
+
+const COLUMNS = "@xl:grid-cols-[5.25rem_minmax(0,1fr)_11.5rem] @4xl:grid-cols-[6rem_minmax(0,1fr)_14rem_11rem]";
 
 /** The names of the columns, said once, so that no row has to repeat them. */
 export function CaseColumns() {
   return (
-    <div className="hidden grid-cols-[4.125rem_minmax(0,1fr)_14.5rem_10.75rem] gap-x-5 border-b border-slate-200 px-5 py-2 text-xs text-slate-600 @3xl:grid">
+    <div className={`${COLUMNS} hidden gap-x-5 border-b border-slate-200 px-4 py-2 text-xs text-slate-600 @xl:grid`}>
       <span>Time</span>
       <span>Complaint</span>
       <span>Why it is here</span>
-      <span>{AI_LABEL}</span>
+      <span className="hidden @4xl:block">{AI_LABEL}</span>
     </div>
   );
 }
@@ -134,6 +136,7 @@ export function CaseRow({
   slim = false,
   current = false,
   onOpen,
+  onPoint,
 }: {
   ticket: Grievance;
   category?: Category;
@@ -141,6 +144,8 @@ export function CaseRow({
   slim?: boolean;
   current?: boolean;
   onOpen: () => void;
+  /** The mouse or the keyboard is on the row, or has left it. */
+  onPoint?: (on: boolean) => void;
 }) {
   const time = formatTimeLeft(ticket);
   const similar = ticket.linked_reports ?? 0;
@@ -157,58 +162,68 @@ export function CaseRow({
   if (slim)
     return (
       <button type="button" data-case-row aria-current={current || undefined} onClick={onOpen} className="case-row case-row--slim">
-        <span className={`row-span-2 min-w-13 text-center text-sm font-semibold leading-5 ${time.className}`}>
-          {time.big ? <span className="block text-2xl font-bold leading-7">{time.big}</span> : <Check className="mx-auto size-6 text-emerald-600" aria-hidden="true" />}
-          <span className="block text-xs">{time.unit}</span>
-        </span>
-        <span className="min-w-0">
-          <span className="flex items-start justify-between gap-2 text-sm font-semibold leading-5">
-            {name}
-            <KindIcon department={ticket.department_id} category={ticket.category_id} />
+        <Stone ticket={ticket} />
+        <span className="min-w-0 text-sm leading-5">
+          <span className="flex items-baseline justify-between gap-3">
+            <span className="truncate font-bold">{name}</span>
+            <span className={`shrink-0 text-xs font-semibold ${time.className}`}>{time.text}</span>
           </span>
-          <span className="block text-xs text-slate-600">{place}</span>
-          {critical}
+          <span className="block truncate text-slate-600">{place}</span>
+          <span className="mt-0.5 flex items-center gap-2">
+            {critical}
+            {hidden && <Lock className="size-3.5 shrink-0" aria-label="Private" />}
+            <span className="truncate font-medium text-slate-700">{standing(ticket)}</span>
+          </span>
         </span>
       </button>
     );
 
   return (
     <ViewTransition default="none" enter="row-new" exit="row-old" update="row-moves">
-    <button type="button" data-case-row onClick={onOpen} className="case-row @3xl:grid-cols-[4.125rem_minmax(0,1fr)_14.5rem_10.75rem]">
-      <span className="row-span-2 self-start @3xl:row-span-1">
+    <button
+      type="button"
+      data-case-row
+      onClick={onOpen}
+      onPointerEnter={onPoint && (() => onPoint(true))}
+      onPointerLeave={onPoint && (() => onPoint(false))}
+      onFocus={onPoint && (() => onPoint(true))}
+      onBlur={onPoint && (() => onPoint(false))}
+      className={`case-row ${COLUMNS}`}
+    >
+      <span className={`when row-span-2 self-start @xl:row-span-1 @xl:self-center ${time.className}`}>
         <ViewTransition name={`stone-${ticket.grievance_id}`} default="none" share="stone-grows">
           <Stone ticket={ticket} />
         </ViewTransition>
+        <span className="w-9 @max-xl:hidden">{time.unit}</span>
       </span>
       <span className="min-w-0">
-        <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+        <span className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
           <KindIcon department={ticket.department_id} category={ticket.category_id} />
-          <span className="text-lg font-bold leading-6 text-slate-900 max-sm:w-[calc(100%-2.25rem)]">{name}</span>
+          <span className="max-w-[calc(100%-2.25rem)] font-bold leading-6 text-slate-900 max-sm:w-[calc(100%-2.25rem)]">{name}</span>
           {critical}
           {maybeNoComplaint(ticket) && <span className="tag bg-amber-50 text-amber-700">Not a complaint?</span>}
-        </span>
-        <span className="mt-1 flex flex-wrap gap-x-5 text-sm leading-5 text-slate-600">
-          <span>{place}</span>
-          <span>{department?.department_name || ticket.department_id}</span>
-          {(similar > 0 || ticket.duplicate_group_id) && (
-            <span>{similar > 0 ? `${similar} similar ${similar === 1 ? "report" : "reports"}` : "Similar reports"}</span>
-          )}
+          <span className="text-sm leading-5 text-slate-600">{place}</span>
+          {time.big && <span className={`text-sm font-semibold leading-5 @xl:hidden ${time.className}`}>{time.text}</span>}
         </span>
         {hidden ? (
-          <span className="mt-1 flex items-center gap-1.5 text-sm leading-5 text-slate-600">
+          <span className="mt-0.5 flex items-center gap-1.5 text-sm leading-5 text-slate-600">
             <Lock className="size-3.5 shrink-0" aria-hidden="true" />
             {ticket.sensitive ? "Private. Read it on its own page." : "Anonymous"}
           </span>
         ) : (
-          <span className="mt-1 line-clamp-1 max-w-[80ch] text-sm leading-5 text-slate-900">“{ticket.english_complaint_text}”</span>
+          <span className="mt-0.5 line-clamp-1 max-w-[80ch] text-sm leading-5 text-slate-700">“{ticket.english_complaint_text}”</span>
         )}
       </span>
-      <span className="block text-sm leading-5 text-slate-900">
-        {standing(ticket)}
+      <span className="block min-w-0 text-sm leading-5 text-slate-900 @max-xl:flex @max-xl:flex-wrap @max-xl:gap-x-2">
+        <span className="font-semibold">{standing(ticket)}</span>
         {/* A near or missed day is already on the stone; a warning ahead of time is not. */}
-        {isLate(ticket) && time.state === "ok" && <strong className="block font-semibold text-amber-700">May run late</strong>}
+        {isLate(ticket) && time.state === "ok" && <strong className="font-semibold text-amber-700 @xl:block">May run late</strong>}
+        <span className="block truncate text-slate-600">{department?.department_name || ticket.department_id}</span>
+        {(similar > 0 || ticket.duplicate_group_id) && (
+          <span className="block text-slate-600">{similar > 0 ? `${similar} similar ${similar === 1 ? "report" : "reports"}` : "Similar reports"}</span>
+        )}
       </span>
-      <span className="hidden text-sm leading-5 text-slate-600 @3xl:block">
+      <span className="hidden text-sm leading-5 text-slate-600 @4xl:block">
         {!ticket.ai_auto_closed && <span className="block">{Math.round(ticket.confidence_score * 100)}% sure of the type</span>}
         Mood: {moodOf(ticket)}
       </span>
@@ -226,11 +241,10 @@ export function CaseRowsSkeleton({ rows = 5 }: { rows?: number }) {
   return (
     <div role="status" aria-label="Loading complaints" className="divide-y divide-slate-200">
       {Array.from({ length: rows }, (_, i) => (
-        <div key={i} className="flex items-center gap-5 px-5 py-3.5">
-          <div className="skeleton h-22 w-16.5 rounded-t-full" />
-          <div className="flex-1 space-y-3">
+        <div key={i} className="flex items-center gap-5 px-4 py-2.5">
+          <div className="skeleton h-12.5 w-9.5 rounded-t-full" />
+          <div className="min-w-0 flex-1 space-y-3">
             <div className="skeleton h-4 w-56 max-w-full" />
-            <div className="skeleton h-3 w-72 max-w-full" />
             <div className="skeleton h-3 w-96 max-w-full" />
           </div>
         </div>
@@ -239,11 +253,16 @@ export function CaseRowsSkeleton({ rows = 5 }: { rows?: number }) {
   );
 }
 
-export function PageSkeleton() {
+/** `inside`: the page has its head already. */
+export function PageSkeleton({ inside = false }: { inside?: boolean }) {
   return (
     <div role="status" aria-label="Loading page" className="space-y-6">
-      <div className="skeleton h-7 w-64" />
-      <div className="panel space-y-4 p-6">
+      {!inside && (
+        <div className="room">
+          <div className="skeleton h-9 w-64" />
+        </div>
+      )}
+      <div className="space-y-4 py-2">
         <div className="skeleton h-4 w-3/4" />
         <div className="skeleton h-4 w-1/2" />
         <div className="skeleton h-40 w-full" />
@@ -257,7 +276,11 @@ export function PageSkeleton() {
 export function LoadFailed({ what, onRetry, title }: { what: string; onRetry: () => void; title?: string }) {
   return (
     <>
-      {title && <h1 className="page-title mb-6">{title}</h1>}
+      {title && (
+        <header className="room mb-6">
+          <h1 className="page-title">{title}</h1>
+        </header>
+      )}
       <div role="alert" className="panel p-6 text-sm">
         <p className="font-semibold">{what} could not be loaded.</p>
         <p className="mt-1 text-slate-600">Check your connection and try again.</p>
@@ -367,5 +390,18 @@ export function Disclosure({ id, title, note, open, children }: { id?: string; o
       </summary>
       <div className="px-5 pb-6 text-sm sm:px-6">{children}</div>
     </details>
+  );
+}
+
+/** A part of a page under its own heading. Nothing is folded away. */
+export function Part({ id, title, note, children }: { id?: string; title: string; note?: string; children: ReactNode }) {
+  return (
+    <section id={id} className="case-part" aria-label={title}>
+      <h2 className="section-title">
+        {title}
+        {note && <span className="ml-3 text-sm font-normal tracking-normal text-slate-600">{note}</span>}
+      </h2>
+      <div className="mt-3 text-sm">{children}</div>
+    </section>
   );
 }

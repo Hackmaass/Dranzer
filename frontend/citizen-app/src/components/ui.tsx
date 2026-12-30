@@ -20,6 +20,7 @@ export function Button({
   kind = "plain",
   disabled = false,
   busy = false,
+  onDark = false,
   accessibilityLabel,
   style,
 }: {
@@ -28,6 +29,8 @@ export function Button({
   kind?: "primary" | "plain" | "quiet";
   disabled?: boolean;
   busy?: boolean;
+  /** A quiet button on the green. */
+  onDark?: boolean;
   accessibilityLabel?: string;
   style?: StyleProp<ViewStyle>;
 }) {
@@ -49,7 +52,7 @@ export function Button({
         style,
       ]}
     >
-      <Text style={[styles.text, kind === "primary" && styles.textPrimary, kind === "quiet" && styles.textQuiet]}>
+      <Text style={[styles.text, kind === "primary" && styles.textPrimary, kind === "quiet" && styles.textQuiet, onDark && { color: color.onPaint }]}>
         {label}
       </Text>
     </Pressable>
@@ -164,7 +167,7 @@ const styles = StyleSheet.create({
   primaryPressed: { backgroundColor: color.paintPressed },
   quiet: { backgroundColor: "transparent", borderColor: "transparent", paddingHorizontal: 8 },
   pressed: { backgroundColor: color.tint },
-  smaller: { transform: [{ scale: 0.98 }] },
+  smaller: { transform: [{ scale: 0.97 }] },
   off: { opacity: 0.55 },
   text: { fontFamily: bodyFont, fontSize: 17, lineHeight: 26, fontWeight: "600", color: color.ink, textAlign: "center" },
   textPrimary: { color: color.onPaint },

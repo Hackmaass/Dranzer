@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import type { Department, Grievance, Officer } from "../lib/api";
 import {
   extensions,
@@ -13,7 +13,7 @@ import {
 } from "../lib/extensions";
 import { formatDay, formatTime, isDone } from "../lib/plainEnglish";
 import { CaseTasks } from "./CaseTasks";
-import { Disclosure } from "./ui";
+import { Part } from "./ui";
 
 interface Loaded {
   timeline: Timeline | null;
@@ -24,7 +24,17 @@ interface Loaded {
   blocked: BlockedOrder[] | null;
 }
 
-/** What the extensions know about one case. A part that needs somebody is open; one that has nothing to say is not there. */
+export type CaseTab = "complaint" | "work" | "citizen" | "why";
+
+interface Parts {
+  work: ReactNode;
+  citizen: ReactNode;
+  why: ReactNode;
+  /** What needs somebody, and under which tab it is. */
+  needs: Array<{ tab: CaseTab; what: string }>;
+}
+
+/** What the extensions know about one case, sorted by the tabs of its page. A part that has nothing to say is not there. */
 export function CaseExtensions({
   token,
   grievance: g,
@@ -32,6 +42,7 @@ export function CaseExtensions({
   departments,
   notify,
   onChanged,
+  children,
 }: {
   token: string;
   grievance: Grievance;
@@ -39,6 +50,7 @@ export function CaseExtensions({
   departments: Department[];
   notify: (text: string) => void;
   onChanged: () => Promise<void>;
+  children: (parts: Parts) => ReactNode;
 }) {
   const [data, setData] = useState<Loaded | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -62,7 +74,10 @@ export function CaseExtensions({
     };
   }, [token, g.grievance_id, g.updated_at, attempt]);
 
-  if (!data) return <div className="skeleton m-5 h-10" role="status" aria-label="Loading more about this case" />;
+  if (!data) {
+    const wait = <div className="skeleton h-10" role="status" aria-label="Loading more about this case" />;
+    return children({ work: wait, citizen: null, why: null, needs: [] });
+  }
   const { timeline, rules, tasks, photo, silence, blocked } = data;
   const missing = Object.keys(rules?.missing ?? {}).length;
   /** Read this part again, and the case around it. What is on the screen stays until the answer is here. */
@@ -72,61 +87,76 @@ export function CaseExtensions({
   };
   const doubt = !!photo?.pair && !photo.decision && photo.verdict !== "plausible";
 
-  return (
-    <>
+  const open = !isDone(g);
+  const shared = tasks && (tasks.state === "proposed" || tasks.can_be_resolved === false) && open;
+  return children({
+    needs: [
+      ...(doubt ? [{ tab: "work" as const, what: "Is the repair photo real?" }] : []),
+      ...(shared ? [{ tab: "work" as const, what: "Work of several offices" }] : []),
+      ...(timeline?.needs_person && open ? [{ tab: "work" as const, what: "A person has to step in" }] : []),
+      ...(silence?.waiting && silence.escalated_for_person ? [{ tab: "citizen" as const, what: "Try to reach the citizen" }] : []),
+    ],
+    work: (
+      <>
       {Object.values(data).includes(null) && (
-        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 bg-amber-50 px-5 py-3 text-sm text-amber-900 sm:px-6">
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 mt-6 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900">
           <span>A part of this case could not be loaded.</span>
           <button type="button" className="btn" onClick={() => setAttempt((n) => n + 1)}>Try again</button>
         </div>
       )}
 
       {photo?.pair && (
-        <Disclosure id="photo-review" open={doubt} title="Is the repair photo real?" note={photo.decision ? DECIDED[photo.decision.decision] : VERDICT[photo.verdict]}>
+        <Part id="photo-review" title="Is the repair photo real?" note={photo.decision ? DECIDED[photo.decision.decision] : VERDICT[photo.verdict]}>
           <PhotoCheck token={token} gid={g.grievance_id} review={photo} officer={officer} onDone={async (text) => {
             notify(text);
             await changed();
           }} />
-        </Disclosure>
+        </Part>
       )}
 
       {tasks && (tasks.state !== "none" || (!isDone(g) && officer.may.includes("move"))) && (
-        <Disclosure
+        <Part
           id="tasks"
-          open={(tasks.state === "proposed" || tasks.can_be_resolved === false) && !isDone(g)}
           title="Work of several offices"
           note={tasks.state === "proposed" ? "Suggested, not started" : tasks.tasks.length ? `${tasks.tasks.filter((t) => t.status === "done").length} of ${tasks.tasks.length} done` : "Not shared"}
         >
           <CaseTasks token={token} grievanceId={g.grievance_id} officer={officer} departments={departments} hideIdentity={g.identity_hiding} notify={notify} onChanged={() => void changed()} />
-        </Disclosure>
+        </Part>
       )}
 
       {timeline && (
-        <Disclosure id="escalation" open={!!timeline.needs_person && !isDone(g)} title="Who has it, and until when" note={timeline.needs_person && !isDone(g) ? "A person has to step in" : timeline.level > 0 ? `Passed up to the ${timeline.owner.title}` : timeline.owner.title}>
+        <Part id="escalation" title="Who has it, and until when" note={timeline.needs_person && !isDone(g) ? "A person has to step in" : timeline.level > 0 ? `Passed up to the ${timeline.owner.title}` : timeline.owner.title}>
           <Escalation timeline={timeline} />
-        </Disclosure>
+        </Part>
       )}
-
+      </>
+    ),
+    citizen: (
+      <>
       {silence?.waiting && (
-        <Disclosure id="silence" open={silence.escalated_for_person} title="Waiting for the citizen" note={remindersSent(silence.reminders.length)}>
+        <Part id="silence" title="Waiting for the citizen" note={remindersSent(silence.reminders.length)}>
           <Waiting silence={silence} />
-        </Disclosure>
+        </Part>
       )}
-
+      </>
+    ),
+    why: (
+      <>
       {rules && (rules.steps.length > 0 || missing > 0 || Object.keys(rules.answers).length > 0) && (
-        <Disclosure id="rules" title="Changed rules and details" note={missing ? `${missing} missing` : `Rules ${rules.version}`}>
+        <Part id="rules" title="Changed rules and details" note={missing ? `${missing} missing` : `Rules ${rules.version}`}>
           <Rules token={token} gid={g.grievance_id} rules={rules} departments={departments} />
-        </Disclosure>
+        </Part>
       )}
 
       {!!blocked?.length && (
-        <Disclosure id="blocked" title="Orders to the AI that were blocked" note={String(blocked.length)}>
+        <Part id="blocked" title="Orders to the AI that were blocked" note={String(blocked.length)}>
           <p className="mb-3">Somebody wrote an order to the AI into a text, a voice message or a photo. It was not followed, and the complaint was kept.</p>
           <Blocked rows={blocked} />
-        </Disclosure>
+        </Part>
       )}
-    </>
-  );
+      </>
+    ),
+  });
 }
 
 const VERDICT = { plausible: "Nothing suspicious", needs_review: "In doubt, please decide", more_evidence: "Not enough to be sure" };

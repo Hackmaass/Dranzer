@@ -90,7 +90,6 @@ function Home({
   const [selected, setSelected] = useState<string | null>(null);
   const [menu, setMenu] = useState(false);
   const { width } = useWindowDimensions();
-  const roomy = width >= 420;
   const wide = width >= 1000; // The list stands beside the chat.
   const chatOpen = wide || !list;
   const chat = useChat(language, chatOpen, offline);
@@ -131,26 +130,24 @@ function Home({
         <View style={styles.plate}>
           {/* The chat has no title of its own, so the name is the title. */}
           <View {...(!list && !wide ? { role: "heading" as const, "aria-level": 1 } : null)}>
-            <Brand onDark language={language} place={roomy ? districtName(language) : ""} small={width < 390 || (turns > 0 && !roomy)} />
+            <Brand onDark language={language} place={districtName(language)} small={width < 640} />
           </View>
-          <View style={styles.headerRight}>
-            {wide ? null : (
-              <Pressable
-                accessibilityRole="button"
+          {wide ? null : (
+            <View role="navigation" style={styles.tabs}>
+              <HeaderTab on={!list} label={t.chatTab} spoken={list ? t.backToChat : undefined} onPress={() => setList(false)} />
+              <HeaderTab
+                on={list}
+                label={t.listTab}
+                count={turns}
+                countSays={t.yourTurn}
                 onPress={() => {
                   setSelected(null);
-                  setList(!list);
+                  setList(true);
                 }}
-                style={styles.listButton}
-              >
-                <Text style={styles.listText}>{list ? t.backToChat : t.listTab}</Text>
-                {turns && !list ? (
-                  <Text accessibilityLabel={t.stFixed} style={styles.turns}>
-                    {turns}
-                  </Text>
-                ) : null}
-              </Pressable>
-            )}
+              />
+            </View>
+          )}
+          <View style={styles.headerRight}>
             <Pressable accessibilityRole="button" accessibilityLabel={t.more} onPress={() => setMenu(true)} style={styles.menuButton}>
               <Icon name="menu" tint={color.onPaint} />
             </Pressable>
@@ -196,6 +193,20 @@ function Home({
         <Menu language={language} onChangeLanguage={onChangeLanguage} onErase={chat.erase} unsent={chat.outgoing.length > 0} onClose={() => setMenu(false)} />
       ) : null}
     </SafeAreaView>
+  );
+}
+
+/** One of the two places of the app. A white line stands under the open one. */
+function HeaderTab({ on, label, spoken, count = 0, countSays, onPress }: { on: boolean; label: string; spoken?: string; count?: number; countSays?: string; onPress: () => void }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={spoken} {...({ "aria-current": on ? "page" : undefined } as object)} onPress={onPress} style={[styles.tab, on && styles.tabOn]}>
+      <Text numberOfLines={1} style={[styles.tabText, on && styles.tabTextOn]}>{label}</Text>
+      {count ? (
+        <Text accessibilityLabel={`${count}, ${countSays}`} style={styles.turns}>
+          {count}
+        </Text>
+      ) : null}
+    </Pressable>
   );
 }
 
@@ -278,17 +289,20 @@ export default function App() {
 const styles = StyleSheet.create({
   app: { flex: 1, backgroundColor: color.room },
   beside: { flexDirection: "row-reverse" },
-  side: { width: "38%", maxWidth: 560 },
+  side: { backgroundColor: color.tint, width: "38%", maxWidth: 560, borderRightWidth: 1, borderRightColor: color.line },
   canvas: { flex: 1, overflow: "hidden", backgroundColor: color.canvas },
   fill: { flex: 1 },
   hidden: { display: "none" },
-  plate: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, paddingHorizontal: 16, paddingVertical: 10 },
-  headerRight: { flexDirection: "row", alignItems: "center", gap: 6 },
-  listButton: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 48, paddingHorizontal: 14, justifyContent: "center", borderRadius: 6, borderWidth: 1, borderColor: "rgba(255, 255, 255, 0.75)" },
-  listText: { fontFamily: bodyFont, fontSize: 16, lineHeight: 26, fontWeight: "600", color: color.onPaint },
+  plate: { flexDirection: "row", alignItems: "stretch", justifyContent: "space-between", gap: 10, minHeight: 60, paddingLeft: 16, paddingRight: 6 },
+  headerRight: { flexDirection: "row", alignItems: "center" },
+  tabs: { flex: 1, flexDirection: "row", justifyContent: "center", },
+  tab: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 60, paddingHorizontal: 12, borderTopWidth: 4, borderBottomWidth: 4, borderColor: "transparent" },
+  tabOn: { borderBottomColor: color.onPaint },
+  tabText: { fontFamily: bodyFont, fontSize: 17, lineHeight: 26, fontWeight: "600", color: color.onRoom },
+  tabTextOn: { color: color.onPaint, fontWeight: "700" },
   turns: { minWidth: 24, borderRadius: 4, overflow: "hidden", textAlign: "center", backgroundColor: color.yellow, fontFamily: bodyFont, fontSize: 15, lineHeight: 24, fontWeight: "700", color: color.ink },
   menuButton: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
   banner: { width: "100%", maxWidth: 720, alignSelf: "center", paddingHorizontal: 16, paddingTop: 16 },
-  shade: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(14, 30, 64, 0.6)" },
+  shade: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(8, 32, 24, 0.6)" },
   sheet: { position: "absolute", left: 0, right: 0, bottom: 0, maxWidth: 480, marginHorizontal: "auto", backgroundColor: color.surface, borderTopLeftRadius: 6, borderTopRightRadius: 6, boxShadow: floating, padding: 20, gap: 12 },
 });

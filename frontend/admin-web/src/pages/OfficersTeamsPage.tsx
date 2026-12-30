@@ -1,3 +1,4 @@
+import { useWide } from "../lib/wide";
 import { KindIcon } from "../components/ui";
 import { Search } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -21,6 +22,8 @@ export function OfficersTeamsPage({
   onSelectTicket,
   onTicketUpdated,
 }: OfficersTeamsPageProps) {
+  const wide = useWide();
+  const [shownId, setShownId] = useState("");
   const [search, setSearch] = useState("");
   const [allocatingDeptId, setAllocatingDeptId] = useState<string | null>(null);
   const [selectedTicketId, setSelectedTicketId] = useState<string>("");
@@ -90,55 +93,14 @@ export function OfficersTeamsPage({
     }
   };
 
-  return (
-    <div className="space-y-6 text-sm">
-      <div className="room flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="page-title">Officers and teams</h1>
-          <p className="mt-1 text-sm text-slate-600">
-            {departments.length} departments, what each one handles, and their open complaints.
-          </p>
-        </div>
-
-        <div className="relative max-sm:w-full">
-          <Search className="w-3.5 h-3.5 text-slate-600 absolute left-2.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="search"
-            aria-label="Search department or problem"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search department or problem"
-            className="field pl-8 sm:w-72"
-          />
-        </div>
-      </div>
-
-      {feedback && (
-        <div role="status" className="p-3 rounded border border-brand-300 bg-brand-50 text-brand-900 font-medium">
-          {feedback}
-        </div>
-      )}
-
-      <div className="panel @container divide-y divide-slate-200">
-        {filtered.map((entry) => {
-          const { department: d, primaryOfficer, suggestedOfficers, handledCategories, openTickets, urgentCount } =
-            entry;
-          const isAllocating = allocatingDeptId === d.department_id;
-
-          return (
-            <details key={d.department_id} className="disclosure">
-              <summary>
-                <KindIcon department={d.department_id} />
-                <span className="grid min-w-0 flex-1 gap-x-6 @2xl:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_8rem]">
-                  <span className="font-bold">{d.department_name}</span>
-                  <span className="font-normal text-slate-600">{d.service_scope}</span>
-                  <span className={`font-normal @2xl:text-right ${openTickets.length ? "text-slate-900" : "text-slate-600"}`}>
-                    <strong className="font-semibold">{openTickets.length}</strong> open
-                    {urgentCount > 0 && <strong className="font-semibold text-rose-700">, {urgentCount} urgent</strong>}
-                  </span>
-                </span>
-              </summary>
-              <div className="space-y-4 px-6 pb-6">
+  const shown = filtered.find((entry) => entry.department.department_id === shownId) ?? (wide ? filtered[0] : undefined);
+  const detail = (entry: (typeof filtered)[number]) => {
+    const { department: d, primaryOfficer, suggestedOfficers, handledCategories, openTickets } = entry;
+    const isAllocating = allocatingDeptId === d.department_id;
+    return (
+      <>
+        <p className="mb-5 mt-1 text-base text-slate-600">{d.service_scope}</p>
+              <div className="space-y-6">
               <div className="space-y-3">
                 <div>
                   <div className="font-semibold">{primaryOfficer}</div>
@@ -153,7 +115,7 @@ export function OfficersTeamsPage({
                         className={`tag ${
                           c.sensitive
                             ? "bg-amber-50 text-amber-800 border-amber-300"
-                            : "bg-slate-50 text-slate-700 border-slate-300"
+                            : "bg-white text-slate-700 border-slate-300"
                         }`}
                       >
                         {c.subcategory}, {c.sla_days} day{c.sla_days === 1 ? "" : "s"}
@@ -172,7 +134,7 @@ export function OfficersTeamsPage({
                         key={t.grievance_id}
                         type="button"
                         onClick={() => onSelectTicket(t)}
-                        className="min-h-11 w-full text-left px-2 py-1.5 rounded bg-slate-50 hover:bg-slate-100 flex items-center justify-between gap-2"
+                        className="min-h-11 w-full text-left px-2 py-1.5 rounded bg-white hover:bg-brand-50 flex items-center justify-between gap-2"
                       >
                         <span className="truncate text-slate-800">
                           <span className="whitespace-nowrap font-semibold">{t.grievance_id}</span>{" "}
@@ -277,9 +239,71 @@ export function OfficersTeamsPage({
                 )}
               </div>
               </div>
-            </details>
-          );
-        })}
+      </>
+    );
+  };
+
+  return (
+    <div className="space-y-6 text-sm">
+      <div className="room flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="page-title">Officers and teams</h1>
+          <p className="mt-1 text-sm text-slate-600">
+            {departments.length} departments, what each one handles, and their open complaints.
+          </p>
+        </div>
+
+        <div className="relative max-sm:w-full">
+          <Search className="w-3.5 h-3.5 text-slate-600 absolute left-2.5 top-1/2 -translate-y-1/2" />
+          <input
+            type="search"
+            aria-label="Search department or problem"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search department or problem"
+            className="field pl-8 sm:w-72"
+          />
+        </div>
+      </div>
+
+      {feedback && (
+        <div role="status" className="p-3 rounded border border-brand-300 bg-brand-50 text-brand-900 font-medium">
+          {feedback}
+        </div>
+      )}
+
+      <div className="grid items-start gap-x-10 xl:grid-cols-[25rem_minmax(0,1fr)]">
+        <ul className="divide-y divide-slate-200 border-y border-slate-200">
+          {filtered.map((entry) => {
+            const { department: d, openTickets, urgentCount } = entry;
+            const on = entry === shown;
+            return (
+              <li key={d.department_id}>
+                <button
+                  type="button"
+                  className="team-row"
+                  aria-expanded={wide ? undefined : on}
+                  aria-current={(wide && on) || undefined}
+                  onClick={() => setShownId(on && !wide ? "" : d.department_id)}
+                >
+                  <KindIcon department={d.department_id} />
+                  <span className="min-w-0 truncate font-semibold">{d.department_name}</span>
+                  <span className={`whitespace-nowrap ${openTickets.length ? "" : "text-slate-600"}`}>
+                    <strong className="font-semibold">{openTickets.length}</strong> open
+                    {urgentCount > 0 && <strong className="font-semibold text-rose-700">, {urgentCount} urgent</strong>}
+                  </span>
+                </button>
+                {!wide && on && <div className="px-3 pb-6 pt-2">{detail(entry)}</div>}
+              </li>
+            );
+          })}
+        </ul>
+        {wide && shown && (
+          <section className="sticky top-32 max-h-[calc(100dvh-9rem)] overflow-y-auto rounded-lg bg-ground p-8" aria-label={shown.department.department_name}>
+            <h2 className="page-title">{shown.department.department_name}</h2>
+            {detail(shown)}
+          </section>
+        )}
       </div>
     </div>
   );

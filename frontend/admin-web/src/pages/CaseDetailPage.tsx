@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState, ViewTransition, type ChangeEvent } from "react";
+import { ChevronDown, ChevronUp } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, ViewTransition, type ChangeEvent, type ReactNode } from "react";
 import { AuthenticatedMediaImage } from "../components/AuthenticatedMediaImage";
 import { AgentTalk, ContactCitizen, FieldWork, InShort, WriteOutside } from "../components/CaseParts";
-import { CaseExtensions } from "../components/CaseExtensions";
-import { Disclosure, Journey, PageSkeleton, priorityLabel, Stone } from "../components/ui";
+import { CaseExtensions, type CaseTab } from "../components/CaseExtensions";
+import { Disclosure, Journey, PageSkeleton, Part, priorityLabel, Stone } from "../components/ui";
 import { api, type Category, type Department, type FullTicketDossier, type Grievance, type May, type Officer } from "../lib/api";
 import { AI_LABEL, buildTeamDirectory, explainPolicyInPlainEnglish, formatAnswers, formatChannel, formatDelivery, formatLanguagePlain, formatStatusBadge, formatTimeLeft, isDone, lateAlert, maybeNoComplaint, moodOf, whyHeld, formatTime } from "../lib/plainEnglish";
 
@@ -66,13 +67,6 @@ const BigStone = ({ ticket }: { ticket: Grievance }) => (
   </ViewTransition>
 );
 
-/** Opens a closed part of the page and brings it into sight. */
-function reveal(id: string) {
-  const part = document.getElementById(id);
-  part?.setAttribute("open", "");
-  part?.scrollIntoView({ block: "center" });
-}
-
 export function CaseDetailPage({
   grievanceId,
   token,
@@ -101,6 +95,9 @@ export function CaseDetailPage({
   const [officer, setOfficer] = useState("");
   const [newCategory, setNewCategory] = useState("");
   const [reason, setReason] = useState("");
+  const [tab, setTab] = useState<CaseTab>("complaint");
+  /** This officer has just changed the state of the case. */
+  const [saved, setSaved] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -149,7 +146,9 @@ export function CaseDetailPage({
   if (loadError) {
     return (
       <div className="space-y-4 p-4 lg:p-8">
-        <h1 className="page-title">Case not available</h1>
+        <header className="room">
+          <h1 className="page-title">Case not available</h1>
+        </header>
         <p className="text-sm text-slate-600">{loadError}</p>
         <div className="flex gap-3">
           <button type="button" className="btn btn-primary" onClick={() => void load()}>
@@ -166,13 +165,16 @@ export function CaseDetailPage({
     // The list already knows what this is, so its stone and name are here at once.
     if (!listed) return <div className="p-4 lg:p-8"><PageSkeleton /></div>;
     return (
-      <div className="space-y-6 px-4 pb-6 pt-1 lg:pl-6 lg:pr-0">
-        <div className="min-h-10" />
-        <header className="plate grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-6">
-          <BigStone ticket={listed} />
-          <h1 className="page-title">{categories.find((c) => c.category_id === listed.category_id)?.subcategory || listed.category_id}</h1>
+      <div className="case-read">
+        <header className="case-head">
+          <div className="flex items-center gap-4 sm:gap-5">
+            <BigStone ticket={listed} />
+            <h1 className="page-title">{categories.find((c) => c.category_id === listed.category_id)?.subcategory || listed.category_id}</h1>
+          </div>
         </header>
-        <PageSkeleton />
+        <div className="p-6">
+          <PageSkeleton inside />
+        </div>
       </div>
     );
   }
@@ -224,7 +226,7 @@ export function CaseDetailPage({
       document.getElementById("case-answer")?.focus();
       return;
     }
-    const saved = await run(
+    const stored = await run(
       () =>
         api.updateStatus(token, g.grievance_id, {
           status,
@@ -234,7 +236,8 @@ export function CaseDetailPage({
       // A doubtful photo holds the case back, and the citizen is told nothing yet.
       (updated) => (status === "Resolved" && updated.status !== "Resolved" ? "Not marked as fixed yet: the photo is in doubt and has to be checked." : done)
     );
-    if (saved) {
+    if (stored) {
+      setSaved(true);
       setAnswer("");
       setWriting(false);
       setPhotoId(null);
@@ -305,70 +308,83 @@ export function CaseDetailPage({
   const mayAsk = may("contact") && !isProtected && !isDone(g) && !!g.vault_id;
   const waitingName = waiting && (categories.find((c) => c.category_id === waiting.category_id)?.subcategory || waiting.category_id);
 
+  const name = cat?.subcategory || g.category_id;
+  const brief = g.case_notes?.brief;
+  const goNext = waiting && (
+    <button type="button" className="btn btn-act min-h-12 w-full !justify-start text-left" onClick={() => onSelectTicketId(waiting.grievance_id)}>
+      Next for you: {waitingName}, {waiting.broad_location_locality}
+    </button>
+  );
+
   return (
-    <div className="@container flex min-h-dvh flex-col max-lg:min-h-[calc(100dvh-3.5rem)]">
-      <div className="flex-1 space-y-5 px-4 pb-6 pt-3 lg:px-6">
-      <div className="flex items-center justify-between gap-2">
-        <button type="button" className="btn btn-quiet -ml-2" onClick={onBack}>
-          <span className="xl:hidden">Back to complaints</span>
-          <span className="max-xl:hidden">Close</span>
-        </button>
-        <div className="flex gap-2">
-          <button type="button" className="btn" title="Key K" disabled={!previousId} onClick={() => previousId && onSelectTicketId(previousId)}>
-            Previous
-          </button>
-          <button type="button" className="btn" title="Key J" disabled={!nextId} onClick={() => nextId && onSelectTicketId(nextId)}>
-            Next
-          </button>
-        </div>
-      </div>
+    <CaseExtensions token={token} grievance={g} officer={me} departments={departments} notify={notify} onChanged={load}>
+      {(more) => (
+        <article className="case">
+          <div className="case-read">
+            <header className="case-head">
+              <button type="button" className="btn btn-quiet -ml-2 justify-self-start xl:hidden" onClick={onBack}>
+                Back to complaints
+              </button>
+              <div className="flex items-center gap-4 sm:gap-5">
+                <BigStone ticket={g} />
+                <div className="min-w-0 flex-1">
+                  <h1 className="page-title">{name}</h1>
+                  <p className="mt-0.5 text-base font-medium">{g.broad_location_locality}, {g.broad_location_taluka}</p>
+                  <p className="flex flex-wrap gap-x-4 text-sm text-slate-600">
+                    <span className="whitespace-nowrap">{g.grievance_id}</span>
+                    <span>Filed {formatTime(g.created_at)}</span>
+                  </p>
+                  {/* Only what is out of the ordinary. The state itself stands in the four steps below. */}
+                  <div className="mt-1.5 flex flex-wrap gap-2 empty:hidden">
+                    {critical && <span className="tag bg-rose-600 text-white">{priorityLabel(g.priority)}</span>}
+                    {["Disputed", "Escalated"].includes(g.status) && <span className={`tag ${badge.className}`}>{badge.label}</span>}
+                    {late && time.state === "ok" && <span className={`tag ${late.className}`}>{late.label}</span>}
+                    {isProtected && <span className="tag bg-slate-800 text-white">Identity and exact place hidden</span>}
+                  </div>
+                </div>
+              </div>
+              <Journey status={g.status} />
+              <div className="segments" role="tablist" aria-label="Parts of this complaint">
+                {TABS.map(({ id, label }) => {
+                  const needs = more.needs.some((need) => need.tab === id);
+                  return (
+                    <button
+                      key={id}
+                      id={`tab-${id}`}
+                      type="button"
+                      role="tab"
+                      className="choice"
+                      aria-selected={tab === id}
+                      aria-controls={`part-${id}`}
+                      tabIndex={tab === id ? 0 : -1}
+                      onClick={() => setTab(id)}
+                      onKeyDown={(event) => {
+                        const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+                        if (!step) return;
+                        const to = TABS[(TABS.findIndex((t) => t.id === id) + step + TABS.length) % TABS.length].id;
+                        setTab(to);
+                        document.getElementById(`tab-${to}`)?.focus();
+                      }}
+                    >
+                      {label}
+                      {needs && <i className="dot" role="img" aria-label="needs you" />}
+                    </button>
+                  );
+                })}
+              </div>
+            </header>
 
-      <header className="plate grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-5 sm:gap-x-6">
-        <BigStone ticket={g} />
-        <div className="min-w-0">
-          <h1 className="page-title">{cat?.subcategory || g.category_id}</h1>
-          <p className="mt-1 flex flex-wrap gap-x-5 text-sm">
-            <span>{g.broad_location_locality}, {g.broad_location_taluka}</span>
-            <span className="whitespace-nowrap">{g.grievance_id}</span>
-            <span>Filed {formatTime(g.created_at)}</span>
-          </p>
-          {/* Only what is out of the ordinary. The state itself stands in the four steps below. */}
-          <div className="mt-2 flex flex-wrap gap-2 empty:hidden">
-            {critical && <span className="tag bg-white text-rose-700">{priorityLabel(g.priority)}</span>}
-            {["Disputed", "Escalated"].includes(g.status) && <span className={`tag ${badge.className}`}>{badge.label}</span>}
-            {late && time.state === "ok" && <span className={`tag ${late.className}`}>{late.label}</span>}
-            {isProtected && (
-              <span className="tag border-slate-400 bg-white text-slate-700">Identity and exact place hidden</span>
-            )}
-          </div>
-        </div>
-        <div className="col-span-2">
-          <Journey status={g.status} />
-        </div>
-      </header>
-
-      <div className="grid items-start gap-5 @min-[52rem]:grid-cols-[minmax(0,1fr)_18rem] @5xl:grid-cols-[minmax(0,1fr)_22rem]">
-        <div className="min-w-0 space-y-5">
-          {maybeNoComplaint(g) && (
-            <p className="rounded-xl bg-amber-50 p-5 text-sm text-amber-900">
-              <strong className="font-semibold">Not a complaint? </strong>
-              The AI thinks that this may be a joke or a test. It never closes such a message by itself. Please read it and decide.
-            </p>
-          )}
-          {g.case_notes?.brief && (
-            <InShort
-              brief={g.case_notes.brief}
-              mapLink={dossier.map_link}
-              asked={g.case_notes.asked ?? []}
-              onAsk={mayAsk && !g.case_notes.question ? () => reveal("contact") : undefined}
-            />
-          )}
-
-          <section className="panel p-5 sm:p-6" aria-labelledby="complaint-title">
-            <h2 id="complaint-title" className="section-title">
-              What the citizen said
-            </h2>
-            <blockquote lang={g.original_language} className="prose-line mt-3 text-lg">
+            <Tab id="complaint" now={tab}>
+              {maybeNoComplaint(g) && (
+                <p className="case-part text-sm">
+                  <span className="block rounded-lg bg-amber-50 p-4 text-amber-900">
+                    <strong className="font-semibold">Not a complaint? </strong>
+                    The AI thinks that this may be a joke or a test. It never closes such a message by itself. Please read it and decide.
+                  </span>
+                </p>
+              )}
+              <section className="case-part" aria-label="What the citizen said">
+            <blockquote lang={g.original_language} className="said">
               {g.raw_complaint_text}
             </blockquote>
             {g.english_complaint_text !== g.raw_complaint_text && (
@@ -413,12 +429,19 @@ export function CaseDetailPage({
                 {g.ai_verification_assessment || g.ai_image_assessment}
               </p>
             )}
-          </section>
-
-          <section className="panel divide-y divide-slate-200" aria-label="More about this case">
-            <CaseExtensions token={token} grievance={g} officer={me} departments={departments} notify={notify} onChanged={load} />
-            {dossier.duplicate_cluster && (
-              <Disclosure title="Similar reports nearby" note={`${Math.max(0, dossier.duplicate_cluster.tickets.length - 1)} more`}>
+              </section>
+              {brief && (
+                <div className="case-part">
+                  <InShort
+                    brief={brief}
+                    mapLink={dossier.map_link}
+                    asked={g.case_notes?.asked ?? []}
+                    onAsk={mayAsk && !g.case_notes?.question ? () => setTab("citizen") : undefined}
+                  />
+                </div>
+              )}
+              {dossier.duplicate_cluster && (
+                <Part title="Similar reports nearby" note={`${Math.max(0, dossier.duplicate_cluster.tickets.length - 1)} more`}>
                 {formatAnswers(dossier.duplicate_cluster) && (
                   <p className="font-semibold">{formatAnswers(dossier.duplicate_cluster)}</p>
                 )}
@@ -441,10 +464,57 @@ export function CaseDetailPage({
                     </li>
                   ))}
                 </ul>
-              </Disclosure>
-            )}
+                </Part>
+              )}
+            </Tab>
 
-            <Disclosure title="How past cases were solved" note={`${dossier.historical_precedents.length}`}>
+            <Tab id="work" now={tab}>
+              {more.work}
+              <Part title="Sent to the department" note={dossier.work_orders.length ? undefined : "Nothing yet"}>
+              <ul className="mt-2 space-y-2">
+                {dossier.work_orders.map((w) => (
+                  <li key={w.work_order_id}>
+                    {formatTime(w.created_at)},{" "}
+                    {w.webhook_payload?.sent_by === "email" && w.dispatch_status === "DELIVERED"
+                      ? "Emailed to the department"
+                      : delivery(w.dispatch_status)}
+                    {w.webhook_payload?.ask && <span className="prose-line block text-slate-600">{w.webhook_payload.ask}</span>}
+                    {w.webhook_payload?.ask && w.dispatch_status === "HELD_FOR_OFFICER" && may("order") && ["In Progress", "Escalated"].includes(g.status) && (
+                      <button
+                        type="button"
+                        className="btn mt-2"
+                        disabled={busy}
+                        onClick={() =>
+                          void run(async () => {
+                            await api.releaseWorkOrder(token, w.work_order_id);
+                            return (await api.getFullDossier(token, g.grievance_id)).grievance;
+                          }, "The proposed order was sent. It replaces the open one.")
+                        }
+                      >
+                        Send this order instead
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              </Part>
+              {(may("order") || (may("contact") && dossier.contact.whatsapp)) && (
+                <Part title="Write in Gmail or WhatsApp">
+                  <div className="max-w-md">
+              <WriteOutside
+                key={g.grievance_id}
+                token={token}
+                grievance={g}
+                dossier={dossier}
+                mayOrder={may("order")}
+                mayContact={may("contact")}
+                notify={notify}
+                onOpened={() => void load()}
+              />
+                  </div>
+                </Part>
+              )}
+              <Part title="How past cases were solved" note={`${dossier.historical_precedents.length}`}>
               {stats && (
                 <p className="mb-4">
                   Cases like this took {stats.avg_resolution_days} days on average, and{" "}
@@ -478,9 +548,49 @@ export function CaseDetailPage({
                   ))}
                 </ul>
               )}
-            </Disclosure>
+              </Part>
+            </Tab>
 
-            <Disclosure title={`Why ${priorityLabel(g.priority).toLowerCase()}, and why this deadline`}>
+            <Tab id="citizen" now={tab}>
+              {more.citizen}
+              <Part
+                id="contact"
+                title="Contact the citizen"
+                note={
+                  isProtected
+                    ? "Kept private"
+                    : dossier.contact.masked_phone
+                      ? `${dossier.contact.masked_phone}, ${dossier.contact.checked ? "checked by SMS" : "not checked"}`
+                      : "No phone"
+                }
+              >
+              <ContactCitizen
+                key={g.grievance_id}
+                token={token}
+                dossier={dossier}
+                mayContact={may("contact")}
+                notify={notify}
+                onDone={load}
+              />
+              </Part>
+              <Part title="Messages to the citizen">
+              {dossier.notifications.length === 0 ? (
+                <p className="mt-2 text-slate-600">None yet.</p>
+              ) : (
+                <ul className="mt-2 space-y-2">
+                  {dossier.notifications.map((n) => (
+                    <li key={n.id}>
+                      {formatChannel(n.channel, n.message_body)}, {delivery(n.status)}
+                      <span className="block text-slate-600">{n.message_body}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              </Part>
+            </Tab>
+
+            <Tab id="why" now={tab}>
+              <Part title={`Why ${priorityLabel(g.priority).toLowerCase()}, and why this deadline`}>
               {dossier.priority_explained && (
                 <ul className="mb-3 list-disc space-y-1 pl-5">
                   {dossier.priority_explained.safety_rule && <li>A safety rule keeps this case at high priority or above.</li>}
@@ -497,9 +607,9 @@ export function CaseDetailPage({
                   {cat.category_id}, {cat.sla_days} day limit, alias {vault.anonymized_alias}
                 </p>
               )}
-            </Disclosure>
-
-            <Disclosure title="How the AI agents worked" note={`${agentSteps.length} steps`}>
+              </Part>
+              {more.why}
+              <Part title="How the AI agents worked" note={`${agentSteps.length} steps`}>
               <div className="mb-5 rounded-lg bg-brand-50 p-4">
                 <p className="text-xs text-slate-600">{AI_LABEL}</p>
                 <p className="prose-line mt-1 whitespace-pre-wrap">{g.ai_explanation}</p>
@@ -519,9 +629,8 @@ export function CaseDetailPage({
                 </a>
               )}
               <p className="mt-3 text-slate-600">Trace {g.langfuse_trace_id || "not recorded"}</p>
-            </Disclosure>
-
-            <Disclosure title="History" note={`${dossier.audit_logs.length} ${dossier.audit_logs.length === 1 ? "entry" : "entries"}`}>
+              </Part>
+              <Part title="History" note={`${dossier.audit_logs.length} ${dossier.audit_logs.length === 1 ? "entry" : "entries"}`}>
               <ol className="space-y-4">
                 {dossier.audit_logs.map((entry) => (
                   <li key={entry.id}>
@@ -532,60 +641,100 @@ export function CaseDetailPage({
                   </li>
                 ))}
               </ol>
-              <h3 className="mt-6 font-semibold">Sent to the department</h3>
-              <ul className="mt-2 space-y-2">
-                {dossier.work_orders.map((w) => (
-                  <li key={w.work_order_id}>
-                    {formatTime(w.created_at)},{" "}
-                    {w.webhook_payload?.sent_by === "email" && w.dispatch_status === "DELIVERED"
-                      ? "Emailed to the department"
-                      : delivery(w.dispatch_status)}
-                    {w.webhook_payload?.ask && <span className="prose-line block text-slate-600">{w.webhook_payload.ask}</span>}
-                    {w.webhook_payload?.ask && w.dispatch_status === "HELD_FOR_OFFICER" && may("order") && ["In Progress", "Escalated"].includes(g.status) && (
-                      <button
-                        type="button"
-                        className="btn mt-2"
-                        disabled={busy}
-                        onClick={() =>
-                          void run(async () => {
-                            await api.releaseWorkOrder(token, w.work_order_id);
-                            return (await api.getFullDossier(token, g.grievance_id)).grievance;
-                          }, "The proposed order was sent. It replaces the open one.")
-                        }
-                      >
-                        Send this order instead
-                      </button>
-                    )}
-                  </li>
-                ))}
-              </ul>
-              <h3 className="mt-6 font-semibold">Messages to the citizen</h3>
-              {dossier.notifications.length === 0 ? (
-                <p className="mt-2 text-slate-600">None yet.</p>
-              ) : (
-                <ul className="mt-2 space-y-2">
-                  {dossier.notifications.map((n) => (
-                    <li key={n.id}>
-                      {formatChannel(n.channel, n.message_body)}, {delivery(n.status)}
-                      <span className="block text-slate-600">{n.message_body}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Disclosure>
-
-          </section>
-        </div>
-
-        <aside className="panel min-w-0 divide-y divide-slate-200" aria-label="Who does the work">
-          <div className="p-5 text-sm sm:px-6">
-            <h2 className="section-title">Who does the work</h2>
-            <p className="mt-2">{dept?.department_name || g.department_id}</p>
-            <p className="text-slate-600">{g.assigned_officer}</p>
+              </Part>
+            </Tab>
           </div>
 
-          {may("field") && <FieldWork token={token} grievance={g} open={!isDone(g)} busy={busy} run={run} />}
+          <div className="case-side">
+            <section className="act on-plate" aria-label="Your decision">
+              <div className="mb-3 flex items-center justify-between max-xl:hidden">
+                <span className="text-sm text-[#d5e8dd]">{step ? "Your decision" : "Nothing to decide"}</span>
+                <span className="flex gap-1">
+                  <button type="button" className="step" title="Key K" aria-label="Previous" disabled={!previousId} onClick={() => previousId && onSelectTicketId(previousId)}>
+                    <ChevronUp className="size-5" aria-hidden="true" />
+                  </button>
+                  <button type="button" className="step" title="Key J" aria-label="Next" disabled={!nextId} onClick={() => nextId && onSelectTicketId(nextId)}>
+                    <ChevronDown className="size-5" aria-hidden="true" />
+                  </button>
+                </span>
+              </div>
+              <p className="act-says">{situation}</p>
+              {step && !isDone(g) && brief?.first_step && (
+                <p className="mt-2 text-sm text-[#d5e8dd] max-xl:hidden">
+                  <strong className="font-semibold text-amber-400">First step: </strong>
+                  {brief.first_step}
+                  <span className="mt-1 block text-xs">{brief.by === "fixed rules" ? "Written by fixed rules" : AI_LABEL}</span>
+                </p>
+              )}
+              {more.needs.map(({ tab: where, what }) => (
+                <button key={what} type="button" className="mt-2 block min-h-8 text-left text-sm font-semibold text-amber-400 underline underline-offset-4" onClick={() => setTab(where)}>
+                  {what}
+                </button>
+              ))}
+              {formError && (
+                <p id="case-error" role="alert" className="mt-3 rounded-lg bg-white px-3 py-2 text-sm font-semibold text-rose-700">
+                  {formError}
+                </p>
+              )}
+              {/* The work of this officer went out. The next complaint is one press away; this one can still go on. */}
+              {step && saved && goNext && <div className="mt-4">{goNext}</div>}
+              {step ? (
+                <div className="act-do" data-saved={saved || undefined}>
+            {showAnswer && (
+              <div>
+                <label htmlFor="case-answer" className="label">
+                  Message to the citizen{step.needsAnswer ? "" : " (optional)"}
+                </label>
+                <textarea
+                  id="case-answer"
+                  rows={1}
+                  className="field grows"
+                  autoFocus={writing}
+                  value={answer}
+                  onChange={(e) => setAnswer(e.target.value)}
+                  aria-describedby={formError ? "case-error" : undefined}
+                />
+              </div>
+            )}
+                  <div className="act-buttons">
+              {!showAnswer && (
+                <button type="button" className="btn min-h-11 whitespace-nowrap" onClick={() => setWriting(true)}>
+                  Add a message
+                </button>
+              )}
+              {step.needsAnswer && !g.identity_hiding && (
+                <label className="btn relative min-h-11 whitespace-nowrap focus-within:outline-2 focus-within:outline-brand-600">
+                  {photoId ? "Photo added" : "Add a photo"}
+                  <input type="file" accept="image/*" aria-label="Photo of the repair" className="absolute inset-0 opacity-0" onChange={(e) => void uploadPhoto(e)} />
+                </label>
+              )}
+              <button
+                type="button"
+                className="btn btn-act min-h-12 whitespace-nowrap"
+                disabled={busy}
+                onClick={() =>
+                  void changeStatus(
+                    step.status,
+                    step.status === "Resolved" ? "Marked as fixed. The citizen will confirm." : "Work started. The department has the order."
+                  )
+                }
+              >
+                {busy ? "Saving" : step.label}
+              </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="mt-4">{goNext ?? <p className="text-sm">Nothing else is waiting for you.</p>}</div>
+              )}
+            </section>
 
+            <aside className="case-who" aria-label="Who does the work">
+              <div className="px-5 pb-4 pt-5 text-sm">
+                <h2 className="section-title">Who does the work</h2>
+                <p className="mt-1.5 font-semibold">{dept?.department_name || g.department_id}</p>
+                <p className="text-slate-600">{g.assigned_officer}</p>
+              </div>
+              {may("field") && <FieldWork token={token} grievance={g} open={!isDone(g)} busy={busy} run={run} />}
           {may("move") && (
           <Disclosure title="Give it to another office">
           <form
@@ -626,43 +775,6 @@ export function CaseDetailPage({
             </button>
           </form>
           </Disclosure>
-          )}
-
-            <Disclosure
-              id="contact"
-              title="Contact the citizen"
-              note={
-                isProtected
-                  ? "Kept private"
-                  : dossier.contact.masked_phone
-                    ? `${dossier.contact.masked_phone}, ${dossier.contact.checked ? "checked by SMS" : "not checked"}`
-                    : "No phone"
-              }
-            >
-              <ContactCitizen
-                key={g.grievance_id}
-                token={token}
-                dossier={dossier}
-                mayContact={may("contact")}
-                notify={notify}
-                onDone={load}
-              />
-            </Disclosure>
-
-
-          {(may("order") || (may("contact") && dossier.contact.whatsapp)) && (
-            <Disclosure title="Write in Gmail or WhatsApp">
-              <WriteOutside
-                key={g.grievance_id}
-                token={token}
-                grievance={g}
-                dossier={dossier}
-                mayOrder={may("order")}
-                mayContact={may("contact")}
-                notify={notify}
-                onOpened={() => void load()}
-              />
-            </Disclosure>
           )}
 
           {g.status !== "Closed" && may("sort") && (
@@ -757,76 +869,26 @@ export function CaseDetailPage({
             </div>
           </Disclosure>
           )}
-        </aside>
-      </div>
-      </div>
-
-      <section className="decide" aria-label="Your decision">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
-          <p className="prose-line flex items-baseline gap-2 text-sm">
-            <span>{situation}</span>
-          </p>
-        </div>
-        {formError && (
-          <p id="case-error" role="alert" className="mt-1 text-sm text-rose-700">
-            {formError}
-          </p>
-        )}
-        {step ? (
-          <div className={`mt-2 grid items-end gap-x-3 gap-y-2 ${showAnswer ? "@xl:grid-cols-[minmax(0,1fr)_auto]" : ""}`}>
-            {showAnswer && (
-              <div>
-                <label htmlFor="case-answer" className="label">
-                  Message to the citizen{step.needsAnswer ? "" : " (optional)"}
-                </label>
-                <textarea
-                  id="case-answer"
-                  rows={1}
-                  className="field grows"
-                  autoFocus={writing}
-                  value={answer}
-                  onChange={(e) => setAnswer(e.target.value)}
-                  aria-describedby={formError ? "case-error" : undefined}
-                />
-              </div>
-            )}
-            <div className="flex gap-2">
-              {!showAnswer && (
-                <button type="button" className="btn min-h-11 flex-1 whitespace-nowrap sm:flex-none" onClick={() => setWriting(true)}>
-                  Add a message
-                </button>
-              )}
-              {step.needsAnswer && !g.identity_hiding && (
-                <label className="btn relative min-h-11 flex-1 whitespace-nowrap focus-within:outline-2 focus-within:outline-brand-600">
-                  {photoId ? "Photo added" : "Add a photo"}
-                  <input type="file" accept="image/*" aria-label="Photo of the repair" className="absolute inset-0 opacity-0" onChange={(e) => void uploadPhoto(e)} />
-                </label>
-              )}
-              <button
-                type="button"
-                className="btn btn-primary min-h-11 min-w-36 flex-1 whitespace-nowrap sm:flex-none"
-                disabled={busy}
-                onClick={() =>
-                  void changeStatus(
-                    step.status,
-                    step.status === "Resolved" ? "Marked as fixed. The citizen will confirm." : "Work started. The department has the order."
-                  )
-                }
-              >
-                {busy ? "Saving" : step.label}
-              </button>
-            </div>
+            </aside>
           </div>
-        ) : (
-          waiting ? (
-            <button type="button" className="btn btn-primary mt-3 min-h-11 max-w-full text-left" onClick={() => onSelectTicketId(waiting.grievance_id)}>
-              Next for you: {waitingName}, {waiting.broad_location_locality}
-            </button>
-          ) : (
-            <p className="mt-1 text-sm text-slate-600">Nothing else is waiting for you.</p>
-          )
-        )}
-      </section>
+        </article>
+      )}
+    </CaseExtensions>
+  );
+}
+
+const TABS: Array<{ id: CaseTab; label: string }> = [
+  { id: "complaint", label: "Complaint" },
+  { id: "work", label: "Work" },
+  { id: "citizen", label: "Citizen" },
+  { id: "why", label: "Why and history" },
+];
+
+/** All four stay in the page, so that nothing half-written is lost when the officer looks at another one. */
+function Tab({ id, now, children }: { id: CaseTab; now: CaseTab; children: ReactNode }) {
+  return (
+    <div id={`part-${id}`} role="tabpanel" aria-labelledby={`tab-${id}`} hidden={id !== now}>
+      {children}
     </div>
   );
 }

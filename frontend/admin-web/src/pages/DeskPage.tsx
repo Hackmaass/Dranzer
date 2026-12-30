@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { NextUp } from "../components/NextUp";
+import { useWide } from "../lib/wide";
 import { CaseRow, CaseRowsSkeleton, Road } from "../components/ui";
 import { api, type Category, type Department, type FieldWorker, type Grievance, type Officer, type Role } from "../lib/api";
 import { isDone, isLate, maybeNoComplaint, needsOfficerDecision } from "../lib/plainEnglish";
@@ -94,48 +96,70 @@ export function DeskPage({
   const waiting = open.filter(needsOfficerDecision).length;
   const late = open.filter(isLate).length;
   const place = officer.department_name || (officer.taluka && `${officer.taluka} taluka`) || "Sorting desk";
+  const wide = useWide();
   const isDepartment = officer.role === "department_officer";
 
-  return (
-    <div className="space-y-8">
-      <header className="room">
-        <h1 className="page-title">{place}</h1>
-        <p className="mt-1 min-h-6 text-sm text-slate-600">
-          {!loading && (
-            <>
-              {open.length} open {open.length === 1 ? "complaint" : "complaints"}
-              {waiting > 0 && `, ${waiting} waiting for an officer`}
-              {late > 0 && <strong className="font-bold text-rose-700">, {late} late or soon late</strong>}
-            </>
-          )}
-        </p>
-      </header>
-
-      {open.length > 0 && (
-        <Road
-          cases={open}
-          nameOf={(g) => catMap.get(g.category_id)?.subcategory || g.category_id}
-          onOpen={onSelectTicket}
-          onMore={() => onOpenFilteredQueue({})}
+  const sideLists = () => (
+    <>
+      {isDepartment && officer.department_id && <FieldTeam token={token} departmentId={officer.department_id} version={queue} />}
+      {!isDepartment && (
+        <Counts
+          title="Open cases by department"
+          rows={count(open, (g) => g.department_id).map(([id, n]) => [deptMap.get(id)?.department_name ?? id, n, () => onOpenFilteredQueue({ dept: id })])}
         />
       )}
+      <Counts
+        title={officer.taluka ? "Open cases by place" : "Open cases by taluka"}
+        rows={count(open, (g) => (officer.taluka ? g.broad_location_locality : g.broad_location_taluka)).map(([name, n]) => [
+          name,
+          n,
+          () => onOpenFilteredQueue({ search: name }),
+        ])}
+      />
+    </>
+  );
+  const mine = piles.filter((pile) => !pile.state).flatMap((pile) => pile.cases);
 
-      <div className="grid items-start gap-8 xl:grid-cols-[minmax(0,1fr)_16rem]">
-        <div className="space-y-6">
+  return (
+    <>
+      <div className="desk">
+        <div className="desk-side">
+          <h1 className="text-[2rem] font-bold leading-[1.15] tracking-[-0.03em]">{place}</h1>
+          <p className="mt-2 min-h-6 text-base">
+            {!loading && (
+              <>
+                {open.length} open {open.length === 1 ? "complaint" : "complaints"}
+                {waiting > 0 && `, ${waiting} waiting for an officer`}
+                {late > 0 && <strong className="font-bold text-rose-700">, {late} late or soon late</strong>}
+              </>
+            )}
+          </p>
+          {/* The piles of the desk. A press goes to the pile. */}
+          <ul className="mt-5">
+            {piles.map((pile, i) => (
+              <li key={pile.title}>
+                <button type="button" className="tally" onClick={() => document.getElementById(`pile-${i}`)?.scrollIntoView({ block: "start" })}>
+                  <span className="tally-paint" data-paint={pile.state ?? "waiting"} aria-hidden="true" />
+                  <span>{pile.title}</span>
+                  <b>{pile.cases.length}</b>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {wide && <div className="mt-9 space-y-8">{sideLists()}</div>}
+        </div>
+
+        <div className="desk-piles">
           {loading ? (
-            <section className="panel @container overflow-hidden">
-              <CaseRowsSkeleton rows={3} />
-            </section>
+            <CaseRowsSkeleton rows={5} />
           ) : piles.length === 0 ? (
-            <p className="panel px-6 py-10 text-sm text-slate-600">Nothing is open. New complaints appear here on their own.</p>
+            <p className="p-8 text-slate-600">Nothing is open. New complaints appear here on their own.</p>
           ) : (
-            piles.map((pile) => (
-              <section key={pile.title} className="panel @container overflow-hidden" aria-label={pile.title}>
-                <div className="px-5 py-3.5" data-paint={pile.state ?? "waiting"}>
-                  <h2 className="text-lg font-bold">
-                    {pile.title} ({pile.cases.length})
-                  </h2>
-                  <p className="text-sm">{pile.help}</p>
+            piles.map((pile, i) => (
+              <section key={pile.title} id={`pile-${i}`} className="scroll-mt-16 pb-6" aria-label={pile.title}>
+                <div className="flex flex-wrap items-baseline gap-x-3 border-b-2 border-slate-900 px-4 pb-2 pt-5">
+                  <h2 className="section-title">{pile.title}</h2>
+                  <p className="text-sm text-slate-600">{pile.help}</p>
                 </div>
                 <div className="divide-y divide-slate-200">
                   {pile.cases.slice(0, 5).map((g) => (
@@ -149,38 +173,38 @@ export function DeskPage({
                   ))}
                 </div>
                 {pile.cases.length > 5 && (
-                  <div className="border-t border-slate-200 px-4 py-2">
-                    <button type="button" className="btn btn-quiet" onClick={() => onOpenFilteredQueue({})}>
-                      {pile.cases.length - 5} more in the list
-                    </button>
-                  </div>
+                  <button type="button" className="btn btn-quiet ml-2 mt-1" onClick={() => onOpenFilteredQueue({})}>
+                    {pile.cases.length - 5} more in the list
+                  </button>
                 )}
               </section>
             ))
           )}
         </div>
 
-        <aside className="space-y-5">
-          {isDepartment && officer.department_id && (
-            <FieldTeam token={token} departmentId={officer.department_id} version={queue} />
-          )}
-          {!isDepartment && (
-            <Counts
-              title="Open cases by department"
-              rows={count(open, (g) => g.department_id).map(([id, n]) => [deptMap.get(id)?.department_name ?? id, n, () => onOpenFilteredQueue({ dept: id })])}
-            />
-          )}
-          <Counts
-            title={officer.taluka ? "Open cases by place" : "Open cases by taluka"}
-            rows={count(open, (g) => (officer.taluka ? g.broad_location_locality : g.broad_location_taluka)).map(([name, n]) => [
-              name,
-              n,
-              () => onOpenFilteredQueue({ search: name }),
-            ])}
-          />
-        </aside>
+        <NextUp
+          cases={mine}
+          loading={loading}
+          empty="New complaints appear here on their own, most urgent first."
+          categories={catMap}
+          departments={deptMap}
+          onOpen={onSelectTicket}
+          onAll={() => onOpenFilteredQueue({})}
+        />
       </div>
-    </div>
+
+      <div className="sheet space-y-12 py-12">
+        {open.length > 0 && (
+          <Road
+            cases={open}
+            nameOf={(g) => catMap.get(g.category_id)?.subcategory || g.category_id}
+            onOpen={onSelectTicket}
+            onMore={() => onOpenFilteredQueue({})}
+          />
+        )}
+        {!wide && <div className="space-y-8">{sideLists()}</div>}
+      </div>
+    </>
   );
 }
 
@@ -192,7 +216,7 @@ function count(cases: Grievance[], key: (g: Grievance) => string): Array<[string
 
 function Counts({ title, rows }: { title: string; rows: Array<[string, number, () => void]> }) {
   return (
-    <section className="panel p-5">
+    <section>
       <h2 className="text-base font-bold">{title}</h2>
       {rows.length === 0 ? (
         <p className="mt-2 text-sm text-slate-600">No open cases.</p>
@@ -230,7 +254,7 @@ function FieldTeam({ token, departmentId, version }: { token: string; department
   }, [token, departmentId, version]);
   if (!team) return null;
   return (
-    <section className="panel p-5">
+    <section>
       <h2 className="text-base font-bold">Your field workers</h2>
       {team.length === 0 ? (
         <p className="mt-2 text-sm text-slate-600">There are none yet. The head of the district can make a login for them.</p>

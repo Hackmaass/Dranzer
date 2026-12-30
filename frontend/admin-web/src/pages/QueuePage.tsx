@@ -11,6 +11,8 @@ interface QueuePageProps {
   departments: Department[];
   /** The case that stands open beside the list. */
   openId?: string;
+  /** The list is a narrow pane beside the case. */
+  slim: boolean;
   onSelectTicket: (ticket: Grievance) => void;
   /** What the list shows now, so that "next" means the next one in it. */
   onShown: (ids: string[]) => void;
@@ -47,6 +49,7 @@ export function QueuePage({
   categories,
   departments,
   openId,
+  slim,
   onSelectTicket,
   onShown,
 }: QueuePageProps) {
@@ -93,7 +96,6 @@ export function QueuePage({
     if (openId) document.querySelector('[data-case-row][aria-current="true"]')?.scrollIntoView({ block: "nearest" });
   }, [openId]);
 
-  const slim = !!openId;
   const filtered = Boolean(search || dept || view !== "all");
   const clear = () => {
     setSearch("");
@@ -123,7 +125,7 @@ export function QueuePage({
   const list = loading ? (
     <CaseRowsSkeleton rows={6} />
   ) : shown.length === 0 ? (
-    <div className="px-6 py-10">
+    <div className="px-4 py-12">
       <p className="font-semibold">{filtered ? "No complaint matches" : "No complaints yet"}</p>
       <p className="mt-1 text-sm text-slate-600">
         {filtered ? "Try a shorter word, or clear the filters." : "When a citizen files one in the app, it appears here straight away."}
@@ -137,10 +139,13 @@ export function QueuePage({
   ) : (
     parts.map(({ title, cases }) => (
       <section key={title} aria-label={title}>
-        <h2 className={`flex items-center gap-2 py-2.5 text-sm font-bold ${slim ? "px-4" : "px-5"}`} data-paint={["waiting", "working", "done"][PARTS.indexOf(title)]}>
-          {title} <span className="font-normal tabular-nums">{cases.length}</span>
+        <h2 className={`part ${slim ? "part--slim" : ""}`}>
+          <span className="tag" data-paint={["waiting", "working", "done"][PARTS.indexOf(title)]}>
+            {title}
+          </span>
+          <span className="font-bold tabular-nums">{cases.length}</span>
         </h2>
-        <div className="divide-y divide-slate-200 border-b border-slate-200">
+        <div className="divide-y divide-slate-200">
           {cases.map((g) => (
             <CaseRow
               key={g.grievance_id}
@@ -157,43 +162,52 @@ export function QueuePage({
     ))
   );
 
+  const departmentField = (
+    <select aria-label="Department" value={dept} onChange={(e) => setDept(e.target.value)} className="field">
+      <option value="">All departments</option>
+      {departments.map((d) => (
+        <option key={d.department_id} value={d.department_id}>
+          {d.department_name}
+        </option>
+      ))}
+    </select>
+  );
+
   if (slim)
     return (
-      <div>
-        <div className="space-y-2 p-3">
+      <>
+        <div className="pane-head space-y-2">
           {find}
-          <select aria-label="Show" className="field" value={view} onChange={(e) => setView(e.target.value)}>
-            {views.map((v) => (
-              <option key={v.id} value={v.id}>
-                {v.label} ({v.n})
-              </option>
-            ))}
-          </select>
+          <div className="grid grid-cols-2 gap-2">
+            <select aria-label="Show" className="field" value={view} onChange={(e) => setView(e.target.value)}>
+              {views.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.label} ({v.n})
+                </option>
+              ))}
+            </select>
+            {departmentField}
+          </div>
         </div>
-        {list}
-      </div>
+        <p className="sr-only" aria-live="polite">{loading ? "Loading" : `${shown.length} of ${queue.length} complaints`}</p>
+        <section aria-label="Complaints, most urgent first">{list}</section>
+      </>
     );
 
   return (
-    <div className="space-y-5">
-      <header className="room flex flex-wrap items-center justify-between gap-x-8 gap-y-3">
+    <div className="sheet space-y-5 pt-6">
+      <header className="room">
+      <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3">
       <h1 className="page-title">Complaints</h1>
 
       <div className="grid min-w-0 grow gap-2 max-md:w-full sm:grid-cols-[minmax(0,1fr)_16rem] lg:max-w-[46rem]">
         {find}
-        <select aria-label="Department" value={dept} onChange={(e) => setDept(e.target.value)} className="field">
-          <option value="">All departments</option>
-          {departments.map((d) => (
-            <option key={d.department_id} value={d.department_id}>
-              {d.department_name}
-            </option>
-          ))}
-        </select>
+        {departmentField}
       </div>
-      </header>
+      </div>
 
       {/* On a phone the choices are one row to swipe, so the first complaint is on the first screen. */}
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="mt-4 flex flex-wrap items-center gap-2">
       <div className="segments" role="group" aria-label="Show">
         {views.map((v) => (
           <button key={v.id} type="button" className="choice" aria-pressed={v.id === view} onClick={() => setView(v.id)}>
@@ -207,11 +221,12 @@ export function QueuePage({
           </button>
         )}
       </div>
+      </header>
 
       <p className="sr-only" aria-live="polite">
         {loading ? "Loading" : `${shown.length} of ${queue.length} complaints`}
       </p>
-      <section className="panel @container overflow-hidden" aria-label="Complaints, most urgent first">
+      <section className="rows @container !mt-2" aria-label="Complaints, most urgent first">
         {shown.length > 0 && <CaseColumns />}
         {list}
       </section>

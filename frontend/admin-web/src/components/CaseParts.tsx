@@ -29,7 +29,7 @@ export function InShort({
   const rows = all.filter(told);
   const unknown = [...new Set([...all.filter((row) => !told(row)).map(([name]) => name.toLowerCase()), ...brief.missing])];
   return (
-    <section className="panel p-6" aria-labelledby="short-title">
+    <section aria-labelledby="short-title">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4">
         <h2 id="short-title" className="section-title">
           In short
@@ -68,10 +68,6 @@ export function InShort({
           )}
         </p>
       )}
-      <p className="mt-4 rounded-lg bg-amber-50 p-4 text-sm">
-        <strong className="font-semibold">First step: </strong>
-        {brief.first_step}
-      </p>
       {asked.map(({ question, answer }) => (
         <p key={question} className="mt-4 text-sm">
           <span className="block text-slate-600">The app asked: {question}</span>
@@ -385,9 +381,9 @@ export function FieldWork({
   }, [token, department_id, open]);
 
   if (!open && !field) return null;
-  if (!field && team.length === 0) return <p className="px-5 py-4 text-sm text-slate-600 sm:px-6">This department has no field worker with a login yet.</p>;
+  if (!field && team.length === 0) return <p className="px-5 py-4 text-sm text-slate-600">This department has no field worker with a login yet.</p>;
   return (
-    <div className="space-y-3 p-6 text-sm">
+    <div className="space-y-3 p-5 text-sm">
       <h3 className="text-base font-semibold">Field worker</h3>
       {field ? (
         <>

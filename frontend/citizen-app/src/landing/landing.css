@@ -1,7 +1,7 @@
-/* The district as a relief model. It opens and ends on deep blue, and the steps between stand on a light page. One typeface, one blue for what can be pressed. */
-.ld { --ink: #0e1e40; --muted: #42516d; --paint: #1b4da6; --deep: #123a80; --room: #143a82; --gold: #f0b429; --line: #d3ddeb; --tint: #edf2f9; --ground: var(--room); --text: #fff; --soft: #dce7f7; --out: cubic-bezier(0.23, 1, 0.32, 1); --edge: max(24px, calc((100vw - 1240px) / 2)); --bar: 72px;
+/* The district as a relief model. It opens and ends on bottle green, and the steps between stand on a light page. One typeface, one green for what can be pressed. */
+.ld { --ink: #111f19; --muted: #45544b; --paint: #0f5c43; --deep: #0b4a36; --room: #0b4a36; --gold: #f0b429; --line: #d5ded7; --tint: #eef4f0; --ground: var(--room); --text: #fff; --soft: #d5e8dd; --out: cubic-bezier(0.23, 1, 0.32, 1); --edge: max(24px, calc((100vw - 1240px) / 2)); --bar: 72px;
   position: absolute; inset: 0; overflow: hidden auto; background: var(--ground); transition: background-color 900ms ease; color: var(--ink); font: 400 18px/1.6 Anek, "Noto Sans Devanagari", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
-.ld:is([data-at="1"], [data-at="2"], [data-at="3"], [data-at="4"], [data-at="5"]), .ld-wall { --ground: #e6eef9; --text: var(--ink); --soft: var(--muted); }
+.ld:is([data-at="1"], [data-at="2"], [data-at="3"], [data-at="4"], [data-at="5"]), .ld-wall { --ground: #e9f0ea; --text: var(--ink); --soft: var(--muted); }
 .ld *, .ld *::before, .ld *::after { box-sizing: border-box; }
 .ld h1, .ld h2, .ld p, .ld blockquote { margin: 0; }
 .ld h1, .ld h2, .ld blockquote { font-weight: 700; text-wrap: balance; }
@@ -14,7 +14,7 @@
 .ld button { font: inherit; cursor: pointer; }
 .ld:focus { outline: none; }
 .ld :focus-visible { outline: 3px solid var(--paint); outline-offset: 3px; }
-.ld ::selection { background: #bfd2ee; color: var(--ink); }
+.ld ::selection { background: #b0d5c1; color: var(--ink); }
 .ld-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* The map. Where the words stand it fades into the page. */
@@ -25,16 +25,16 @@
 .ld-towns, .ld-pin { position: absolute; inset: 0 auto auto 0; }
 .ld-towns span { position: absolute; opacity: 0; padding-top: 12px; font: 600 15px/1.2 Anek, sans-serif; color: var(--ink); white-space: nowrap; translate: -50% 0; text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 6px #fff, 0 0 10px #fff; }
 .ld-towns .ld-main { font-size: 20px; font-weight: 700; }
-.ld:is([data-at="0"], [data-at="6"]) .ld-towns span { color: #fff; text-shadow: 0 0 2px #0e2b63, 0 0 4px #0e2b63, 0 0 4px #0e2b63, 0 0 8px #0e2b63; }
+.ld:is([data-at="0"], [data-at="6"]) .ld-towns span { color: #fff; text-shadow: 0 0 2px #083a2a, 0 0 4px #083a2a, 0 0 4px #083a2a, 0 0 8px #083a2a; }
 
 /* The card that goes with the complaint */
 .ld-pin { opacity: 0; }
 .ld-pin::before { content: ""; position: absolute; left: -1px; bottom: 7px; width: 2px; height: 44px; background: var(--paint); }
-.ld-pin > div { position: absolute; bottom: 50px; left: var(--shift, 0); display: flex; align-items: center; gap: 14px; width: max-content; max-width: min(340px, 100vw - 24px); padding: 10px 18px 10px 10px; border-radius: 6px; background: #fff; color: var(--muted); font-size: 15px; line-height: 1.35; translate: -50% 0; box-shadow: 0 1px 2px rgb(14 30 64 / 0.12), 0 12px 32px rgb(14 43 99 / 0.2); }
+.ld-pin > div { position: absolute; bottom: 50px; left: var(--shift, 0); display: flex; align-items: center; gap: 14px; width: max-content; max-width: min(340px, 100vw - 24px); padding: 10px 18px 10px 10px; border-radius: 6px; background: #fff; color: var(--muted); font-size: 15px; line-height: 1.35; translate: -50% 0; box-shadow: 0 1px 2px rgb(8 32 24 / 0.12), 0 12px 32px rgb(14 43 99 / 0.2); }
 .ld-pin b { display: grid; place-items: center; align-content: center; flex: none; min-width: 58px; height: 58px; padding: 0 6px; border-radius: 4px; background: var(--paint); color: #fff; font-size: 30px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; animation: ld-new 320ms var(--out); }
 .ld-pin small { margin-top: 3px; font-size: 13px; font-weight: 500; line-height: 1.1; }
 .ld-pin strong { display: block; color: var(--ink); font-size: 17px; font-weight: 600; }
-.ld-pin[data-closed] b, .ld-pin[data-closed]::before { background: #1e7a46; }
+.ld-pin[data-closed] b, .ld-pin[data-closed]::before { background: #2a8038; }
 @keyframes ld-new { from { scale: 0.86; opacity: 0.4; } }
 
 /* The bar */
@@ -74,7 +74,7 @@
 
 /* How far the complaint has come, as in the app */
 .ld-way { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; width: min(100%, 360px); margin-bottom: 4px; }
-.ld-way i { height: 6px; border-radius: 2px; background: #c3d0e3; }
+.ld-way i { height: 6px; border-radius: 2px; background: #c4d0c8; }
 .ld-way i[data-on] { background: var(--paint); }
 
 /* Pick a problem, and the map shows where it is reported. */
@@ -92,7 +92,7 @@
 /* The rest of the page */
 .ld-wall { position: relative; background: #fff; color: var(--text); }
 .ld-wall section { padding: clamp(72px, 8vw, 120px) var(--edge); }
-.ld-said { --text: #fff; --soft: #dce7f7; position: relative; overflow: hidden; background: var(--room); color: #fff; }
+.ld-said { --text: #fff; --soft: #d5e8dd; position: relative; overflow: hidden; background: var(--room); color: #fff; }
 .ld-said > :not(:first-child) { position: relative; }
 .ld-said h2 { font-size: clamp(26px, 2.4vw, 36px); }
 .ld-aside h2 { font-size: clamp(30px, 3.2vw, 48px); }
@@ -126,17 +126,17 @@
 /* The end */
 .ld-end { position: relative; height: 100vh; height: 100svh; }
 .ld-end .ld-text { padding-bottom: 110px; }
-.ld-end footer { position: absolute; inset: auto 0 0; display: flex; align-items: center; justify-content: space-between; gap: 8px 40px; min-height: 110px; padding: 20px var(--edge); background: #0a2150; color: #fff; }
-.ld-end footer p { max-width: 80ch; font-size: 16px; color: #dce7ff; }
+.ld-end footer { position: absolute; inset: auto 0 0; display: flex; align-items: center; justify-content: space-between; gap: 8px 40px; min-height: 110px; padding: 20px var(--edge); background: #06291d; color: #fff; }
+.ld-end footer p { max-width: 80ch; font-size: 16px; color: #d5e8dd; }
 .ld-end footer a { color: inherit; text-underline-offset: 4px; }
 .ld-end footer > a { display: inline-flex; align-items: center; min-height: 44px; flex: none; font-size: 16px; font-weight: 600; }
 .ld-end footer :focus-visible { outline-color: #fff; }
 
 /* The form */
-.ld-form { width: min(480px, 100vw - 24px); max-width: none; max-height: 100dvh; margin: auto; padding: 0; border: 0; border-radius: 6px; background: #fff; color: var(--ink); overflow: auto; box-shadow: 0 24px 64px rgb(14 30 64 / 0.34); opacity: 0; transform: translateY(16px); transition: opacity 200ms ease, transform 260ms var(--out), overlay 260ms allow-discrete, display 260ms allow-discrete; }
+.ld-form { width: min(480px, 100vw - 24px); max-width: none; max-height: 100dvh; margin: auto; padding: 0; border: 0; border-radius: 6px; background: #fff; color: var(--ink); overflow: auto; box-shadow: 0 24px 64px rgb(8 32 24 / 0.34); opacity: 0; transform: translateY(16px); transition: opacity 200ms ease, transform 260ms var(--out), overlay 260ms allow-discrete, display 260ms allow-discrete; }
 .ld-form[open] { opacity: 1; transform: none; }
 @starting-style { .ld-form[open] { opacity: 0; transform: translateY(16px); } }
-.ld-form::backdrop { background: rgb(14 30 64 / 0.6); }
+.ld-form::backdrop { background: rgb(8 32 24 / 0.6); }
 .ld-form-cap { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 20px 16px 20px 24px; background: var(--room); color: #fff; }
 .ld-form-cap h2 { font-size: 28px; }
 .ld-form-cap button { display: grid; place-items: center; width: 44px; height: 44px; border: 0; background: none; color: inherit; }

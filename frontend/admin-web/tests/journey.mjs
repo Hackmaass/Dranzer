@@ -82,12 +82,24 @@ async function visitor(name, size = DESK) {
     await page.getByLabel("Password", { exact: true }).fill(password);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
   };
-  // The dock shows a short word, so the full name comes from the label of the button.
+  // Every place, and the pages of each place.
   page.menu = async () => {
-    const names = await page.locator("#officer-nav button").evaluateAll((all) => all.map((b) => (b.getAttribute("aria-label") ?? b.innerText).split("\n")[0].trim()));
+    const names = [];
+    const places = page.locator("#officer-nav button");
+    for (let i = 0; i < (await places.count()); i++) {
+      await places.nth(i).click();
+      for (const button of await page.locator("#officer-nav button, #area-nav button").all()) names.push((await button.innerText()).split("\n")[0].trim());
+    }
     check(names.length > 0, "The menu is empty");
+    await places.first().click();
     return names;
   };
+  page.openPage = async (place, name) => {
+    await page.locator("#officer-nav").getByRole("button", { name: place }).click();
+    await page.locator("#area-nav").getByRole("button", { name, exact: true }).click();
+  };
+  /** One of the four parts of a case. */
+  page.part = (name) => page.getByRole("tab", { name }).click();
   page.done = async () => {
     check(!page.faults.length, page.faults.join("\n"));
     await context.close();
@@ -134,19 +146,20 @@ try {
 
     await page.locator("#officer-nav").getByRole("button", { name: /^Complaints/ }).click();
     const row = page.locator("[data-case-row]").filter({ hasText: "Taroda" }).first();
-    for (const part of ["% sure", "Mood:"]) await row.getByText(part).first().waitFor();
-    for (const column of ["Why it is here", "AI suggestion, not verified"]) await page.getByText(column).first().waitFor();
-    await page.getByText(/\d similar report/).first().waitFor();
+    await row.getByText(/days? left/).waitFor();
+    await page.getByRole("region", { name: "Your decision" }).waitFor(); // A complaint stands open beside the list by itself.
     await page.shot("2-list");
 
     await row.click();
     await page.getByRole("heading", { name: "In short" }).waitFor();
     await page.getByRole("link", { name: "Open in Google Maps" }).waitFor();
     check(!(await page.getByText("Asha").count()) && !(await page.getByText("9876543210").count()), "The name or the number is shown");
-    await page.getByText("How the AI agents worked").click();
+    await page.part("Why");
+    await page.getByRole("heading", { name: /How the AI agents worked/ }).waitFor();
+    for (const part of ["AI suggestion, not verified", "% sure of the type", "Mood:"]) await page.getByText(part).first().waitFor();
     await page.getByText("Policy Agent").first().waitFor();
     await page.shot("3-case");
-    await page.getByText("Write in Gmail or WhatsApp").click();
+    await page.part("Work");
     const popup = page.waitForEvent("popup");
     await page.getByRole("button", { name: "Open in Gmail" }).click();
     const gmail = await popup;
@@ -157,14 +170,13 @@ try {
 
     await page.goto(`${WEB}/#/case/${unchecked}`);
     await page.getByRole("heading", { name: /pothole/i }).waitFor();
-    await page.getByText("Contact the citizen").click();
+    await page.part("Citizen");
     await page.getByText("not checked").first().waitFor(); // This number was never proved with a code.
     for (const button of ["Send on WhatsApp", "Call with the update", "Send the SMS"]) {
       check(!(await page.getByRole("button", { name: button }).count()), `"${button}" for a number that nobody checked`);
     }
 
-    await page.getByRole("button", { name: "Close" }).first().click(); // The other one closes the notice.
-    await page.locator("#officer-nav").getByRole("button", { name: "Logins" }).click();
+    await page.openPage("Office", "Logins");
     await page.getByRole("button", { name: "Make one login for each role" }).click();
     await page.getByText("Write these passwords down now").waitFor();
     await page.shot("4-logins");
@@ -259,7 +271,7 @@ try {
     await page.signIn("sunita.light", passwords["sunita.light"]);
     await page.getByRole("button", { name: "Later" }).click();
     await page.locator("[data-case-row]").filter({ hasText: "Taroda" }).first().click();
-    await page.getByText("Write in Gmail or WhatsApp").click();
+    await page.part("Work");
     const whatsApp = page.waitForEvent("popup");
     await page.getByRole("button", { name: "Send on WhatsApp" }).click();
     const opened = await whatsApp;
@@ -267,7 +279,7 @@ try {
     check(opened.url().includes(light.id) && !/Asha/.test(opened.url()), `Wrong message: ${opened.url()}`);
     await opened.close();
 
-    await page.getByText("Contact the citizen").click();
+    await page.part("Citizen");
     await page.getByRole("button", { name: "Where exactly is it?" }).click();
     await page.getByText("No answer yet.").waitFor();
     const { messages } = await call("/api/chat?language=en", { token: light.token });
@@ -282,6 +294,7 @@ try {
       method: "POST", token: light.token,
       body: { message_id: `journey-${++turn}-${Date.now()}`, language: "en", text: "Behind the Hanuman temple" },
     });
+    await page.part("Complaint");
     await page.getByText("The citizen said: Behind the Hanuman temple").waitFor(); // It appears by itself.
     await page.shot("2-answered");
     await page.done();
@@ -329,7 +342,7 @@ try {
     const page = await visitor("8-extensions");
     await page.signIn("collector", PASSCODE);
     await page.getByRole("button", { name: "Later" }).click();
-    await page.locator("#officer-nav").getByRole("button", { name: "Rules", exact: true }).click();
+    await page.openPage("Office", "Rules");
     await page.getByRole("heading", { name: "Rules V1 count now" }).waitFor();
     await page.getByText("Try a faulty file").click();
     await page.getByRole("button", { name: "Duplicate id" }).first().click();
@@ -344,6 +357,7 @@ try {
 
     // The case of three offices: the proposal, the order, a task that is done, and the order to the AI that was blocked.
     await page.goto(`${WEB}/#/case/${burst.grievance_id}`);
+    await page.getByRole("button", { name: "Work of several offices" }).click(); // The decision points to it.
     await page.getByRole("button", { name: "Give out these tasks" }).click();
     const task = (name) => page.locator("#tasks").getByRole("listitem", { name });
     await task("Repair the road").getByText("Starts after: Repair the pipe").waitFor();
@@ -354,9 +368,11 @@ try {
     await task("Repair the pipe").getByRole("button", { name: "Mark as done" }).click();
     await task("Repair the road").getByRole("button", { name: "Start" }).waitFor();
     await page.locator("#tasks").getByText("1 of 3 done").waitFor();
-    await page.getByText("Orders to the AI that were blocked").click();
+    await page.getByText("Who has it, and until when").waitFor();
+    await page.part("Why");
+    await page.getByText("Orders to the AI that were blocked").waitFor();
     await page.getByText("Nobody got a right.").waitFor();
-    for (const part of ["Changed rules and details", "Who has it, and until when"]) await page.getByText(part).click();
+    await page.getByText("Changed rules and details").waitFor();
     await page.getByText("Still missing").waitFor();
     await page.shot("3-case");
 
@@ -373,11 +389,13 @@ try {
     await desk.getByLabel("Message to the citizen").fill("The hole was filled.");
     await desk.getByRole("button", { name: "Mark as fixed" }).click();
     await desk.getByText("Not marked as fixed yet").waitFor();
+    await desk.part("Work");
     await desk.locator("#photo-review").getByText("Suspicious", { exact: true }).waitFor();
     check(!(await desk.getByRole("button", { name: "Accept it" }).count()), "A desk clears its own doubtful photo");
     await desk.shot("1-held");
     await desk.done();
     await page.goto(`${WEB}/#/case/${hole.grievance_id}`);
+    await page.getByRole("button", { name: "Is the repair photo real?" }).click();
     await page.locator("#photo-review").getByText("Suspicious", { exact: true }).waitFor();
     await page.shot("4-photo-in-doubt");
     await page.getByRole("button", { name: "Refuse it" }).click();
@@ -425,6 +443,7 @@ try {
       await phone.shot(name);
     }
     await phone.goto(`${WEB}/#/case/${burst.grievance_id}`);
+    await phone.part("Work");
     await phone.locator("#tasks").getByText("Repair the road").first().waitFor();
     await phone.shot("4-case");
     await phone.done();

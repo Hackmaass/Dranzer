@@ -92,18 +92,26 @@ export function CommandAssistantPage({
   };
 
   return (
-    <div className="max-w-4xl space-y-6">
-      <header className="room flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="page-title">Ask the assistant</h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Answers come from the live complaints and past cases. Check the case before acting on them.
-          </p>
-        </div>
+    <div className="talk">
+      <header className="talk-side">
+        <h1 className="page-title">Ask the assistant</h1>
+        <p className="mt-2 text-sm text-slate-600">
+          Answers come from the live complaints and past cases. Check the case before acting on them.
+        </p>
+        <h2 className="mt-8 text-base font-bold">You can ask, for example</h2>
+        <ul className="mt-1 divide-y divide-brand-800/20 border-b border-brand-800/20">
+          {STARTER_PROMPTS.map((q) => (
+            <li key={q}>
+              <button type="button" disabled={busy} onClick={() => void sendMessage(q)} className="flex min-h-12 w-full items-center py-2.5 text-left font-medium hover:underline hover:underline-offset-4">
+                {q}
+              </button>
+            </li>
+          ))}
+        </ul>
         {messages.length > 0 && (
           <button
             type="button"
-            className="btn"
+            className="btn mt-6"
             onClick={() => {
               setMessages([]);
               setError(null);
@@ -113,21 +121,10 @@ export function CommandAssistantPage({
           </button>
         )}
       </header>
-      <section className="panel flex flex-col min-h-[460px] max-h-[600px] overflow-hidden">
-        <div role="log" aria-label="Answers" className="flex-1 overflow-y-auto px-5 py-5 space-y-4">
+      <section className="flex min-h-0 flex-col max-xl:min-h-[60vh]">
+        <div role="log" aria-label="Answers" className="mx-auto w-full max-w-3xl flex-1 space-y-4 overflow-y-auto px-4 py-8">
           {messages.length === 0 ? (
-            <div>
-              <h2 className="section-title">You can ask, for example</h2>
-              <ul className="mt-2 divide-y divide-slate-200">
-                {STARTER_PROMPTS.map((q) => (
-                  <li key={q}>
-                    <button type="button" onClick={() => void sendMessage(q)} className="flex min-h-12 w-full items-center py-2 text-left font-medium text-brand-700 hover:underline hover:underline-offset-4">
-                      {q}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </div>
+            <p className="grid h-full place-content-center text-center text-[1.75rem] font-bold leading-9 tracking-tight">What do you want to know about the district?</p>
           ) : (
             <div className="space-y-3.5">
               {messages.map((m) =>
@@ -193,8 +190,8 @@ export function CommandAssistantPage({
           )}
         </div>
 
-        <form onSubmit={handleSubmit} className="px-5 py-3 border-t border-brand-100 bg-white shrink-0">
-          <div className="flex items-center gap-2 border border-slate-400 rounded-xl pl-4 pr-1.5 py-1.5 bg-white has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-offset-2 has-[textarea:focus-visible]:outline-brand-600">
+        <form onSubmit={handleSubmit} className="mx-auto w-full max-w-3xl shrink-0 px-4 pb-6 pt-2">
+          <div className="flex items-center gap-2 border border-slate-400 rounded-lg pl-4 pr-1.5 py-1.5 bg-white has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-offset-2 has-[textarea:focus-visible]:outline-brand-600">
             <textarea
               aria-label="Your question"
               rows={1}

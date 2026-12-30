@@ -1,6 +1,6 @@
 """Draws the hills for the inside pages, from the same open data as the front page's map:
 
-    land.webp      the hills between Kinwat and Mahur in the blue of the headers, both apps
+    land.webp      the hills between Kinwat and Mahur in the green of the headers, both apps
     district.webp  the district from straight above, under the counts of the officers' overview
 
     python -m uv run --no-project --with numpy --with pillow --with scipy python scripts/landing/rooms.py <the cache folder of map.py>
@@ -53,10 +53,10 @@ py = (1 - math.asinh(math.tan(math.radians(19.73))) / math.pi) / 2 * 2**zoom * 2
 rows, cols = np.mgrid[0:H, 0:W]
 band = gaussian_filter(map_coordinates(quilt, [py + (rows - H / 2) * SEE, px + (cols - W / 2) * SEE], order=3, mode="nearest"), 3)
 lit = light(band, 0.36)
-blue = blend(rgb("#0C2658"), rgb("#2558AC"), np.clip((lit - 0.12) / 0.72, 0, 1))
-blue = blend(blue, rgb("#9CBDEB"), contours(band, 20, 0.55) * 0.2 + contours(band, 100, 0.8) * 0.28)
+green = blend(rgb("#06291D"), rgb("#17694D"), np.clip((lit - 0.12) / 0.72, 0, 1))
+green = blend(green, rgb("#A3D3BC"), contours(band, 20, 0.55) * 0.2 + contours(band, 100, 0.8) * 0.28)
 for out in (APP / "assets" / "land.webp", ADMIN / "land.webp"):
-    Image.fromarray(blue.clip(0, 255).astype(np.uint8)).save(out, quality=80, method=6)
+    Image.fromarray(green.clip(0, 255).astype(np.uint8)).save(out, quality=80, method=6)
 
 # The district from above, in the colours of the front page
 raw = np.asarray(Image.open(LANDING / "relief.webp").convert("RGB")).astype(int)
@@ -71,8 +71,8 @@ ground = np.zeros((*level.shape, 3)) + rgb("#CFE8DC")
 for low, high, tone in ((0.08, 0.38, "#EFF0DF"), (0.38, 0.7, "#F9DFBF"), (0.7, 1.0, "#F2BFA2")):
     ground = blend(ground, rgb(tone), np.clip((level - low) / (high - low), 0, 1))
 lit = light(level, 95)
-ground = blend(ground * np.array([0.5, 0.6, 0.86]), ground, np.clip(lit / 0.52, 0, 1))
-ground = blend(ground, rgb("#4A6A9E"), contours(metres, 100, 0.6) * 0.16)
+ground = blend(ground * np.array([0.52, 0.66, 0.62]), ground, np.clip(lit / 0.52, 0, 1))
+ground = blend(ground, rgb("#4F6F5E"), contours(metres, 100, 0.6) * 0.16)
 alpha = np.clip(away * 60 + 0.5, 0, 1) * 255
 picture = Image.fromarray(np.dstack([ground, alpha]).clip(0, 255).astype(np.uint8), "RGBA")
 

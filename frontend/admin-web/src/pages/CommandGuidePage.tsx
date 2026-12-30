@@ -69,15 +69,16 @@ const RULES: Array<[string, string]> = [
 
 export function CommandGuidePage({ categoriesCount, departmentsCount, onNavigateTab }: CommandGuidePageProps) {
   return (
-    <div className="max-w-3xl space-y-10">
+    <div className="space-y-8">
       <header className="room">
         <h1 className="page-title">How this works</h1>
         <p className="mt-1 text-sm text-slate-600">Five steps from a new complaint to a confirmed repair.</p>
       </header>
 
-      <ol className="panel divide-y divide-slate-200">
+      <div className="grid items-start gap-x-14 gap-y-10 xl:grid-cols-[minmax(0,1fr)_28rem]">
+      <ol className="divide-y divide-slate-200 border-y border-slate-200">
         {STEPS.map((step, i) => (
-          <li key={step.title} className="flex gap-4 p-6">
+          <li key={step.title} className="flex gap-5 py-6">
             <span className="w-8 shrink-0 text-[2rem] font-bold leading-8 tabular-nums text-brand-600">
               {i + 1}
             </span>
@@ -92,6 +93,7 @@ export function CommandGuidePage({ categoriesCount, departmentsCount, onNavigate
         ))}
       </ol>
 
+      <div className="space-y-9 rounded-lg bg-ground p-8">
       <section>
         <h2 className="section-title">Rules the system always follows</h2>
         <dl className="mt-4 space-y-5">
@@ -114,6 +116,8 @@ export function CommandGuidePage({ categoriesCount, departmentsCount, onNavigate
           See past cases and policies
         </button>
       </section>
+      </div>
+      </div>
     </div>
   );
 }

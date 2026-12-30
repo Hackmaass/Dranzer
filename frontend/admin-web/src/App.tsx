@@ -14,6 +14,7 @@ import {
 } from "./lib/api";
 import { AuthProvider, useAuth } from "./lib/auth";
 import { pagesOf, TAB_TITLES, type AdminTab } from "./lib/pages";
+import { useWide } from "./lib/wide";
 import { exportQueueBriefCsv, isLate, needsOfficerDecision } from "./lib/plainEnglish";
 import { CommandOverviewPage } from "./pages/CommandOverviewPage";
 import { DeskPage } from "./pages/DeskPage";
@@ -295,7 +296,7 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
         const rows = [...document.querySelectorAll<HTMLElement>("[data-case-row]")];
         const at = rows.indexOf(document.activeElement as HTMLElement);
         rows[at < 0 ? 0 : Math.min(rows.length - 1, Math.max(0, at + step))]?.focus();
-      } else if (key === "escape" && document.querySelector('.tab[aria-expanded="true"], .on-plate details[open]')) {
+      } else if (key === "escape" && document.querySelector('.bar details[open]')) {
         return; // Escape closes the open menu first.
       } else if (key === "escape" && readRoute().ticketId) {
         byKey.current = true;
@@ -320,8 +321,19 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
     return at < 0 ? undefined : ids[at + step];
   };
 
+  // Beside the list there is always a complaint. A private one is never opened by itself: somebody may stand behind the officer.
+  const wide = useWide();
+  const quiet = (id: string) => queue.some((g) => g.grievance_id === id && !g.sensitive && !g.identity_hiding);
+  const firstId = wide && activeTab === "queue" && !activeTicketId ? shownIds.find(quiet) : undefined;
+  useEffect(() => {
+    if (!firstId) return;
+    byKey.current = true;
+    window.location.replace(`#/case/${encodeURIComponent(firstId)}`);
+  }, [firstId]);
+
   if (!token) return null;
 
+  const working = activeTab === "queue";
   const stats = {
     needsDecision: queue.filter(needsOfficerDecision).length,
     slaAtRisk: queue.filter(isLate).length,
@@ -335,6 +347,7 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
       categories={categories}
       departments={departments}
       openId={activeTicketId ?? undefined}
+      slim={wide}
       onSelectTicket={(g) => openCase(g.grievance_id)}
       onShown={setShownIds}
     />
@@ -344,6 +357,7 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
     <Layout
       activeTab={activeTab}
       caseOpen={!!activeTicketId}
+      bleed={working || ["overview", "map", "assistant"].includes(activeTab)}
       onSelectTab={handleSelectTab}
       officer={officer}
       stats={stats}
@@ -361,16 +375,15 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
         setQueue([]);
       }}
     >
-      <div className={activeTicketId ? "xl:grid xl:grid-cols-[19rem_minmax(0,1fr)]" : ""}>
-      {/* On a wide screen the list stays beside the case, so the next one is one click away. */}
-      {activeTicketId && (
-        <div className="hidden border-r border-slate-300 bg-white xl:sticky xl:top-0 xl:block xl:h-dvh xl:overflow-y-auto">
-          {list}
+      <div className={working ? "panes" : ""}>
+      {working && (
+        <div className={`pane pane-list ${activeTicketId ? "max-xl:hidden" : ""}`}>
+          {!loaded && loadFailed ? <LoadFailed title="Complaints" what="Complaints" onRetry={() => void loadCore(false)} /> : list}
         </div>
       )}
       <Suspense fallback={<PageSkeleton />}>
       <ViewTransition key={activeTicketId ?? activeTab} default="none" enter="page-new" exit="page-old">
-      <div>
+      <div className={working ? `min-w-0 xl:h-full xl:min-h-0 ${activeTicketId ? "" : "max-xl:hidden"}` : ""}>
       {activeTicketId ? (
         <CaseDetailPage
           grievanceId={activeTicketId}
@@ -390,7 +403,12 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
         />
       ) : (
         <>
-          {!loaded && loadFailed && ["overview", "queue", "teams", "outreach"].includes(activeTab) ? (
+          {working && loaded && !firstId && (
+            <p className="grid h-full place-content-center p-10 text-center text-lg text-slate-600">
+              {shownIds.length ? "These complaints are private. Open one when nobody else can see your screen." : "Choose a complaint from the list."}
+            </p>
+          )}
+          {!loaded && loadFailed && ["overview", "teams", "outreach"].includes(activeTab) ? (
             <LoadFailed title={TAB_TITLES[activeTab]} what="Complaints" onRetry={() => void loadCore(false)} />
           ) : null}
           {activeTab === "overview" && officer.role !== "district_head" && (loaded || !loadFailed) && (
@@ -439,7 +457,6 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
               onOpenTicketId={(id) => openCase(id)}
             />
           )}
-          {activeTab === "queue" && (loaded || !loadFailed) && list}
           {activeTab === "teams" && (loaded || !loadFailed) && (
             <OfficersTeamsPage
               token={token}

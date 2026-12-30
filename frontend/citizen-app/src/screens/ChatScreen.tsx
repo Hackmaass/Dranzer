@@ -23,7 +23,7 @@ import { Icon, type IconName } from "../components/Icon";
 import { ListenButton } from "../components/ListenButton";
 import { Stone, Way } from "../components/Milestone";
 import { Arrive, Voice } from "../components/motion";
-import { KindIcon, Plate } from "../components/Plate";
+import { Band, KindIcon } from "../components/Plate";
 import { Button, Fact, Notice } from "../components/ui";
 import { errorText, PROBLEMS, stageText, TRANSLATIONS, type AppLanguage, type ProblemName, type Strings } from "../i18n/translations";
 import { kindNamed } from "../kinds";
@@ -159,6 +159,27 @@ export function ChatScreen({
   const first = messages?.length === 1 && !outgoing.length && messages[0].from === "helper" && !messages[0].buttons.length ? messages[0] : null;
   const title = first ? first.text.lastIndexOf("?") + 1 || first.text.length : 0;
 
+  const busyMic = talking || seconds !== null;
+  const actions = (big: boolean) => (
+    <>
+      <Action big={big} icon="mic" label={t.speak} main disabled={busyMic} onPress={() => void record()} />
+      <Action
+        big={big}
+        icon="talk"
+        label={t.talk}
+        disabled={busyMic}
+        onPress={() => {
+          reader.stop();
+          talk.start();
+        }}
+      />
+    </>
+  );
+  // A phone's browser offers the camera itself.
+  const photoAction = (big: boolean) => (
+    <Action big={big} icon="camera" label={t.photo} disabled={busyMic} onPress={() => (Platform.OS === "web" ? void pickPhoto(false) : setChoosingPhoto(true))} />
+  );
+
   const problem = note ?? (talk.problem ? t[talk.problem] : reader.silent ? t.noVoice : null);
 
   return (
@@ -174,15 +195,17 @@ export function ChatScreen({
       >
         {!messages ? <ActivityIndicator accessibilityLabel={t.updating} color={color.ink} size="large" /> : null}
         {first ? (
-          <View style={styles.middle}>
-            <View style={styles.hello}>
-              <Text style={styles.helloText}>
-                <Text accessibilityRole="header" style={styles.helloTitle}>{first.text.slice(0, title)}</Text>
-                {`\n${first.text.slice(title).trim()}`}
-              </Text>
-              <ListenButton on={reader.reading === first.id} onPress={() => void reader.read(first.id, first.say || first.text)} t={t} />
+          <Band width={720}>
+            <Text style={styles.helloText}>
+              <Text accessibilityRole="header" style={styles.helloTitle}>{first.text.slice(0, title)}</Text>
+              {`\n${first.text.slice(title).trim()}`}
+            </Text>
+            <View style={styles.bigActions}>
+              {actions(true)}
+              {photoAction(true)}
             </View>
-          </View>
+            <ListenButton on={reader.reading === first.id} onPress={() => void reader.read(first.id, first.say || first.text)} t={t} tint={color.onPaint} />
+          </Band>
         ) : null}
         {(first ? [] : messages)?.map((message, index) => (
           <View key={message.id} onLayout={follows(index)}>
@@ -216,12 +239,10 @@ export function ChatScreen({
                     accessibilityRole="button"
                     accessibilityLabel={label}
                     onPress={() => say({ text: sentence })}
-                    style={({ pressed }) => [styles.tile, pressed && styles.tilePressed]}
+                    style={({ pressed }) => [styles.tile, pressed && styles.pressed]}
                   >
-                    <Plate style={styles.tilePlate}>
-                      <KindIcon icon={name} size={30} tint={color.onPaint} />
-                      <Text style={styles.tileText}>{label}</Text>
-                    </Plate>
+                    <KindIcon icon={name} size={36} />
+                    <Text style={styles.tileText}>{label}</Text>
                   </Pressable>
                 );
               })}
@@ -279,6 +300,7 @@ export function ChatScreen({
           ) : (
             <>
               <View style={styles.row}>
+                {first || text.trim() ? null : photoAction(false)}
                 <TextInput
                   accessibilityLabel={t.typeHere}
                   value={text}
@@ -296,24 +318,9 @@ export function ChatScreen({
                   <Pressable accessibilityRole="button" accessibilityLabel={t.sendVoice} onPress={sendText} style={styles.send}>
                     <Icon name="send" size={24} tint={color.onPaint} />
                   </Pressable>
-                ) : null}
-              </View>
-              <View style={styles.actions}>
-                {/* A phone's browser offers the camera itself. */}
-                <Action
-                  icon="camera"
-                  label={t.photo}
-                  onPress={() => (Platform.OS === "web" ? void pickPhoto(false) : setChoosingPhoto(true))}
-                />
-                <Action icon="mic" label={t.speak} main onPress={() => void record()} />
-                <Action
-                  icon="talk"
-                  label={t.talk}
-                  onPress={() => {
-                    reader.stop();
-                    talk.start();
-                  }}
-                />
+                ) : first ? null : (
+                  actions(false)
+                )}
               </View>
             </>
           )}
@@ -323,16 +330,25 @@ export function ChatScreen({
   );
 }
 
-function Action({ icon, label, onPress, main = false }: { icon: IconName; label: string; onPress: () => void; main?: boolean }) {
+/** Large on the green of the first screen, small beside the text field later. */
+function Action({ icon, label, onPress, big, main = false, disabled }: { icon: IconName; label: string; onPress: () => void; big: boolean; main?: boolean; disabled: boolean }) {
+  const tint = main ? color.ink : big ? color.onPaint : color.paint;
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
+      disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [styles.action, main && styles.actionMain, pressed && (main ? styles.tilePressed : styles.pressed)]}
+      style={({ pressed }) => [
+        styles.action,
+        big && styles.actionBig,
+        main && (big ? styles.mainBig : styles.main),
+        main ? styles.gold : big && styles.outlined,
+        pressed && styles.pushed,
+      ]}
     >
-      <Icon name={icon} size={main ? 32 : 26} tint={main ? color.onPaint : color.paint} />
-      <Text style={[styles.actionText, main && styles.actionTextMain]}>{label}</Text>
+      <Icon name={icon} size={big ? (main ? 48 : 28) : 24} tint={tint} />
+      <Text style={[styles.actionText, big && styles.actionTextBig, main && big && styles.mainText, { color: main ? color.ink : big ? color.onPaint : color.ink }]}>{label}</Text>
     </Pressable>
   );
 }
@@ -489,42 +505,45 @@ const styles = StyleSheet.create({
   bubble: { maxWidth: "88%", borderRadius: 6, paddingHorizontal: 16, paddingVertical: 12, gap: 8 },
   mine: { alignSelf: "flex-end", backgroundColor: color.paint },
   onInk: { color: color.onPaint },
-  theirs: { alignSelf: "flex-start", backgroundColor: color.surface, paddingBottom: 0 },
+  theirs: { alignSelf: "flex-start", backgroundColor: color.tint, paddingBottom: 0 },
   helper: { gap: 12 },
   under: { flexDirection: "row", alignItems: "center", gap: 16 },
   words: { fontFamily: bodyFont, fontSize: 18, lineHeight: 29, color: color.ink },
   photo: { width: 200, height: 150, borderRadius: 4, backgroundColor: color.line },
-  card: { borderRadius: 6, backgroundColor: color.surface, padding: 18, gap: 14 },
+  card: { borderRadius: 6, borderWidth: 1, borderColor: color.line, backgroundColor: color.surface, padding: 18, gap: 14 },
   middle: { width: "100%", maxWidth: 720, alignSelf: "center", paddingHorizontal: 16 },
-  hello: { paddingTop: 20 },
-  helloText: { fontFamily: bodyFont, fontSize: 18, lineHeight: 29, color: color.muted },
-  helloTitle: { fontSize: 32, lineHeight: 42, fontWeight: "700", color: color.ink },
-  under1: { paddingTop: 14, paddingBottom: 20 },
+  helloText: { fontFamily: bodyFont, fontSize: 18, lineHeight: 29, color: color.onRoom },
+  helloTitle: { fontSize: 34, lineHeight: 44, fontWeight: "700", color: color.onPaint },
+  under1: { paddingTop: 20, paddingBottom: 20 },
   beside: { flexDirection: "row", alignItems: "center", gap: 14 },
   cardWords: { flex: 1, gap: 2 },
   common: { gap: 10 },
   tiles: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
-  tile: { flexGrow: 1, flexBasis: "47%" },
-  tilePlate: { flexGrow: 1, minHeight: 88, flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 14, paddingHorizontal: 18 },
-  tilePressed: { opacity: 0.85 },
-  tileText: { flex: 1, fontFamily: bodyFont, fontSize: 18, lineHeight: 24, fontWeight: "600", color: color.onPaint },
-  pressed: { backgroundColor: color.tint },
+  tile: { flexGrow: 1, flexBasis: "30%", minWidth: 104, minHeight: 104, justifyContent: "space-between", gap: 8, padding: 12, borderRadius: 6, backgroundColor: color.tint },
+  tileText: { fontFamily: bodyFont, fontSize: 17, lineHeight: 23, fontWeight: "600", color: color.ink },
+  pressed: { backgroundColor: color.line },
+  pushed: { opacity: 0.8 },
   choices: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   help: { minHeight: 56, borderRadius: 6, backgroundColor: color.red, justifyContent: "center", alignItems: "center", paddingHorizontal: 16, paddingVertical: 8 },
   helpText: { fontFamily: bodyFont, fontSize: 18, lineHeight: 28, fontWeight: "600", color: color.surface, textAlign: "center" },
   pending: { gap: 16 },
   waiting: { flexDirection: "row", alignItems: "center", gap: 8 },
   failed: { gap: 8 },
-  dock: { backgroundColor: color.surface, borderTopWidth: 2, borderTopColor: color.room },
-  bottom: { width: "100%", maxWidth: 720, alignSelf: "center", paddingHorizontal: 16, paddingVertical: 12, gap: 10 },
+  dock: { backgroundColor: color.surface, borderTopWidth: 1, borderTopColor: color.line },
+  bottom: { width: "100%", maxWidth: 720, alignSelf: "center", paddingHorizontal: 16, paddingVertical: 10, gap: 10 },
   row: { flexDirection: "row", alignItems: "center", gap: 8 },
-  input: { flex: 1, maxHeight: 120, fontSize: 18, lineHeight: 26, paddingVertical: 12, outlineColor: color.paint },
+  input: { flex: 1, minWidth: 0, paddingHorizontal: 12, maxHeight: 120, fontSize: 18, lineHeight: 26, paddingVertical: 12, outlineColor: color.paint },
   send: { width: 52, height: 52, borderRadius: 6, backgroundColor: color.paint, alignItems: "center", justifyContent: "center" },
-  actions: { flexDirection: "row", gap: 10 },
-  action: { flex: 1, minHeight: 76, alignItems: "center", justifyContent: "center", gap: 4, paddingHorizontal: 6, borderRadius: 6 },
-  actionMain: { flex: 1.4, backgroundColor: color.paint },
-  actionText: { fontFamily: bodyFont, fontSize: 15, lineHeight: 22, fontWeight: "600", color: color.ink, textAlign: "center" },
-  actionTextMain: { fontSize: 18, lineHeight: 26, color: color.onPaint },
+  bigActions: { flexDirection: "row", flexWrap: "wrap", gap: 10, marginTop: 8 },
+  action: { minWidth: 52, maxWidth: 76, minHeight: 56, alignItems: "center", justifyContent: "center", gap: 2, borderRadius: 6 },
+  actionBig: { flexGrow: 1, flexBasis: "40%", maxWidth: "100%", minHeight: 60, flexDirection: "row", gap: 12, paddingHorizontal: 12 },
+  main: { minWidth: 68, paddingHorizontal: 6 },
+  mainBig: { flexBasis: "100%", minHeight: 100, gap: 18 },
+  gold: { backgroundColor: color.yellow },
+  outlined: { borderWidth: 1, borderColor: "rgba(255, 255, 255, 0.6)", backgroundColor: color.room },
+  actionText: { fontFamily: bodyFont, fontSize: 13, lineHeight: 17, fontWeight: "600", textAlign: "center" },
+  actionTextBig: { flexShrink: 1, fontSize: 17, lineHeight: 24 },
+  mainText: { fontSize: 28, lineHeight: 38, fontWeight: "700" },
   recording: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 56, paddingHorizontal: 6 },
   shrink: { flexShrink: 1 },
   round: { width: 56, height: 56, borderRadius: 28, alignItems: "center", justifyContent: "center", backgroundColor: color.paint },

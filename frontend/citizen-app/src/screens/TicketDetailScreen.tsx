@@ -3,8 +3,8 @@ import { Linking, ScrollView, StyleSheet, Text, TextInput, View } from "react-na
 import { citizenApi, type CategoryItem, type CitizenGrievance, type OpenQuestion } from "../api/client";
 import { AuthenticatedTicketImage } from "../components/AuthenticatedTicketImage";
 import { ListenButton } from "../components/ListenButton";
-import { Stone, stoneWords, Way } from "../components/Milestone";
-import { KindIcon, Plate } from "../components/Plate";
+import { Steps, Stone, stoneWords } from "../components/Milestone";
+import { Band } from "../components/Plate";
 import { Button, Fact, Notice, ReminderNote } from "../components/ui";
 import { useReader } from "../chat/useTalk";
 import { useCitizenAuth } from "../context/CitizenAuthContext";
@@ -19,7 +19,6 @@ import {
   TRANSLATIONS,
   type AppLanguage,
 } from "../i18n/translations";
-import { kindOf } from "../kinds";
 import { color, ui } from "../theme";
 
 interface TicketDetailScreenProps {
@@ -85,9 +84,8 @@ export function TicketDetailScreen({ ticket, language, categories, question, onB
 
   return (
     <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
-      <View style={[ui.page, styles.top]}>
-      <Button kind="quiet" label={t.back} onPress={onBack} style={styles.back} />
-      <Plate style={styles.head}>
+      <Band>
+        <Button kind="quiet" onDark label={t.back} onPress={onBack} style={styles.back} />
         <View style={styles.title}>
           <View style={styles.rim}>
             <Stone stage={stage} due={ticket.due_at} t={t} />
@@ -102,22 +100,11 @@ export function TicketDetailScreen({ ticket, language, categories, question, onB
             <Text style={[ui.small, { color: color.onRoom }]}>{ticket.grievance_id}</Text>
           </View>
         </View>
-      </Plate>
+      </Band>
+      <View style={[ui.page, styles.top]}>
 
-      <View style={[ui.card, { gap: 16 }]}>
-        <View style={styles.title}>
-          <View style={styles.fill}>
-            <Text style={ui.h2}>{status.label}</Text>
-            <Text style={ui.body}>{status.sentence}</Text>
-          </View>
-          <KindIcon icon={kindOf(ticket.category_id)} size={32} />
-        </View>
-        <Way stage={stage} t={t} named />
-        <View>
-          <Fact label={t.targetDate} value={open ? formatDate(ticket.due_at, language) : ""} />
-          <Fact label={t.department} value={department} />
-          <Fact label={t.sentOn} value={formatDate(ticket.created_at, language)} />
-        </View>
+      <Steps stage={stage} t={t} now={status.label}>
+        <Text style={ui.body}>{status.sentence}</Text>
         {(done === "thanks" && stage === "closed") || (done === "reopened" && stage === "reopened") ? <Notice tone="info">{t[done]}</Notice> : null}
         {late ? <Notice tone="attention">{t.late}</Notice> : null}
 
@@ -170,6 +157,11 @@ export function TicketDetailScreen({ ticket, language, categories, question, onB
           }
         />
         {reader.silent ? <Text style={ui.small}>{t.noVoice}</Text> : null}
+      </Steps>
+      <View>
+        <Fact label={t.targetDate} value={open ? formatDate(ticket.due_at, language) : ""} />
+        <Fact label={t.department} value={department} />
+        <Fact label={t.sentOn} value={formatDate(ticket.created_at, language)} />
       </View>
 
       {ticket.resolution_text && (stage === "fixed" || stage === "closed") ? (
@@ -214,11 +206,10 @@ export function TicketDetailScreen({ ticket, language, categories, question, onB
 }
 
 const styles = StyleSheet.create({
-  top: { paddingTop: 8, gap: 14 },
-  /** Without it a blue cap is lost on the blue plate. */
+  top: { paddingTop: 20, gap: 24 },
+  /** Without it a black cap is lost on the green plate. */
   rim: { paddingTop: 2, borderTopLeftRadius: 41, borderTopRightRadius: 41, backgroundColor: color.surface },
-  head: { padding: 22 },
-  back: { alignSelf: "flex-start", marginLeft: -8, marginBottom: -10 },
+  back: { alignSelf: "flex-start", marginLeft: -8 },
   title: { flexDirection: "row", alignItems: "center", gap: 16 },
   fill: { flex: 1 },
   textarea: { minHeight: 96, lineHeight: 26, textAlignVertical: "top" },

@@ -45,7 +45,7 @@ export function StartScreen({
   };
 
   return (
-    <SafeAreaView style={styles.blue}>
+    <SafeAreaView style={styles.frame}>
       <StatusBar style="light" />
       <Landing language={language} onChangeLanguage={onChangeLanguage} categories={categories}>
         <View style={styles.form}>
@@ -136,7 +136,7 @@ export function StartScreen({
 }
 
 const styles = StyleSheet.create({
-  blue: { flex: 1, backgroundColor: color.room },
+  frame: { flex: 1, backgroundColor: color.room },
   form: { width: "100%", maxWidth: 512, alignSelf: "center", padding: 20, gap: 18 },
   code: { fontSize: 20, letterSpacing: 4 },
   links: { flexDirection: "row", justifyContent: "space-between", marginTop: 8 },

@@ -1,14 +1,14 @@
 import React from "react";
-import { StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
+import { Image, StyleSheet, View } from "react-native";
 import { color } from "../theme";
 import { Icon, type IconName } from "./Icon";
 
-/** An enamel plate, as on a street corner: flat blue with a thin white line inside its edge. Words on it are white. */
-export function Plate({ style, children }: { style?: StyleProp<ViewStyle>; children: React.ReactNode }) {
+/** The head of a screen: the green of the bar above it, with the hills of Mahur. Words on it are white. */
+export function Band({ width = 640, children }: { width?: number; children: React.ReactNode }) {
   return (
-    <View style={[styles.plate, style]}>
-      <View aria-hidden style={styles.line} />
-      {children}
+    <View style={styles.band}>
+      <Image aria-hidden source={require("../../assets/land.webp")} resizeMode="cover" style={styles.hills} />
+      <View style={[styles.inside, { maxWidth: width }]}>{children}</View>
     </View>
   );
 }
@@ -23,6 +23,7 @@ export function KindIcon({ icon, size = 26, tint = color.paint }: { icon: IconNa
 }
 
 const styles = StyleSheet.create({
-  plate: { borderRadius: 6, backgroundColor: color.room },
-  line: { position: "absolute", top: 5, right: 5, bottom: 5, left: 5, borderWidth: 1.5, borderColor: "rgba(255, 255, 255, 0.75)", borderRadius: 3, pointerEvents: "none" },
+  band: { backgroundColor: color.room, overflow: "hidden" },
+  hills: { position: "absolute", top: 0, left: 0, width: "100%", height: "100%", opacity: 0.55 },
+  inside: { width: "100%", alignSelf: "center", paddingHorizontal: 16, paddingTop: 12, paddingBottom: 20, gap: 12 },
 });

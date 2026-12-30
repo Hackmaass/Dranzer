@@ -72,7 +72,28 @@ export function RulesPage({ token, onActivated }: { token: string; onActivated: 
         </p>
       </header>
 
-      <section className="panel p-5 sm:p-6" aria-labelledby="rules-now">
+      {outcome && (
+        <div ref={result} tabIndex={-1} role={"good" in outcome ? "status" : "alert"} className="panel overflow-hidden outline-none">
+          {"good" in outcome ? (
+            <p className="bg-emerald-50 p-5 text-emerald-900 sm:px-6">
+              <strong className="font-semibold">
+                {outcome.good.result === "repeated" ? `${outcome.good.version} counted already. Nothing changed.` : `${outcome.good.version} counts now, instead of ${outcome.good.before}.`}
+              </strong>{" "}
+              {outcome.good.result === "activated" &&
+                `${many(outcome.good.cases_checked ?? 0, "open complaint was", "open complaints were")} checked, ${outcome.good.cases_changed ?? 0} changed.${outcome.good.cases_waiting ? ` ${outcome.good.cases_waiting} follow in the next minutes.` : ""}`}
+            </p>
+          ) : (
+            <>
+              <p className="bg-rose-50 p-5 font-semibold text-rose-800 sm:px-6">{outcome.refused}</p>
+              <Faults faults={outcome.faults} />
+            </>
+          )}
+        </div>
+      )}
+
+      <div className="grid items-start gap-x-10 gap-y-8 xl:grid-cols-[minmax(0,1fr)_28rem]">
+      <div className="min-w-0 space-y-10">
+      <section className="rounded-lg bg-ground p-6 sm:p-8" aria-labelledby="rules-now">
         <h2 id="rules-now" className="section-title">Rules {rules.active} count now</h2>
         <p className="mt-1">
           {rules.types} types of complaint, {rules.departments} offices, {many(rules.local_rules, "rule", "rules")} for single talukas and {many(rules.questions.length, "extra question", "extra questions")}.
@@ -96,25 +117,31 @@ export function RulesPage({ token, onActivated }: { token: string; onActivated: 
         <p className="mt-3 text-slate-600">All four files are checked first. If one row is wrong, nothing changes.</p>
       </section>
 
-      {outcome && (
-        <div ref={result} tabIndex={-1} role={"good" in outcome ? "status" : "alert"} className="panel overflow-hidden outline-none">
-          {"good" in outcome ? (
-            <p className="bg-emerald-50 p-5 text-emerald-900 sm:px-6">
-              <strong className="font-semibold">
-                {outcome.good.result === "repeated" ? `${outcome.good.version} counted already. Nothing changed.` : `${outcome.good.version} counts now, instead of ${outcome.good.before}.`}
-              </strong>{" "}
-              {outcome.good.result === "activated" &&
-                `${many(outcome.good.cases_checked ?? 0, "open complaint was", "open complaints were")} checked, ${outcome.good.cases_changed ?? 0} changed.${outcome.good.cases_waiting ? ` ${outcome.good.cases_waiting} follow in the next minutes.` : ""}`}
-            </p>
-          ) : (
-            <>
-              <p className="bg-rose-50 p-5 font-semibold text-rose-800 sm:px-6">{outcome.refused}</p>
-              <Faults faults={outcome.faults} />
-            </>
-          )}
-        </div>
-      )}
-
+      <section aria-labelledby="rules-log">
+        <h2 id="rules-log" className="section-title">Every try</h2>
+        {log.length === 0 ? (
+          <p className="mt-1 text-slate-600">The rules were never changed.</p>
+        ) : (
+          <ol className="@container panel mt-4 divide-y divide-slate-200">
+            {log.map((entry, n) => (
+              <li key={`${entry.at}-${n}`} className="record">
+                <span className="text-slate-600">{formatTime(entry.at)}</span>
+                <div>
+                  <p>{entry.result === "activated" ? `${entry.version} counts` : entry.result === "repeated" ? `${entry.version} counted already` : `${entry.version} was refused, ${entry.active} stayed`}</p>
+                  {!!entry.faults?.length && (
+                    <details className="mt-1">
+                      <summary className="cursor-pointer font-semibold underline underline-offset-4">{many(entry.faults.length, "mistake", "mistakes")}</summary>
+                      <Faults faults={entry.faults} />
+                    </details>
+                  )}
+                </div>
+                <span className="text-slate-600">{entry.by}</span>
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
+      </div>
       <section className="panel divide-y divide-slate-200" aria-label="More about the rules">
         <Disclosure title="Upload new rules" note="Four files">
           <form className="space-y-4" onSubmit={upload}>
@@ -156,30 +183,7 @@ export function RulesPage({ token, onActivated }: { token: string; onActivated: 
         )}
       </section>
 
-      <section aria-labelledby="rules-log">
-        <h2 id="rules-log" className="section-title">Every try</h2>
-        {log.length === 0 ? (
-          <p className="mt-1 text-slate-600">The rules were never changed.</p>
-        ) : (
-          <ol className="@container panel mt-4 divide-y divide-slate-200">
-            {log.map((entry, n) => (
-              <li key={`${entry.at}-${n}`} className="record">
-                <span className="text-slate-600">{formatTime(entry.at)}</span>
-                <div>
-                  <p>{entry.result === "activated" ? `${entry.version} counts` : entry.result === "repeated" ? `${entry.version} counted already` : `${entry.version} was refused, ${entry.active} stayed`}</p>
-                  {!!entry.faults?.length && (
-                    <details className="mt-1">
-                      <summary className="cursor-pointer font-semibold underline underline-offset-4">{many(entry.faults.length, "mistake", "mistakes")}</summary>
-                      <Faults faults={entry.faults} />
-                    </details>
-                  )}
-                </div>
-                <span className="text-slate-600">{entry.by}</span>
-              </li>
-            ))}
-          </ol>
-        )}
-      </section>
+      </div>
     </div>
   );
 }

@@ -132,43 +132,15 @@ export function SlaAlertsPage({
         </div>
       )}
 
-      {data.supervisor && data.supervisor.length > 0 && (
-        <section>
-          <h2 className="section-title">Waiting for the supervisor ({data.supervisor.length})</h2>
-          <ul className="panel mt-4 max-h-96 divide-y divide-slate-200 overflow-y-auto">
-            {data.supervisor.map((a) => (
-              <li key={a.alert_id} className="flex items-center justify-between gap-4 px-6 py-3 text-sm">
-                <span>
-                  <button
-                    type="button"
-                    className="record-link"
-                    onClick={() => onOpenCaseId(a.grievance_id)}
-                  >
-                    {a.grievance_id}
-                  </button>{" "}
-                  {a.level === "BREACHED" ? "is past its deadline" : "is close to its deadline or was reopened"}
-                </span>
-                <button
-                  type="button"
-                  className="btn"
-                  aria-label={`Mark the alert for ${a.grievance_id} as seen`}
-                  onClick={() => void act(() => api.acknowledgeAlert(token, a.alert_id).then(() => "Marked as seen."))}
-                >
-                  Seen
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
+      <div className="grid items-start gap-x-12 gap-y-10 xl:grid-cols-[minmax(0,1fr)_23rem]">
+      <div className="min-w-0 space-y-10">
       {data.alerts.length === 0 ? (
         <div className="panel p-6">
           <p className="font-semibold">Nothing is running late</p>
           <p className="mt-1 text-sm text-slate-600">Deadlines are checked automatically in the background.</p>
         </div>
       ) : (
-        <div className="panel @container divide-y divide-slate-200 overflow-hidden">
+        <div className="rows @container divide-y divide-slate-200">
           <CaseColumns />
           {data.alerts.map((g) => (
             <CaseRow
@@ -239,30 +211,6 @@ export function SlaAlertsPage({
         )}
       </section>
 
-      <section>
-        <h2 className="section-title">Problems that often run late</h2>
-        <p className="mt-1 text-sm text-slate-600">How many past complaints ended after the deadline, and how long they took.</p>
-        <ul className="panel mt-4 divide-y divide-slate-200">
-          {slowest.map(([id, s]) => (
-            <li key={id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-2 px-6 py-3 text-sm sm:grid-cols-[minmax(0,1fr)_12rem_4rem]">
-              <span>
-                <span className="block font-medium">{catMap.get(id)?.subcategory || id}</span>
-                <span className="block text-xs text-slate-600">
-                  {s.avg_resolution_days} days on average{catMap.get(id) && `, the limit is ${catMap.get(id)!.sla_days}`}
-                </span>
-              </span>
-              <span className="order-last col-span-2 h-2 rounded bg-slate-100 sm:order-none sm:col-span-1" aria-hidden="true">
-                <span
-                  className="block h-2 rounded bg-brand-500"
-                  style={{ width: `${Math.round(s.breach_rate * 100)}%` }}
-                />
-              </span>
-              <span className="text-right font-semibold tabular-nums">{Math.round(s.breach_rate * 100)}%</span>
-            </li>
-          ))}
-        </ul>
-      </section>
-
       <div className="space-y-4">
         <details className="disclosure panel">
           <summary>Work orders to departments ({data.workOrders.length})</summary>
@@ -298,6 +246,64 @@ export function SlaAlertsPage({
             }))}
           />
         </details>
+      </div>
+      </div>
+      <aside className="min-w-0 space-y-10">
+      {data.supervisor && data.supervisor.length > 0 && (
+        <section>
+          <h2 className="section-title">Waiting for the supervisor ({data.supervisor.length})</h2>
+          <ul className="mt-3 max-h-96 divide-y divide-slate-200 overflow-y-auto">
+            {data.supervisor.map((a) => (
+              <li key={a.alert_id} className="flex items-center justify-between gap-4 py-3 text-sm">
+                <span>
+                  <button
+                    type="button"
+                    className="record-link"
+                    onClick={() => onOpenCaseId(a.grievance_id)}
+                  >
+                    {a.grievance_id}
+                  </button>{" "}
+                  {a.level === "BREACHED" ? "is past its deadline" : "is close to its deadline or was reopened"}
+                </span>
+                <button
+                  type="button"
+                  className="btn"
+                  aria-label={`Mark the alert for ${a.grievance_id} as seen`}
+                  onClick={() => void act(() => api.acknowledgeAlert(token, a.alert_id).then(() => "Marked as seen."))}
+                >
+                  Seen
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <section>
+        <h2 className="section-title">Problems that often run late</h2>
+        <p className="mt-1 text-sm text-slate-600">How many past complaints ended after the deadline, and how long they took.</p>
+        <ul className="mt-3 divide-y divide-slate-200">
+          {slowest.map(([id, s]) => (
+            <li key={id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-2 py-3 text-sm">
+              <span>
+                <span className="block font-medium">{catMap.get(id)?.subcategory || id}</span>
+                <span className="block text-xs text-slate-600">
+                  {s.avg_resolution_days} days on average{catMap.get(id) && `, the limit is ${catMap.get(id)!.sla_days}`}
+                </span>
+              </span>
+              <span className="order-last col-span-2 h-2 bg-slate-200" aria-hidden="true">
+                <span
+                  className="block h-2 bg-rose-600"
+                  style={{ width: `${Math.round(s.breach_rate * 100)}%` }}
+                />
+              </span>
+              <span className="text-right font-semibold tabular-nums">{Math.round(s.breach_rate * 100)}%</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      </aside>
       </div>
     </div>
   );

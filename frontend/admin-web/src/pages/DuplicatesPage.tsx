@@ -99,8 +99,8 @@ export function DuplicatesPage({
         groups?.map((group) => {
           const waiting = group.status === "SUGGESTED";
           return (
-            <section key={group.group_id} className="panel overflow-hidden">
-              <div className="flex flex-wrap items-start justify-between gap-4 p-6">
+            <section key={group.group_id} className="border-t-2 border-slate-900">
+              <div className="flex flex-wrap items-start justify-between gap-4 py-5">
                 <div>
                   <h2 className="section-title">
                     {catMap.get(group.category_id)?.subcategory || group.category_id}
@@ -139,35 +139,34 @@ export function DuplicatesPage({
                   )}
                 </div>
               </div>
-              <div className="divide-y divide-slate-200 border-t border-slate-200">
+              {/* Side by side, because the question is whether they are the same. */}
+              <div className="grid gap-4 sm:grid-cols-[repeat(auto-fit,minmax(17rem,1fr))]">
                 {group.tickets.map((ticket) => {
                   const status = formatStatusBadge(ticket.status);
                   return (
-                    <div key={ticket.grievance_id} className="sm:flex sm:items-center sm:gap-2 sm:pr-4">
-                    <button
-                      type="button"
-                      data-case-row
-                      className="case-row max-sm:grid-cols-1"
-                      onClick={() => onSelectTicketId(ticket.grievance_id)}
-                    >
-                      <span className="min-w-0">
-                        <span className="block text-sm">{ticket.ai_summary}</span>
-                        <span className="block text-xs text-slate-600">
-                          {ticket.grievance_id}, {formatDay(ticket.created_at)}
+                    <article key={ticket.grievance_id} className="flex flex-col rounded-lg bg-ground p-5">
+                      <p className="flex items-center justify-between gap-3 text-sm">
+                        <span>
+                          <strong className="font-semibold">{ticket.grievance_id}</strong>, {formatDay(ticket.created_at)}
                         </span>
-                      </span>
-                      <span className={`tag justify-self-start ${status.className}`}>{status.label}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="btn shrink-0 max-sm:mb-4 max-sm:ml-6"
-                      aria-label={`Not this one: ${ticket.grievance_id}`}
-                      disabled={busyId === group.group_id}
-                      onClick={() => void takeOut(group, ticket.grievance_id)}
-                    >
-                      Not this one
-                    </button>
-                    </div>
+                        <span className={`tag ${status.className}`}>{status.label}</span>
+                      </p>
+                      <p className="mb-5 mt-3 text-lg">{ticket.ai_summary}</p>
+                      <div className="mt-auto flex flex-wrap gap-2">
+                        <button type="button" data-case-row className="btn" onClick={() => onSelectTicketId(ticket.grievance_id)}>
+                          Read it
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-quiet"
+                          aria-label={`Not this one: ${ticket.grievance_id}`}
+                          disabled={busyId === group.group_id}
+                          onClick={() => void takeOut(group, ticket.grievance_id)}
+                        >
+                          Not this one
+                        </button>
+                      </div>
+                    </article>
                   );
                 })}
               </div>

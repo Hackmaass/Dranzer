@@ -239,7 +239,7 @@ export function OutreachHubPage({
       </section>
 
       {/* Main Split: Select Case + Calling Agent Studio */}
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-5">
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[22rem_minmax(0,1fr)]">
         {/* Left: Case Selector List */}
         <section className="panel p-4 space-y-3">
           <div className="flex items-center justify-between">
@@ -322,7 +322,7 @@ export function OutreachHubPage({
         </section>
 
         {/* Right: Autonomous Calling Agent & Dispatch Controls */}
-        <section className="panel xl:col-span-2 p-5 space-y-5">
+        <section className="panel p-5 space-y-5">
           {previewFailed && selectedTicket ? (
             <LoadFailed what="The message" onRetry={() => setPreviewAttempt((n) => n + 1)} />
           ) : !selectedTicket || !voicePreview ? (

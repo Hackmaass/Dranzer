@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { DistrictCharts } from "../components/DistrictCharts";
+import { DistrictMap } from "../components/DistrictMap";
 import type { AdminTab } from "../lib/pages";
-import { CaseColumns, CaseRow, CaseRowsSkeleton, Road } from "../components/ui";
+import { NextUp } from "../components/NextUp";
+import { Road } from "../components/ui";
 import { api, type Category, type CommandAnalytics, type Department, type Grievance } from "../lib/api";
 import { isAutoRouted, isDone, isLate, needsOfficerDecision } from "../lib/plainEnglish";
 import { VIEWS } from "./QueuePage";
@@ -53,59 +55,81 @@ export function CommandOverviewPage({
   const late = open.filter(isLate).length;
   const autoRouted = queue.filter(isAutoRouted).length;
 
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [lit, setLit] = useState<string | null>(null);
+  const here = chosen ? waiting.filter((g) => g.broad_location_taluka === chosen) : waiting;
+
   return (
-    <div className="space-y-5 sm:space-y-6">
-      <header className="room flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
-        <div>
-          <h1 className="page-title">
+    <>
+      <div className="today">
+        <header className="today-head">
+          <h1 className="text-[2.25rem] font-bold leading-[1.1] tracking-[-0.03em]">
             {loading
               ? "Checking complaints"
               : waiting.length === 0
                 ? "Nothing is waiting for you"
                 : `${waiting.length} complaint${waiting.length === 1 ? "" : "s"} waiting for you`}
           </h1>
-          <p className="mt-1.5 min-h-6 text-sm">
+          <p className="mt-3 min-h-6 text-base">
             {!loading && (
               <>
                 {critical > 0 && <strong className="font-bold text-rose-700">{critical} critical. </strong>}
                 {disputed > 0 && <strong className="font-bold text-amber-800">{disputed} reopened by the citizen. </strong>}
-                {autoRouted > 0 && `${autoRouted} sent to departments automatically.`}
+                {late > 0 && (
+                  <button type="button" className="mr-1 min-h-6 font-semibold underline underline-offset-4" onClick={() => onOpenFilteredQueue({ view: "late" })}>
+                    {late} late or may run late.
+                  </button>
+                )}
               </>
             )}
           </p>
-        </div>
-        {waiting[0] && (
-          <button type="button" className="btn btn-primary min-h-12 px-6 text-base max-sm:w-full" onClick={() => onSelectTicket(waiting[0])}>
-            Open the most urgent one
-          </button>
-        )}
-      </header>
-
-      {!loading && queue.length > 0 && (
-        <section aria-label="Complaints by state">
-          {/* Each complaint is in one part only, so the line is all of them. Late ones are in the first two parts. */}
-          <div className="state-line">
-            {VIEWS.filter((v) => ["waiting", "working", "done"].includes(v.id)).map((v) => {
-              const n = queue.filter(v.test).length;
-              return (
-                <button key={v.id} type="button" className="state-part" data-paint={v.id} style={{ "--n": n } as CSSProperties} onClick={() => onOpenFilteredQueue({ view: v.id })}>
-                  <b className="block text-[2rem] leading-9 tabular-nums">{n}</b>
-                  <span className="block text-sm font-medium">{v.label}</span>
-                </button>
-              );
-            })}
-          </div>
-          {late > 0 && (
-            <p className="mt-2 text-sm">
-              <strong className="font-bold text-rose-700">{late} of the {open.length} open ones</strong> {late === 1 ? "is" : "are"} late or may run late.{" "}
-              <button type="button" className="min-h-8 font-semibold underline underline-offset-4" onClick={() => onOpenFilteredQueue({ view: "late" })}>
-                See {late === 1 ? "it" : "them"}
-              </button>
-            </p>
+          {!loading && queue.length > 0 && (
+            /* Each complaint is in one of these only. The paint is the key of the map as well. */
+            <ul className="mt-6 max-w-xs">
+              {VIEWS.filter((v) => ["waiting", "working", "done"].includes(v.id)).map((v) => (
+                <li key={v.id}>
+                  <button type="button" className="tally" onClick={() => onOpenFilteredQueue({ view: v.id })}>
+                    <span className="tally-paint" data-paint={v.id} aria-hidden="true" />
+                    <span>{v.label}</span>
+                    <b>{queue.filter(v.test).length}</b>
+                  </button>
+                </li>
+              ))}
+            </ul>
           )}
-        </section>
-      )}
+          {autoRouted > 0 && <p className="mt-4 max-w-xs text-sm text-slate-600">{autoRouted} went to departments automatically, by the official rules.</p>}
+        </header>
 
+        <section className="today-map" aria-label="Where they are">
+          <DistrictMap open={open} lit={lit} chosen={chosen} onChoose={setChosen} />
+          <p className="absolute bottom-4 right-5 flex min-h-11 items-center gap-4 text-sm" role="status">
+            {chosen && (
+              <>
+                <span>
+                  <strong className="font-bold">{chosen}</strong>, {here.length} waiting for you
+                </span>
+                <button type="button" className="btn" onClick={() => setChosen(null)}>
+                  Show the whole district
+                </button>
+              </>
+            )}
+          </p>
+        </section>
+
+        <NextUp
+          key={chosen ?? ""}
+          cases={here}
+          loading={loading}
+          empty={chosen ? "The open complaints here are being worked on." : "New complaints appear here on their own, most urgent first."}
+          categories={catMap}
+          departments={deptMap}
+          onOpen={onSelectTicket}
+          onPoint={(g) => setLit(g?.broad_location_taluka ?? null)}
+          onAll={() => onOpenFilteredQueue(chosen ? { search: chosen, view: "waiting" } : { view: "waiting" })}
+        />
+      </div>
+
+      <div className="sheet space-y-14 py-12">
       {open.length > 0 && (
         <Road
           cases={open}
@@ -115,32 +139,6 @@ export function CommandOverviewPage({
         />
       )}
 
-      <section className="panel @container overflow-hidden" aria-label="Most urgent complaints">
-        {loading ? (
-          <CaseRowsSkeleton />
-        ) : waiting.length === 0 ? (
-          <p className="px-6 py-10 text-sm text-slate-600">New complaints appear here on their own, most urgent first.</p>
-        ) : (
-          <div className="divide-y divide-slate-200">
-            <CaseColumns />
-            {waiting.slice(0, 6).map((g) => (
-              <CaseRow
-                key={g.grievance_id}
-                ticket={g}
-                category={catMap.get(g.category_id)}
-                department={deptMap.get(g.department_id)}
-                onOpen={() => onSelectTicket(g)}
-              />
-            ))}
-          </div>
-        )}
-        <div className="border-t border-slate-200 px-4 py-2">
-          <button type="button" className="btn btn-quiet" onClick={() => onOpenFilteredQueue({})}>
-            See all {queue.length || ""} complaints
-          </button>
-        </div>
-      </section>
-
       {analytics && (
         <DistrictCharts
           analytics={analytics}
@@ -149,6 +147,7 @@ export function CommandOverviewPage({
           onSeeDelays={() => onNavigateTab("sla")}
         />
       )}
-    </div>
+      </div>
+    </>
   );
 }

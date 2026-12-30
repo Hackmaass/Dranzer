@@ -1,60 +1,30 @@
-import { useDistrict } from "../lib/district";
-import {
-  AlertTriangle,
-  BookOpen,
-  Bot,
-  ChevronDown,
-  Compass,
-  CopyCheck,
-  Database,
-  FlaskConical,
-  Stamp,
-  KeyRound,
-  LayoutList,
-  MapPin,
-  Menu,
-  PhoneCall,
-  Scale,
-  ShieldCheck,
-  Users,
-} from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Building2, ChevronDown, LayoutList, Map as MapIcon, MessageCircleQuestion, Sun } from "lucide-react";
+import { useEffect, useRef, type ReactNode } from "react";
 import type { LiveStreamStatus, Officer } from "../lib/api";
+import { useDistrict } from "../lib/district";
 import { pagesOf, titleOf, type AdminTab } from "../lib/pages";
 
-/** Every day: first in the plate at the side. */
-const DAILY: Array<{ id: AdminTab; icon: typeof LayoutList; count?: keyof LayoutProps["stats"] }> = [
-  { id: "overview", icon: Compass },
-  { id: "queue", icon: LayoutList, count: "needsDecision" },
-  { id: "duplicates", icon: CopyCheck, count: "clusters" },
-  { id: "sla", icon: AlertTriangle, count: "slaAtRisk" },
-  { id: "teams", icon: Users },
-  { id: "map", icon: MapPin },
-];
+interface Area {
+  label: string;
+  icon: typeof Sun;
+  pages: AdminTab[];
+}
 
-/** Now and then: below them. */
-const TOOLS: Array<{ id: AdminTab; icon: typeof LayoutList }> = [
-  { id: "assistant", icon: Bot },
-  { id: "outreach", icon: PhoneCall },
-  { id: "logins", icon: KeyRound },
-  { id: "rules", icon: Scale },
-  { id: "history", icon: Database },
-  { id: "audit", icon: ShieldCheck },
-  { id: "proof", icon: Stamp },
-  { id: "drill", icon: FlaskConical },
-  { id: "guide", icon: BookOpen },
+/** Five places to be. The pages of a place are the tabs below the bar. */
+const AREAS: Area[] = [
+  { label: "Today", icon: Sun, pages: ["overview"] },
+  { label: "Complaints", icon: LayoutList, pages: ["queue", "sla", "duplicates"] },
+  { label: "District", icon: MapIcon, pages: ["map", "teams", "outreach"] },
+  { label: "Office", icon: Building2, pages: ["logins", "rules", "history", "audit", "proof", "drill", "guide"] },
+  { label: "Assistant", icon: MessageCircleQuestion, pages: ["assistant"] },
 ];
-
-/** On a phone these pages stand under the thumb; all others are under "More". */
-const TABS: Array<{ id: AdminTab; label: string }> = [
-  { id: "overview", label: "Home" },
-  { id: "queue", label: "Complaints" },
-  { id: "sla", label: "Delays" },
-];
+const COUNTED: Partial<Record<AdminTab, keyof LayoutProps["stats"]>> = { sla: "slaAtRisk", duplicates: "clusters" };
 
 interface LayoutProps {
   activeTab: AdminTab;
-  /** A case is open: it takes the whole width, and on a phone its decision takes the place of the tabs. */
+  /** The page brings its own edges: the first page, and the complaints with their panes. */
+  bleed: boolean;
+  /** On a phone the decision about the open case takes the place of the tabs. */
   caseOpen: boolean;
   onSelectTab: (tab: AdminTab) => void;
   officer: Officer;
@@ -73,6 +43,7 @@ interface LayoutProps {
 
 export function Layout({
   activeTab,
+  bleed,
   caseOpen,
   onSelectTab,
   officer,
@@ -89,16 +60,13 @@ export function Layout({
   children,
 }: LayoutProps) {
   const district = useDistrict();
-  const [menuOpen, setMenuOpen] = useState(false);
   const accountRef = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     const closeAccount = (event: MouseEvent) => {
       if (!accountRef.current?.contains(event.target as Node)) accountRef.current?.removeAttribute("open");
     };
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      accountRef.current?.removeAttribute("open");
-      setMenuOpen(false);
+      if (event.key === "Escape") accountRef.current?.removeAttribute("open");
     };
     document.addEventListener("click", closeAccount);
     document.addEventListener("keydown", onKey);
@@ -108,22 +76,35 @@ export function Layout({
     };
   }, []);
 
-  const pages = pagesOf(officer);
-  const daily = DAILY.filter((item) => pages.includes(item.id));
-  const tools = TOOLS.filter((item) => pages.includes(item.id));
-  const tabs = TABS.filter((tab) => pages.includes(tab.id));
+  const allowed = pagesOf(officer);
+  const areas = AREAS.map((area) => ({ ...area, pages: area.pages.filter((page) => allowed.includes(page)) }))
+    .filter((area) => area.pages.length > 0)
+    // A place with one page has the name of that page.
+    .map((area) => (area.pages.length === 1 && !["Today", "Assistant"].includes(area.label) ? { ...area, label: titleOf(area.pages[0], officer) } : area));
+  const here = areas.find((area) => area.pages.includes(activeTab)) ?? areas[0];
 
-  const open = (id: AdminTab) => {
-    setMenuOpen(false);
-    onSelectTab(id);
-  };
+  // The open tab is in sight, also when the row is longer than the phone.
+  const tabsRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const tab = tabsRef.current?.querySelector<HTMLElement>("[aria-current]");
+    if (tab) tabsRef.current!.scrollLeft = tab.offsetLeft - 48;
+  }, [activeTab]);
+
   const accountAction = (action: () => void) => () => {
     accountRef.current?.removeAttribute("open");
     action();
   };
 
+  const areaButton = (area: Area, className: string) => (
+    <button key={area.label} type="button" className={className} aria-current={area === here ? "page" : undefined} onClick={() => onSelectTab(area.pages[0])}>
+      <area.icon className="size-5 lg:hidden" aria-hidden="true" />
+      <span>{area.label}</span>
+      {area.pages.includes("queue") && stats.needsDecision > 0 && <b>{stats.needsDecision}</b>}
+    </button>
+  );
+
   return (
-    <div className="min-h-dvh">
+    <div className="min-h-dvh" data-tabs={here.pages.length > 1 || undefined} data-case={caseOpen || undefined}>
       <a
         href="#main"
         onClick={(event) => {
@@ -135,58 +116,41 @@ export function Layout({
         Skip to content
       </a>
 
-      <header className="shell on-plate z-[1050] max-lg:sticky max-lg:top-0 max-lg:flex max-lg:h-14 max-lg:items-center max-lg:justify-between max-lg:px-4">
-        <button type="button" className="flex min-w-0 items-center gap-3 text-left lg:px-6 lg:pb-1 lg:pt-6" onClick={() => open("overview")}>
-          <img src={`${import.meta.env.BASE_URL}logo.svg`} alt="" width={32} height={38} className="max-lg:h-8 max-lg:w-auto" />
-          <span className="min-w-0">
-            <span className="block text-xl font-bold leading-6">Takrarsathi</span>
-            <span className="block truncate text-xs leading-4 text-[#dce7f7]">{district && `${district.name.en} district`}</span>
+      <header className="bar on-plate">
+        <button type="button" className="flex min-w-0 items-center gap-2.5 text-left" onClick={() => onSelectTab("overview")}>
+          <img src={`${import.meta.env.BASE_URL}logo.svg`} alt="" width={27} height={32} />
+          <span className="min-w-0 leading-5">
+            <span className="block text-lg font-bold leading-5">Takrarsathi</span>
+            <span className="block truncate text-xs leading-4 text-[#d5e8dd]">{district && `${district.name.en} district`}</span>
           </span>
         </button>
 
-        {menuOpen && <button type="button" tabIndex={-1} aria-label="Close the pages" className="fixed inset-0 z-[1] cursor-default bg-brand-950/50 lg:hidden" onClick={() => setMenuOpen(false)} />}
-        <div id="officer-nav" className={menuOpen ? "page-in" : "max-lg:hidden"}>
-          <nav aria-label="Pages">
-            <h2>Every day</h2>
-            {daily.map(({ id, icon: Icon, count: counted }) => {
-              const count = counted && stats[counted];
-              return (
-                <button key={id} type="button" className="nav-item" aria-current={activeTab === id ? "page" : undefined} onClick={() => open(id)}>
-                  <Icon className="size-[1.125rem] shrink-0" aria-hidden="true" />
-                  {titleOf(id, officer)}
-                  {!!count && <b data-waits={id === "queue" || undefined}>{count}</b>}
-                </button>
-              );
-            })}
-          </nav>
-          <nav aria-label="Tools">
-            <h2>Now and then</h2>
-            {tools.map(({ id, icon: Icon }) => (
-              <button key={id} type="button" className="nav-item" aria-current={activeTab === id ? "page" : undefined} onClick={() => open(id)}>
-                <Icon className="size-[1.125rem] shrink-0" aria-hidden="true" />
-                {titleOf(id, officer)}
-              </button>
-            ))}
-          </nav>
-        </div>
+        <nav id="officer-nav" aria-label="Places" className="flex h-full gap-1 max-lg:hidden">
+          {areas.map((area) => areaButton(area, "area"))}
+        </nav>
 
-        <div className="flex shrink-0 items-center gap-3 lg:flex-col-reverse lg:items-stretch lg:gap-0 lg:border-t lg:border-white/25 lg:p-3">
+        <div className="ml-auto flex shrink-0 items-center gap-1">
           {/* The lists follow by themselves. Only a lost line needs a button. */}
-          <span role="status" className={`flex items-center gap-2 text-xs text-[#dce7f7] lg:px-3 lg:pb-1 ${liveStatus === "live" ? "max-lg:sr-only" : ""}`}>
+          <span role="status" className={`flex items-center gap-2 text-xs text-[#d5e8dd] ${liveStatus === "live" ? "max-xl:sr-only" : ""}`}>
             <span className={`size-2 rounded-full ${liveStatus === "live" ? "bg-emerald-300" : "bg-amber-400"}`} aria-hidden="true" />
-            {liveStatus === "live" ? "Lists are up to date" : liveStatus === "connecting" ? "Connecting" : "No connection"}
+            {liveStatus === "live" ? "Up to date" : liveStatus === "connecting" ? "Connecting" : "No connection"}
             {liveStatus === "reconnecting" && (
               <button type="button" className="min-h-8 font-semibold text-white underline underline-offset-4" onClick={onRefresh} disabled={refreshing}>
                 Try now
               </button>
             )}
           </span>
+          {allowed.includes("assistant") && (
+            <button type="button" className="grid size-11 place-items-center lg:hidden" aria-label="Assistant" aria-current={activeTab === "assistant" ? "page" : undefined} onClick={() => onSelectTab("assistant")}>
+              <MessageCircleQuestion className="size-5" aria-hidden="true" />
+            </button>
+          )}
           <details ref={accountRef} className="relative">
-            <summary className="flex min-h-11 list-none items-center gap-2 rounded-sm text-sm font-semibold hover:bg-white/10 lg:px-3 [&::-webkit-details-marker]:hidden">
-              <span className="max-w-36 truncate lg:max-w-none lg:flex-1">{officer.full_name}</span>
-              <ChevronDown className="size-4 shrink-0 lg:rotate-180" aria-hidden="true" />
+            <summary className="flex min-h-11 list-none items-center gap-2 rounded-sm px-2 text-sm font-semibold hover:bg-white/10 lg:px-3 [&::-webkit-details-marker]:hidden">
+              <span className="max-w-24 truncate sm:max-w-56">{officer.full_name}</span>
+              <ChevronDown className="size-4 shrink-0" aria-hidden="true" />
             </summary>
-            <div className="absolute right-0 z-10 mt-2 w-64 rounded-lg bg-white p-2 text-slate-900 shadow-(--shadow-float) [&_:focus-visible]:!outline-brand-600 lg:bottom-full lg:left-0 lg:right-auto lg:mb-2 lg:mt-0">
+            <div className="absolute right-0 z-10 mt-2 w-64 rounded-lg bg-white p-2 text-slate-900 shadow-(--shadow-float) [&_:focus-visible]:!outline-brand-600">
               <p className="border-b border-slate-200 px-3 pb-3 pt-1 text-sm">
                 <span className="block font-semibold">{officer.role_title}</span>
                 <span className="block text-slate-600">
@@ -198,13 +162,7 @@ export function Layout({
                 { label: "Download all cases (CSV)", action: onExportCsv },
                 { label: "Keyboard shortcuts", action: onShowShortcuts },
                 ...(officer.may.includes("supervise")
-                  ? [
-                      {
-                        label: runningDemo ? "Creating demo cases" : "Create demo cases",
-                        action: onRunDemo,
-                        disabled: runningDemo,
-                      },
-                    ]
+                  ? [{ label: runningDemo ? "Creating demo cases" : "Create demo cases", action: onRunDemo, disabled: runningDemo }]
                   : []),
                 { label: "Change my password", action: onChangePassword },
                 { label: "Log out", action: onSignOut },
@@ -224,40 +182,28 @@ export function Layout({
         </div>
       </header>
 
-      <main
-        id="main"
-        tabIndex={-1}
-        className={`min-w-0 outline-none lg:pl-[15.5rem] ${caseOpen ? "" : "px-4 pb-28 pt-5 lg:pb-16 lg:pt-8"}`}
-      >
-        {caseOpen ? children : <div className="mx-auto max-w-[88rem] lg:px-8">{children}</div>}
-      </main>
-
-      {(!caseOpen || menuOpen) && (
-        <div className="dock on-plate z-[1060] lg:hidden" role="group" aria-label="Pages">
-          {tabs.map(({ id, label }) => {
-            const { icon: Icon, count: counted } = DAILY.find((item) => item.id === id)!;
-            const count = counted ? stats[counted] : 0;
+      {here.pages.length > 1 && (
+        <nav ref={tabsRef} id="area-nav" aria-label={here.label} className={`tabs ${caseOpen ? "max-xl:hidden" : ""}`}>
+          {here.pages.map((page) => {
+            const counted = COUNTED[page];
             return (
-              <button key={id} type="button" className="tab" aria-current={!menuOpen && activeTab === id ? "page" : undefined} onClick={() => open(id)}>
-                <span className="relative">
-                  <Icon className="size-5" aria-hidden="true" />
-                  {count > 0 && (
-                    <span className={`absolute left-3 -top-1.5 min-w-4.5 rounded-sm px-1 text-center text-[0.75rem] font-bold leading-4.5 ${id === "queue" ? "bg-amber-400 text-slate-900" : "bg-white text-slate-900"}`}>
-                      {count}
-                    </span>
-                  )}
-                </span>
-                {label}
+              <button key={page} type="button" className="choice" aria-current={page === activeTab ? "page" : undefined} onClick={() => onSelectTab(page)}>
+                {page === "queue" ? "All complaints" : titleOf(page, officer)}
+                {counted && stats[counted] > 0 && <span>{stats[counted]}</span>}
               </button>
             );
           })}
-          <button type="button" className="tab" aria-expanded={menuOpen} aria-controls="officer-nav" onClick={() => setMenuOpen((now) => !now)}>
-            <span>
-              <Menu className="size-5" aria-hidden="true" />
-            </span>
-            More
-          </button>
-        </div>
+        </nav>
+      )}
+
+      <main id="main" tabIndex={-1} className={`min-w-0 outline-none ${caseOpen ? "" : "max-lg:pb-20"} ${bleed ? "" : "sheet pb-16 pt-7"}`}>
+        {children}
+      </main>
+
+      {!caseOpen && (
+        <nav className="dock on-plate lg:hidden" aria-label="Places">
+          {areas.filter((area) => area.label !== "Assistant").map((area) => areaButton(area, "tab"))}
+        </nav>
       )}
     </div>
   );

@@ -12,7 +12,7 @@ export function stones(w = 246, h = 330) {
     body.bezierCurveTo(side, -h * 0.105, w - side, -h * 0.105, w - side, h * 0.35);
     body.lineTo(w - side, h - foot);
     body.closePath();
-    c.fillStyle = "#b4bfce";
+    c.fillStyle = "#b7c2ba";
     c.beginPath();
     c.roundRect(0, h - foot, w, foot, 3);
     c.fill();
@@ -23,7 +23,7 @@ export function stones(w = 246, h = 330) {
     c.fillStyle = cap;
     c.fillRect(0, 0, w, line);
     c.lineWidth = 7;
-    c.strokeStyle = "#b4bfce";
+    c.strokeStyle = "#b7c2ba";
     c.stroke(body);
     c.beginPath();
     c.rect(0, 0, w, line);
@@ -33,5 +33,5 @@ export function stones(w = 246, h = 330) {
     c.restore();
     return el;
   };
-  return { blue: draw("#1b4da6"), yellow: draw("#f0b429"), red: draw("#b3201e"), green: draw("#1e7a46") };
+  return { black: draw("#22302a"), yellow: draw("#f0b429"), red: draw("#b3201e"), green: draw("#2a8038") };
 }
