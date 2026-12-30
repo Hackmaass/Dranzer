@@ -455,6 +455,24 @@ _NAME_EN_RE = re.compile(
     rf"((?i:\bmy name is)\s+)((?!(?i:{_NOT_A_NAME_EN}))[^\W\d_]+"
     r"(?:\s+(?:[A-Z][^\W\d_]+|(?!and\b)[^\W\d_]+(?=\s+and\b|\s*[.,;!?\n]|\s*$))){0,2})"
 )
+# Another person: a name after a title, or "a man named ...". "Dr. Ambedkar Chowk" is a place and keeps its words.
+_PLACE_EN = (
+    r"(?i:mandir|temple|nagar|chowk|chauk|school|college|vidyalaya|road|marg|path|hospital|clinic|colony|putala|statue|garden|park"
+    r"|hall|bhavan|bhawan|maidan|stadium|market|wadi|society|complex|ghat|math|library|station|stand|gate|lane|galli|peth|bridge)\b"
+)
+_PLACE_DEV = (
+    r"(?:मंदिर|नगर|चौक|शाळ|स्कूल|विद्यालय|महाविद्यालय|कॉलेज|रोड|रस्ता|मार्ग|पथ|रुग्णालय|दवाखान|हॉस्पिटल|अस्पताल|कॉलनी|पुतळ|उद्यान|पार्क"
+    r"|सभागृह|भवन|मैदान|बाजार|मार्केट|वाडी|सोसायटी|घाट|मठ|वाचनालय|स्टेशन|गेट|गल्ली|पेठ|पूल)"
+)
+_TITLED_EN_RE = re.compile(
+    rf"(\b(?:(?:Mr|Mrs|Ms|Miss|Dr|Smt|Shri|Shrimati|Sri|Adv|Prof)\b\.?|[Nn]amed|[Cc]alled)\s+)"
+    rf"(?!(?:[A-Z][\w.]*\s+){{0,4}}{_PLACE_EN})[A-Z][a-z]+(?:\s+[A-Z][a-z]+){{0,2}}"
+)
+_AFTER_NAME_DEV = r"(?:यांनी|यांना|यांच|यांचे|यां|हे|हा|ही|ने|नी|को|का|की|के|से|जी|आणि|और|व|हजर|नेहमी)(?![\u0900-\u0963\u0970-\u097f])"
+_TITLED_DEV_RE = re.compile(
+    rf"((?<![\u0900-\u097f])(?:श्रीमती|श्री|डॉ|सौ|कु|अ‍ॅड|प्रा)(?:\.\s*|\s+))"
+    rf"(?!(?:(?!{_AFTER_NAME_DEV}){_WORD}\s+){{0,4}}{_PLACE_DEV}){_WORD}(?:\s+(?!{_AFTER_NAME_DEV}){_WORD})?"
+)
 _HOUSE_RE = re.compile(
     r"(?i)(?:\b(?:house|flat|plot|h)\b|घर|मकान|प्लॉट|फ्लॅट)[\s.]*(?:no|number|क्रमांक|क्र|नंबर|नं)?[\s.:#-]*\d+[A-Za-z]?\b[\s,]*"
 )
@@ -480,6 +498,8 @@ def scrub_pii(
     cleaned = _AADHAAR_RE.sub("[REDACTED_ID]", cleaned)
     cleaned = _NAME_DEV_RE.sub(r"\1[REDACTED_NAME]", cleaned)
     cleaned = _NAME_EN_RE.sub(r"\1[REDACTED_NAME]", cleaned)
+    cleaned = _TITLED_DEV_RE.sub(r"\1[REDACTED_NAME]", cleaned)
+    cleaned = _TITLED_EN_RE.sub(r"\1[REDACTED_NAME]", cleaned)
 
     for value, tag in (
         [(e, "[REDACTED_EMAIL]") for e in (known_emails or [])]

@@ -548,7 +548,7 @@ Results on 27 December 2026 (`CI & Deploy` run `52124325242` and final harness e
 | Final 30-complaint test (15 typed, 10 photo, 5 spoken, 3 languages) | 26 sorted as expected, 4 safely held for an officer |
 | Organizers' requirements ([REQUIREMENTS.md](docs/harness/REQUIREMENTS.md)) | 21 `works`, 4 `partly`, 0 `missing` |
 | Sensitive cases missed or closed automatically; personal details leaked | 0 |
-| Delay risk on 496 past cases | ROC-AUC 0.68: a rough guide |
+| Delay risk on 496 past cases | ROC-AUC 0.63 on cases it has not seen (0.68 on its own history): a rough guide. The alerts at half and three quarters of the time are fixed rules |
 
 > [!NOTE]
 > These sets are small and made up, and the rules were improved with them. They show that the rules still hold, not how

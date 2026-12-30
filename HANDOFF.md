@@ -53,21 +53,23 @@ websites on Vercel and the APK were still earlier builds with the old name, Niva
 - [x] Computer update calls and work-order email (simulated), "Open in Gmail" and "Send on WhatsApp".
 - [x] Every AI action logged as `AI_SYSTEM`, with Langfuse traces without personal data.
 - [x] Android build, two websites and server all published by GitHub and Vercel.
-- [x] 1,813 backend tests. Test with 30 new complaints: 26 sorted as expected, 4 held for an officer.
-- [x] Organiser requirements: 21 work, 4 partly, 0 missing.
+- [x] 1,877 backend tests. Test with 30 new complaints: 26 sorted as expected, 4 held for an officer.
+- [x] Organiser requirements: all 25 are built. Real messages to phones and departments still need the owner's keys and live mode.
+- [x] On your own computer the officer page opens every role, department and taluka with one click, without a password.
 
 ## 4. What is open
 
 | Open | What it means |
 |---|---|
-| Android app not yet tried on a real phone | Install it and try voice, photo and location |
+| Android app: new build needed | The installed one hides the sign-in form below the logo and cannot send photos. Both are repaired on `main` and tried on an emulator (sign in, file, photo, recording, Talk with me). Location and a real phone are not yet tried |
 | `GOOGLE_MAPS_API_KEY` missing | No area name from GPS. The "Open in Google Maps" links work without it |
 | Public trace link not checked | File a case and open its Langfuse link in a private window |
 | `TEST_CONTACTS` | Set on GitHub. Before live calls, check it holds only phones whose owners agreed |
-| Demo video | Not recorded |
-| Partly: late alerts, real work-order email | The delay risk is a rough guide; email needs live mode |
+| Demo video | `node tests/demo_video.mjs` records it with captions. Somebody can speak over it |
+| Real messages | Built and tested with stand-ins: WhatsApp or SMS and mail to the citizen, alerts to supervisors, orders to the department. They leave the server only in live mode with the keys of section 9 |
+| Delay risk | A rough guide: ROC-AUC 0.63 on unseen cases |
 | Not built | Videos from citizens; incoming calls (a teammate's part) |
-| Known limits | The type shown before "yes" can differ from the filed type (an officer then checks). SMS or calls could repeat if saving fails before Twilio answers. Another person's name typed in a complaint is not always hidden. A dispute is not checked by a different officer |
+| Known limits | The type shown before "yes" can differ from the filed type (an officer then checks). SMS or calls could repeat if saving fails before Twilio answers. Another person's name is hidden after a title or "named", not always without one. After "not fixed", the officer who closed the case cannot close it again; another officer or the district head does |
 | Voice quality | Tested with computer voices only |
 
 ### Is it really repaired?
@@ -141,7 +143,7 @@ needed.
     cd Takrarsathi
     uv run start.py
 
-- Dashboard: http://localhost:5173, name `collector`, password `takrarsathi-on-this-computer`
+- Dashboard: http://localhost:5173, press a role below the form, or name `collector`, password `takrarsathi-on-this-computer`
 - App: http://localhost:8081, any made-up phone number, code `123456`
 - On an Android phone in the same Wi-Fi: `uv run start.py --phone`, then scan with [Expo Go](https://expo.dev/go)
 - Nothing here reaches the live system. Cases vanish when you stop it.
@@ -202,6 +204,8 @@ GitHub: Settings, Secrets and variables, Actions. Never write a value in a file.
 | `TWILIO_API_KEY_SID`, `TWILIO_API_KEY_SECRET`, `TWILIO_VERIFY_SERVICE_SID` | Login codes by SMS (a trial account reaches only verified numbers) | console.twilio.com |
 | `GMAIL_ADDRESS`, `GMAIL_APP_PASSWORD`, `WORK_ORDER_EMAIL_TO` | Work-order email | myaccount.google.com/apppasswords |
 | `TEST_CONTACTS` | The only numbers contacted first: `+919812345678,+919876543210`, or `everyone` | You choose |
+| `TWILIO_WHATSAPP_FROM` | Updates by WhatsApp (sandbox: `+14155238886`; each phone must join it first). Without it they go by SMS | console.twilio.com |
+| `SUPERVISOR_PHONES`, `SUPERVISOR_EMAILS` | Who hears of late and escalated cases. The phones must also be in `TEST_CONTACTS` | You choose |
 | `LANGFUSE_PUBLIC_KEY` (`pk-lf-`), `LANGFUSE_SECRET_KEY` (`sk-lf-`) | Public trace links | cloud.langfuse.com |
 | `GOOGLE_MAPS_API_KEY` | Area name from GPS | console.cloud.google.com |
 | `DEMO_OFFICER_PASSCODE` | First password of `collector`, at least 16 characters | You choose |
@@ -228,7 +232,7 @@ Only on the server, in its `.env`: `DATABASE_URL`, the Supabase keys, `ELEVENLAB
 **First:** the seven extensions of the organisers are in both apps. Where each one is,
 and how to deploy: [FOR_THE_UI.md](docs/extensions/FOR_THE_UI.md).
 
-1. Install the APK on a phone and try voice, photo and location.
+1. Push `main`: it deploys and builds a new APK. Install it on a phone and try voice, photo and location.
 2. Add `GOOGLE_MAPS_API_KEY` and check one public trace link.
 3. File up to 3 complaints marked TEST on the live site and follow one to closing.
 4. Record the demo with [DEMO_SCRIPT.md](docs/harness/DEMO_SCRIPT.md).
