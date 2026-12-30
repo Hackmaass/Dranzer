@@ -19,7 +19,7 @@
 <p align="center">
   <a href="https://www.takraarsathi.in"><b>Citizen website</b></a> ·
   <a href="https://www.takraarsathi.in/officer/"><b>Officer dashboard</b></a> ·
-  <a href="https://expo.dev/accounts/atharvchaskar333s-team/projects/nivaran-citizen/builds/1c75492b-edbe-4fb6-9079-82e5795ee55f"><b>Android app</b></a> ·
+  <a href="https://expo.dev/accounts/atharvchaskar333s-team/projects/nivaran-citizen/builds/42be6d4d-2178-4786-8b03-4c7a2e650074"><b>Android app</b></a> ·
   <a href="#public-decision-traces"><b>Public Langfuse traces</b></a>
 </p>
 
@@ -54,7 +54,7 @@ the organisers' made-up data: 30 kinds of problems, 20 departments and 16 taluka
 |---|---|---|
 | Citizen website | [www.takraarsathi.in](https://www.takraarsathi.in) | A phone code, or **Continue without a number** |
 | Officer dashboard | [www.takraarsathi.in/officer/](https://www.takraarsathi.in/officer/) | An own name and password. The team gives them to judges |
-| Android app | [Install page](https://expo.dev/accounts/atharvchaskar333s-team/projects/nivaran-citizen/builds/1c75492b-edbe-4fb6-9079-82e5795ee55f) · [APK file](https://expo.dev/artifacts/eas/rQBa8dS1fGTC0M09zri9_4btcMt7aeeW1cKbvblMhCM.apk) · [QR code](#android-app) | Same as the website |
+| Android app | [Install page](https://expo.dev/accounts/atharvchaskar333s-team/projects/nivaran-citizen/builds/42be6d4d-2178-4786-8b03-4c7a2e650074) · [APK file](https://expo.dev/artifacts/eas/-eEMeZPYc3aCfitSsnRN--aaZLf3SUfcQ9Kdm4F_cyQ.apk) · [QR code](#android-app) | Same as the website |
 | Decision traces | [Five public traces](#public-decision-traces) · [Langfuse project](https://cloud.langfuse.com/project/cmx6itp0h01tcad0j9ua78vqt/traces) | The five open without a login. The project is for its members |
 | Server health | [/api/health](https://www.takraarsathi.in/api/health) | Open |
 
@@ -573,7 +573,7 @@ The citizen app is built with **Expo SDK 58**, **React Native**, and **TypeScrip
   <tr>
     <td><img src="docs/images/android-qr.png" alt="QR code to install the Takrarsathi Android app" width="160" /></td>
     <td>
-      Scan the code, or open <a href="https://expo.dev/accounts/atharvchaskar333s-team/projects/nivaran-citizen/builds/1c75492b-edbe-4fb6-9079-82e5795ee55f"><b>the install page</b></a> on the phone. The <a href="https://expo.dev/artifacts/eas/rQBa8dS1fGTC0M09zri9_4btcMt7aeeW1cKbvblMhCM.apk">APK file</a> itself is 70 MB.<br /><br />
+      Scan the code, or open <a href="https://expo.dev/accounts/atharvchaskar333s-team/projects/nivaran-citizen/builds/42be6d4d-2178-4786-8b03-4c7a2e650074"><b>the install page</b></a> on the phone. The <a href="https://expo.dev/artifacts/eas/-eEMeZPYc3aCfitSsnRN--aaZLf3SUfcQ9Kdm4F_cyQ.apk">APK file</a> itself is 70 MB.<br /><br />
       Version 2.0.0 with the new look, built on 30 December 2026 from <code>main</code>. Expo keeps a build for about two weeks; newer ones are on the <a href="https://expo.dev/accounts/atharvchaskar333s-team/projects/nivaran-citizen/builds">builds page</a> (Expo login).<br /><br />
       <b>An older Takrarsathi or Nivaran app must be removed first</b>: it was signed with another key.<br /><br />
       If Android warns about an unknown app: <b>Settings</b>, allow this source, go back, <b>Install</b>.
