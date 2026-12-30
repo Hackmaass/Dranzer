@@ -37,5 +37,5 @@ Rules for every prompt:
 | U5 | WhatsApp, else SMS, and mail. Tested with stand-ins only: no key was used and nobody was contacted |
 | U6 | Names after a title are hidden; who closed a case cannot close it again after "not fixed". On PostgreSQL reminders lost their language and an officer's question was never repeated: repaired |
 | U7 | `tests/demo_video.mjs`. It found that the fixed words did not know "पोर" and "लेकरू" for a child in danger: repaired |
-| U8 | 1,877 tests in memory, 477 on PostgreSQL (before the last word change), 7 of 7 demo checks, 12 citizen and 9 officer journeys |
+| U8 | 1,877 tests in memory, 442 on PostgreSQL, 7 of 7 demo checks, 12 citizen and 9 officer journeys |
 | Open | Keys and live mode, real phones, incoming calls and videos from citizens (a teammate's part), the type shown before "yes" can differ from the filed type (an officer then checks) |
