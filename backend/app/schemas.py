@@ -398,6 +398,7 @@ class GrievanceOut(BaseModel):
     ai_auto_closed: bool
     dispute_reason: str | None = None
     dispute_count: int = 0
+    appeal: dict[str, Any] | None = None  # For the citizen: which level has the open appeal, and until when.
     created_at: datetime
     updated_at: datetime
     resolved_at: datetime | None = None
@@ -463,6 +464,7 @@ class StatusUpdateRequest(Incoming):
 class DisputeRequest(Incoming):
     action: Literal["confirm", "dispute"]
     reason: str | None = Field(default=None, max_length=1000)
+    reason_code: Literal["not_done", "partly", "wrong_note", "came_back"] | None = None  # An appeal with a chosen reason.
 
 
 class WorkOrderCreateRequest(Incoming):
