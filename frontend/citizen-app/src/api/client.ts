@@ -54,9 +54,13 @@ export interface CitizenGrievance {
   resolution_text: string | null;
   dispute_reason: string | null;
   dispute_count: number;
+  /** The level that has the open appeal, and until when. */
+  appeal?: { role: "department_officer" | "grievance_officer" | "district_head"; due_at: string } | null;
   langfuse_trace_url: string | null;
   created_at: string;
 }
+
+export type AppealReason = "not_done" | "partly" | "wrong_note" | "came_back";
 
 export interface CitizenAuthTokenResponse {
   access_token: string;
@@ -388,7 +392,7 @@ export const citizenApi = {
     baseUrl: string,
     token: string,
     grievanceId: string,
-    payload: { action: "confirm" | "dispute"; reason?: string }
+    payload: { action: "confirm" | "dispute"; reason?: string; reason_code?: AppealReason }
   ) =>
     apiRequest<CitizenGrievance>(baseUrl, `/api/grievances/${grievanceId}/dispute`, token, {
       method: "POST",
