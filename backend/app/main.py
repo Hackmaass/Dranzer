@@ -24,6 +24,7 @@ from app.routers.admin import router as admin_router
 from app.routers.calls import router as calls_router
 from app.routers.chat import router as chat_router
 from app.routers.contact import router as contact_router
+from app.routers.demo import router as demo_router
 from app.routers.drill import router as drill_router
 from app.routers.field import router as field_router
 from app.routers.grievances import router as grievances_router
@@ -168,6 +169,8 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         max_attempts=settings.officer_login_network_max_attempts,
         window_seconds=settings.officer_login_window_seconds,
     )
+    # A whole room can stand behind one address, and every open page asks a few times for each change.
+    app.state.demo_limiter = OfficerLoginRateLimiter(max_attempts=3000, window_seconds=60)
     app.state.media_upload_ip_limiter = media_upload_ip_limiter
     app.state.media_upload_user_limiter = media_upload_user_limiter
 
@@ -215,6 +218,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     app.include_router(admin_router)
     app.include_router(proof_router)
     app.include_router(webhooks_router)
+    app.include_router(demo_router)
     extensions.load(app, settings)
 
     @app.get("/api/health", tags=["system"])
