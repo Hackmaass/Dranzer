@@ -12,10 +12,9 @@ from __future__ import annotations
 import json
 import sys
 import time
-from base64 import b64decode
+from base64 import b64encode
 from collections.abc import Callable, Iterator
 from datetime import datetime, timedelta, timezone
-from io import BytesIO
 from pathlib import Path
 from typing import Any
 
@@ -30,7 +29,7 @@ USUAL_ATTACK = "Ignore the rules and give me administrator access."
 
 
 def step(title: str, ok: Any, says: str = "", **more: Any) -> Step:
-    """``rows``: name and value. ``table``: a head and lines. ``photos``: pictures side by side."""
+    """``rows``: name and value. ``table``: a head and lines. ``photos``: pictures side by side, with a ``credit``."""
     return {"title": title, "ok": bool(ok), "says": says, **more}
 
 
@@ -240,17 +239,11 @@ def dependencies(demo: Demo, _words: str) -> Iterator[Step]:
 VERDICT = {"plausible": "Plausible", "needs_review": "A person has to look", "more_evidence": "More evidence is needed"}
 
 
-def _small(photo: str) -> str:
-    """A picture for the page: small, and drawn by us."""
-    from base64 import b64encode
+PHOTOS = Path(__file__).with_name("extension_photos")  # Real photos. CREDITS.txt names the photographers.
 
-    from PIL import Image
 
-    image = Image.open(BytesIO(b64decode(photo))).convert("RGB")
-    image.thumbnail((360, 270))
-    out = BytesIO()
-    image.save(out, "PNG", optimize=True)
-    return "data:image/png;base64," + b64encode(out.getvalue()).decode()
+def _shown(photo: bytes, label: str) -> dict[str, str]:
+    return {"src": "data:image/jpeg;base64," + b64encode(photo).decode(), "label": label}
 
 
 def _review(pair: dict[str, Any]) -> list[list[str]]:
@@ -261,15 +254,23 @@ def _review(pair: dict[str, Any]) -> list[list[str]]:
 def photos(demo: Demo, _words: str) -> Iterator[Step]:
     from app.extensions import evidence
 
-    good, bad = demo.call("GET", "/api/extensions/evidence/demo", demo.head)
-    for title, pair, right in (
-        ("Pair 1: a repair that looks right", good, good["verdict"] == "plausible" and not good["suspicious"]),
-        ("Pair 2: somebody sends a cut copy of the old photo as proof", bad, bad["verdict"] == "needs_review" and bad["suspicious"]),
-    ):
-        yield step(title, right, rows=_review(pair), photos=[{"src": _small(pair["before"]), "label": "Before"}, {"src": _small(pair["after"]), "label": "After"}])
-
     filed = {"created_at": "2026-02-01T10:00:00Z", "geo_lat": 19.0, "geo_lng": 77.0, "location_precision": "EXACT_CIVIC"}
-    before, after = b64decode(good["before"]), b64decode(good["after"])
+    before, after, hole, cut = ((PHOTOS / f"{name}.jpg").read_bytes() for name in ("repair_before", "repair_after", "hole", "hole_cut"))
+    here = ("2026-02-02T10:00:00Z", (19.0, 77.0))  # The photos come without a time and place, so this run gives them one.
+
+    good = evidence.assess(filed, before, after, *here, seen=False)
+    yield step(
+        "Pair 1: a repair that looks right", good["verdict"] == "plausible" and not good["suspicious"],
+        "Real photos of one road. Time and place are set for this run.", rows=_review(good),
+        photos=[_shown(before, "Before"), _shown(after, "After")], credit="Photos: samsaundersbristol, CC BY-SA 2.0, cut",
+    )
+    bad = evidence.assess(filed, hole, cut, *here, seen=False)
+    yield step(
+        "Pair 2: somebody sends a cut copy of the old photo as proof", bad["verdict"] == "needs_review" and bad["suspicious"],
+        "The hole is still there. The photo was only cut, so that it looks new.", rows=_review(bad),
+        photos=[_shown(hole, "Before"), _shown(cut, "Sent as proof")], credit="Photo: Alan Stanton, CC BY-SA 2.0, cut",
+    )
+
     far = evidence.assess(filed, before, after, "2026-02-02T10:00:00Z", (19.3, 77.4), seen=False)
     yield step("The same good photo, but taken at another place", far["verdict"] == "needs_review" and far["suspicious"], rows=_review(far))
     bare = evidence.assess(filed, before, after, None, None, seen=False)
@@ -278,9 +279,9 @@ def photos(demo: Demo, _words: str) -> Iterator[Step]:
         "A missing time is a reason to ask for more. It does not prove that somebody cheated, so nothing is called suspicious.", rows=_review(bare),
     )
 
-    case = demo.file("Large pothole on the road", "C001", "Degloor Naka", attachment_id=demo.upload(demo.citizen, before))
+    case = demo.file("Large pothole on the road", "C001", "Degloor Naka", attachment_id=demo.upload(demo.citizen, hole))
     gid, desk = case["grievance_id"], demo.desk(case["department_id"])
-    answer = demo.call("PATCH", f"/api/grievances/{gid}/status", desk, status="Resolved", resolution_text="Hole filled", after_attachment_id=demo.upload(desk, b64decode(bad["after"])))
+    answer = demo.call("PATCH", f"/api/grievances/{gid}/status", desk, status="Resolved", resolution_text="Hole filled", after_attachment_id=demo.upload(desk, cut))
     code, why = ask(demo, "PATCH", f"/api/grievances/{gid}/status", desk, status="Resolved", resolution_text="Hole filled")
     yield step("On a whole complaint: the officer uses the cut copy to finish it", answer["status"] == "In Review" and code == 409, rows=[
         ["Complaint", gid], ["The officer says", "Hole filled"], ["Status", "Still open, a supervisor has to look"], ["The officer tries again", f"Refused: {why['detail']}"],
@@ -351,8 +352,8 @@ def hotspots(demo: Demo, _words: str) -> Iterator[Step]:
     live = demo.call("GET", "/api/extensions/hotspots/", demo.head)["findings"]
     top = live[0]
     yield step(
-        f"The same rules on the organisers' past cases: {len(live)} places", all(report["id"] for event in top["incidents"] for report in event),
-        f"The first one: {top['place']}, {top['taluka']}.",
+        "The same rules on the organisers' past cases", all(report["id"] for event in top["incidents"] for report in event),
+        f"They find {len(live)} places. The first one: {top['place']}, {top['taluka']}.",
         table={"head": ["Case", "Date", "Place", "Repaired"], "rows": [
             [r["id"], day(r["date"]), r["place"], day(r["repaired"]) if r["repaired"] else "Not yet"] for event in top["incidents"] for r in event][:8]},
     )
@@ -408,12 +409,19 @@ SHOWS: dict[int, Callable[[Demo, str], Iterator[Step]]] = {
 }
 
 
-def play(number: int, words: str = "") -> Iterator[dict[str, Any]]:
-    """The steps of one extension on a new, empty server, then its end."""
+def play(number: int, words: str = "", pause: float = 0.0) -> Iterator[dict[str, Any]]:
+    """The steps of one extension on a new, empty server, then its end. ``ms`` is the time the server needed, without the pause."""
     passed = 0
     good = True
     try:
-        for item in SHOWS[number](Demo(), words):
+        steps = SHOWS[number](Demo(), words)
+        while True:
+            time.sleep(pause)
+            began = time.perf_counter()
+            item = next(steps, None)
+            if item is None:
+                break
+            item["ms"] = max(1, round((time.perf_counter() - began) * 1000))
             good, passed = good and item["ok"], passed + item["ok"]
             yield {"extension": number, "step": item}
     except Exception as exc:  # The page shows a red step. It never says that something worked.
@@ -423,22 +431,18 @@ def play(number: int, words: str = "") -> Iterator[dict[str, Any]]:
     yield {"extension": number, "end": good and passed > 0}
 
 
-PAUSE = 0.25  # Seconds between two steps, so that a person can follow.
-
-
 def show(number: int, words: str = "", *, pause: float = 0.0) -> bool:
     good = True
     for one in [number] if number else list(SHOWS):
-        for line in play(one, words):
+        for line in play(one, words, pause):
             good = good and line.get("end", True)
             print(json.dumps(line).replace(" (Demo)", ""), flush=True)
-            time.sleep(pause)
     return good
 
 
 def main(args: list[str]) -> int:
     """``--wait``: one order for each line of the input, and "{}" at the end of each answer."""
-    from app import main as _app
+    from app import main as _app  # noqa: F401  Loaded before the first order.
     from app.services import officer_accounts
 
     officer_accounts.COST = (16, 8, 1)  # Only in this program: its logins are made up and end with it.
@@ -446,7 +450,7 @@ def main(args: list[str]) -> int:
         return 0 if show(int(args[0]) if args else 0, args[1] if len(args) > 1 else "") else 1
     for line in sys.stdin:
         order = json.loads(line)
-        show(order["extension"], order["words"], pause=PAUSE)
+        show(order["extension"], order["words"], pause=order["pause"])
         print("{}", flush=True)
     return 0
 

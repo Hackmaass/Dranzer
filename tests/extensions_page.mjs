@@ -42,7 +42,21 @@ try {
   await page.getByRole("heading", { name: "Seven extensions" }).waitFor();
   await look(page, "00-start");
   const list = page.getByRole("list", { name: "The seven extensions" });
-  const happened = page.getByRole("list", { name: "What happened" });
+  const happened = page.getByRole("list", { name: "The steps" });
+  const green = happened.getByText("Works:");
+  await page.getByRole("heading", { name: "V3, V3 again, then V4: still one work order" }).waitFor();
+  check("before a run every step is there and none is green", (await happened.locator("> li").count()) === 6 && (await green.count()) === 0 && !/Works/.test(await list.innerText()));
+
+  // One after the other: at some moment a step is green, one is being checked and others still wait.
+  await page.getByRole("button", { name: "Run it", exact: true }).click();
+  await page.getByText("The server is checking this now").waitFor();
+  const [done, all] = [await green.count(), await happened.locator("> li").count()];
+  check("in the middle of a run", done >= 1 && done < 5 && all === 6, `${done} of ${all}`);
+  await page.screenshot({ path: path.join(SHOTS, "00-running.png") });
+  await page.getByRole("button", { name: "Run it again" }).waitFor();
+  check("then all are green", (await green.count()) === 6);
+  await page.getByRole("button", { name: "Clear results" }).click();
+  check("after clearing none is green", (await green.count()) === 0);
 
   await page.getByRole("button", { name: "Run all seven" }).click();
   await page.waitForFunction(() => [...document.querySelectorAll('ol[aria-label="The seven extensions"] li')].every((li) => /Works|Not complete/.test(li.innerText)), null, { timeout: 70_000 });

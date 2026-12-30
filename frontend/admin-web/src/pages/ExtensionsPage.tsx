@@ -73,12 +73,14 @@ export function ExtensionsPage({ token }: { token: string }) {
   const [runs, setRuns] = useState(kept);
   const [picked, setPicked] = useState(1);
   const [words, setWords] = useState(ATTACKS[0].words);
+  const [plan, setPlan] = useState<Record<number, string[]>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const stop = useRef<AbortController | null>(null);
   const detail = useRef<HTMLElement>(null);
   useEffect(() => {
-    void extensions.getReady(token).catch(() => undefined); // Without it only the first run takes longer.
+    // Without it the steps appear one by one, and the first run takes longer.
+    void extensions.getReady(token).then((ready) => setPlan(ready.plan), () => undefined);
     return () => stop.current?.abort();
   }, [token]);
 
@@ -115,9 +117,18 @@ export function ExtensionsPage({ token }: { token: string }) {
     }
   };
 
+  // The step that is being checked stays in sight.
+  const now = runs[picked]?.state === "running" ? runs[picked].steps.length : -1;
+  useEffect(() => {
+    if (now >= 0) document.getElementById("checking")?.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  }, [picked, now]);
+
   const good = Object.values(runs).filter((run) => run.state === "good").length;
   const extension = SEVEN[picked - 1];
   const run = runs[picked];
+  const left = plan[picked]?.slice(run?.steps.length ?? 0) ?? [];
+  // While a run goes on, there is always one that is being checked. What a broken run did not reach stays grey.
+  const waiting = run?.state === "good" ? [] : run?.state === "running" && !left.length ? ["Next step"] : left;
   const begin = (event: FormEvent) => {
     event.preventDefault();
     void play(picked);
@@ -133,15 +144,22 @@ export function ExtensionsPage({ token }: { token: string }) {
             stay as they are.
           </p>
         </div>
-        <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void play(0)}>
-          {busy ? "Running" : "Run all seven"}
-        </button>
+        <div className="flex flex-wrap gap-3">
+          {Object.keys(runs).length > 0 && (
+            <button type="button" className="btn" disabled={busy} onClick={() => change(() => ({}))}>
+              Clear results
+            </button>
+          )}
+          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void play(0)}>
+            {busy ? "Running" : "Run all seven"}
+          </button>
+        </div>
       </header>
       {error && <p role="alert" className="panel p-5 text-sm">{error}</p>}
       <p role="status" className="sr-only">{busy ? "Running" : good ? `${good} of 7 extensions work` : ""}</p>
 
       <div className="grid items-start gap-6 xl:grid-cols-[23rem_minmax(0,1fr)]">
-        <ol className="panel divide-y divide-slate-200" aria-label="The seven extensions">
+        <ol className="panel divide-y divide-slate-200 xl:sticky xl:top-6" aria-label="The seven extensions">
           {SEVEN.map((item, i) => (
             <li key={item.name}>
               <button
@@ -156,7 +174,7 @@ export function ExtensionsPage({ token }: { token: string }) {
                 <span className="tall w-6 shrink-0 text-3xl leading-none" aria-hidden="true">{i + 1}</span>
                 <span className="min-w-0">
                   <span className="block font-semibold leading-5">{item.name}</span>
-                  <State run={runs[i + 1]} />
+                  <State run={runs[i + 1]} of={plan[i + 1]?.length} />
                 </span>
               </button>
             </li>
@@ -199,14 +217,25 @@ export function ExtensionsPage({ token }: { token: string }) {
             </div>
           </form>
 
-          {run && (
-            <ol className="panel divide-y divide-slate-200" aria-label="What happened">
-              {run.steps.map((step, i) => <Step key={i} step={step} />)}
-              {run.state === "running" && (
-                <li className="flex items-center gap-3 px-6 py-5 text-sm text-slate-600">
-                  <LoaderCircle className="size-5 animate-spin motion-reduce:animate-none" aria-hidden="true" /> {run.steps.length ? "Next step" : "Preparing an empty server"}
-                </li>
-              )}
+          {(run || plan[picked]) && (
+            <ol className="panel divide-y divide-slate-200" aria-label="The steps">
+              {run?.steps.map((step, i) => <Step key={i} step={step} />)}
+              {waiting.map((title, i) => {
+                const checking = run?.state === "running" && i === 0;
+                return (
+                  <li key={title} id={checking ? "checking" : undefined} className="grid scroll-my-32 grid-cols-[1.75rem_minmax(0,1fr)] gap-x-4 px-6 py-5">
+                    {checking ? (
+                      <LoaderCircle className="size-7 animate-spin text-amber-500 motion-reduce:animate-none" strokeWidth={2.5} aria-hidden="true" />
+                    ) : (
+                      <span className="size-7 rounded-full border-2 border-slate-300" aria-hidden="true" />
+                    )}
+                    <div>
+                      <h3 className={`leading-7 ${checking ? "font-semibold" : "text-slate-600"}`}>{title}</h3>
+                      {checking && <p className="text-sm text-slate-600">{run.steps.length ? "The server is checking this now" : "Starting with an empty server"}</p>}
+                    </div>
+                  </li>
+                );
+              })}
             </ol>
           )}
         </section>
@@ -215,9 +244,9 @@ export function ExtensionsPage({ token }: { token: string }) {
   );
 }
 
-function State({ run }: { run?: Run }) {
+function State({ run, of }: { run?: Run; of?: number }) {
   if (!run) return <span className="block text-sm text-slate-600">Not run yet</span>;
-  if (run.state === "running") return <span className="block text-sm text-slate-600">Running, step {run.steps.length + 1}</span>;
+  if (run.state === "running") return <span className="block text-sm text-slate-600">Running now, {run.steps.length}{of ? ` of ${of}` : ""} done</span>;
   const works = run.steps.filter((step) => step.ok).length;
   const Icon = run.state === "good" ? Check : TriangleAlert;
   return (
@@ -238,17 +267,21 @@ function Step({ step }: { step: ShowStep }) {
       </span>
       <div className="min-w-0 space-y-3">
         <div>
-          <h3 className="font-semibold leading-7">{step.title}</h3>
+          <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+            <h3 className="font-semibold leading-7">{step.title}</h3>
+            <span className="text-sm tabular-nums text-slate-600">{step.ms} ms</span>
+          </div>
           {step.says && <p className="prose-line text-sm text-slate-700">{step.says}</p>}
         </div>
         {step.photos && (
           <div className="flex flex-wrap gap-4">
             {step.photos.map((photo) => (
               <figure key={photo.label} className="w-60 max-w-full">
-                <img src={photo.src} alt={`${photo.label}: a drawn road`} className="aspect-4/3 w-full rounded-lg object-cover" />
+                <img src={photo.src} alt={`${photo.label}: a road`} className="aspect-4/3 w-full rounded-lg object-cover" />
                 <figcaption className="mt-1 text-sm text-slate-600">{photo.label}</figcaption>
               </figure>
             ))}
+            {step.credit && <p className="w-full text-xs text-slate-600">{step.credit}</p>}
           </div>
         )}
         {step.rows && (

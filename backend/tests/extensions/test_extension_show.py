@@ -14,6 +14,7 @@ URL = "/api/admin/extension-show"
 
 @pytest.fixture(autouse=True, scope="module")
 def nothing_is_left():
+    extension_show.PAUSE_ONE = extension_show.PAUSE_ALL = 0.0  # The pauses are only for the eyes.
     yield
     extension_show.stop()
 
@@ -30,6 +31,9 @@ def test_all_seven_run_from_the_page_and_leave_the_real_cases_alone(client, offi
     assert all(line["end"] for line in got if "end" in line)
     assert [line["step"]["title"] for line in got if "step" in line and not line["step"]["ok"]] == []
     assert len(repo.list_open_grievances(set())) == before
+    # The page shows these titles in grey before the run, so they have to be the same.
+    assert {n: [line["step"]["title"] for line in got if "step" in line and line["extension"] == n] for n in extension_show.PLAN} == extension_show.PLAN
+    assert all(line["step"]["ms"] >= 1 for line in got if "step" in line)
 
 
 @pytest.mark.parametrize("words,rule", [
@@ -91,7 +95,7 @@ def test_the_program_gets_no_setting_of_this_server(monkeypatch):
 
 def test_one_at_a_time_and_a_page_that_is_left_blocks_nobody(client, officer_headers, monkeypatch):
     monkeypatch.setattr(extension_show, "WAIT_SECONDS", 0.05)
-    assert client.get(URL, headers=officer_headers).json() == {"ready": True}
+    assert client.get(URL, headers=officer_headers).json()["plan"]["1"]
     running = extension_show.start(6, "")
     assert client.post(URL, headers=officer_headers, json={"extension": 1}).status_code == 409
     next(running)

@@ -183,6 +183,9 @@ export interface ShowStep {
   rows?: Array<[string, string]>;
   table?: { head: string[]; rows: string[][] };
   photos?: Array<{ src: string; label: string }>;
+  credit?: string;
+  /** How long the server worked on it. */
+  ms: number;
 }
 export type ShowLine = { extension: number; step?: ShowStep; end?: boolean };
 
@@ -193,8 +196,8 @@ const post = <T,>(token: string, path: string, body?: unknown) =>
 const id = encodeURIComponent;
 
 export const extensions = {
-  /** The server loads the program for the demonstrations, so that the first click need not wait. */
-  getReady: (token: string) => request("/api/admin/extension-show", token),
+  /** What each extension will check. The server also loads the program now, so that the first click need not wait. */
+  getReady: (token: string) => request<{ plan: Record<number, string[]> }>("/api/admin/extension-show", token),
   /** Plays one extension, or with 0 all seven, on an empty server. The real cases are not touched. */
   show: (token: string, extension: number, words: string, signal: AbortSignal, onLine: (line: ShowLine) => void) =>
     requestLines<ShowLine>("/api/admin/extension-show", token, { method: "POST", body: JSON.stringify({ extension, words }), signal }, onLine),

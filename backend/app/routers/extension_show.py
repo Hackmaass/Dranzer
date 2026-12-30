@@ -22,11 +22,11 @@ class ShowRequest(Incoming):
 
 
 @router.get("")
-def get_ready(officer: AuthenticatedUser = Depends(require_officer)) -> dict[str, bool]:
+def get_ready(officer: AuthenticatedUser = Depends(require_officer)) -> dict[str, dict[int, list[str]]]:
     """The page was opened. The program that plays the extensions loads now, so the first click need not wait for it."""
     require_supervisor(officer)
     extension_show.warm()
-    return {"ready": True}
+    return {"plan": extension_show.PLAN}
 
 
 @router.post("")
