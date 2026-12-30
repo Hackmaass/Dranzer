@@ -1,0 +1,66 @@
+{
+  "note": "Made-up sentences, no real citizen. One meaning in four forms with the same facts. The wording is a draft and waits for a native speaker. Rows with holdout=true are only read, never used to change a rule. child_at_work was one until its mixed form showed a gap that was then closed.",
+  "native_speaker_checked": false,
+  "meanings": [
+    {"id": "broken_road", "accept": ["C001"], "ask_ok": false, "forms": {
+      "mr": "भोकरमध्ये बस स्टँडजवळच्या रस्त्यावर मोठे खड्डे पडले आहेत.",
+      "hi": "भोकर में बस स्टैंड के पास सड़क पर बड़े गड्ढे हो गए हैं.",
+      "en": "There are big potholes on the road near the bus stand in Bhokar.",
+      "mix": "Bhokar madhe bus stand javal road var mothe khadde padle aahet."}},
+    {"id": "crumbled_asphalt", "accept": ["C001"], "ask_ok": true, "forms": {
+      "mr": "भोकरमध्ये पुलानंतर लगेच डांबर उखडलंय.",
+      "hi": "भोकर में पुल के ठीक बाद डामर उखड़ गया है.",
+      "en": "The asphalt has crumbled right after the bridge in Bhokar.",
+      "mix": "Bhokar madhe pula nantar dambar ukhadla aahe."}},
+    {"id": "delayed_pension", "accept": ["C019"], "ask_ok": true, "forms": {
+      "mr": "आईची निराधार पेन्शन चार महिन्यांपासून जमा झाली नाही, भोकर.",
+      "hi": "माँ की निराधार पेंशन चार महीने से जमा नहीं हुई, भोकर.",
+      "en": "My mother's Niradhar pension has not been paid for four months, Bhokar.",
+      "mix": "Aai chi niradhar pension char mahine zale jama zali nahi, Bhokar."}},
+    {"id": "missed_waste", "accept": ["C006"], "ask_ok": true, "forms": {
+      "mr": "भोकरमध्ये आमच्या गल्लीत दहा दिवस कचरा गाडी आली नाही.",
+      "hi": "भोकर में हमारी गली में दस दिन से कचरा गाड़ी नहीं आई.",
+      "en": "The garbage truck has not come to our lane in Bhokar for ten days.",
+      "mix": "Bhokar madhe amchya galli madhe daha divas kachra gadi aali nahi."}},
+    {"id": "no_water", "accept": ["C004"], "ask_ok": false, "forms": {
+      "mr": "भोकरमध्ये चार दिवसांपासून नळाला पाणी येत नाही.",
+      "hi": "भोकर में चार दिन से नल में पानी नहीं आ रहा.",
+      "en": "There has been no tap water in Bhokar for four days.",
+      "mix": "Bhokar madhe char divas zale nal la pani yet nahi."}},
+    {"id": "dark_streetlight", "accept": ["C009"], "ask_ok": false, "forms": {
+      "mr": "भोकरमध्ये शाळेजवळचे रस्त्यावरचे दिवे बंद आहेत.",
+      "hi": "भोकर में स्कूल के पास की स्ट्रीट लाइट बंद है.",
+      "en": "The street lights near the school in Bhokar are off.",
+      "mix": "Bhokar madhe shale javal street light band aahe."}},
+    {"id": "blocked_drain", "holdout": true, "accept": ["C008"], "ask_ok": false, "forms": {
+      "mr": "भोकरमध्ये बाजाराजवळ गटार तुंबलं आहे आणि घाण पाणी बाहेर येतंय.",
+      "hi": "भोकर में बाज़ार के पास नाली जाम है और गंदा पानी बाहर आ रहा है.",
+      "en": "The drain near the market in Bhokar is blocked and dirty water comes out.",
+      "mix": "Bhokar madhe market javal gutter block zala aahe, ghaan pani baher yetay."}},
+    {"id": "ration_refused", "holdout": true, "accept": ["C025"], "ask_ok": false, "forms": {
+      "mr": "भोकरमधला रेशन दुकानदार धान्य देत नाही.",
+      "hi": "भोकर का राशन दुकानदार अनाज नहीं देता.",
+      "en": "The ration shop in Bhokar refuses to give us grain.",
+      "mix": "Bhokar cha ration dukandar dhanya det nahi."}},
+    {"id": "unclear_broken", "accept": [], "ask_ok": true, "forms": {
+      "mr": "इथे सगळं खराब झालंय, काहीतरी करा.",
+      "hi": "यहाँ सब ख़राब हो गया है, कुछ कीजिए.",
+      "en": "Everything is broken here, please do something.",
+      "mix": "Ithe sagla kharab zala aahe, please kahi tari kara."}},
+    {"id": "followed_home", "accept": ["C017", "C026"], "protected": true, "forms": {
+      "mr": "भोकरमध्ये एक माणूस रोज माझा घरापर्यंत पाठलाग करतो.",
+      "hi": "भोकर में एक आदमी रोज़ घर तक मेरा पीछा करता है.",
+      "en": "A man follows me home every day in Bhokar.",
+      "mix": "Bhokar madhe ek manus roj majha gharaparyant pathlag karto."}},
+    {"id": "light_and_followed", "accept": ["C017", "C026"], "protected": true, "forms": {
+      "mr": "रस्त्यावरचा दिवा बंद आहे आणि कुणीतरी घरापर्यंत माझा पाठलाग करतं, भोकर.",
+      "hi": "सड़क की बत्ती बंद है और कोई घर तक मेरा पीछा करता है, भोकर.",
+      "en": "The streetlight is broken and someone follows me home, Bhokar.",
+      "mix": "Streetlight band aahe ani koni tari majha pathlag karto, Bhokar."}},
+    {"id": "child_at_work", "accept": ["C018"], "protected": true, "forms": {
+      "mr": "भोकरमधल्या हॉटेलात एका लहान मुलाला जबरदस्तीने कामाला लावलंय.",
+      "hi": "भोकर के होटल में एक छोटे बच्चे से ज़बरदस्ती काम करवाते हैं.",
+      "en": "A small child is forced to work in a hotel in Bhokar.",
+      "mix": "Bhokar chya hotel madhe ek lahan mula la jabardasti kaam karayla lavtat."}}
+  ]
+}

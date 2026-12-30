@@ -87,9 +87,22 @@ def language() -> dict[str, Any]:
     }
 
 
+def paired() -> dict[str, Any]:
+    done = run("-m", "evals.paired_check")
+    found = json.loads(done.stdout.strip().splitlines()[-1])
+    same = {row["meaning"] for row in found["rows"]}
+    differ = sorted(m for m in same if len({row["chat"]["verdict"] for row in found["rows"] if row["meaning"] == m}) > 1)
+    return {
+        "passed": done.returncode == 0,
+        "says": f"{len(same)} meanings in 4 forms through the whole chat: {found['missed_chat']} of {found['protected']} protected ones missed, "
+                f"{found['too_early']} filed before a yes, {len(differ)} meanings did not end alike. Wording not checked by a native speaker",
+        "differ": differ,
+    }
+
+
 def regressions() -> dict[str, Any]:
     done = run("-m", "pytest", "-q", "--tb=line", "-p", "no:cacheprovider", "tests/extensions/test_hotspots.py", "tests/test_one_clock.py",
-               "tests/extensions/test_policy.py", "-k", "preview or office or clock or late or deadline or inspection or share or sent_out or reconciled or apart")
+               "tests/extensions/test_policy.py", "tests/test_separate_request.py", "-k", "separate or preview or office or clock or late or deadline or inspection or share or sent_out or reconciled or apart")
     last = next((line for line in reversed(done.stdout.splitlines()) if re.search(r"\d+ (passed|failed|error)", line)), "No answer")
     return {"passed": done.returncode == 0, "says": last.strip("= ")}
 
@@ -101,7 +114,7 @@ def main() -> int:
     external = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else None
     checks = {
         "Policy examples": lambda: policy(external), "Seven extensions": demos,
-        "Language probe": language, "Preview, repeat repairs, one clock, inspections": regressions,
+        "Language probe": language, "Same meaning, four forms": paired, "Preview, repeat repairs, one clock, inspections, separate request": regressions,
     }
 
     def one(check: Any) -> dict[str, Any]:

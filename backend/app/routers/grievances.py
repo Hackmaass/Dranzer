@@ -196,15 +196,16 @@ def create_intake_draft(
     img_mime: str | None = None
     if body.attachment_id:
         attachment = resolve_owned_attachment(repo, body.attachment_id, user, claim=False)
-        img_bytes = repo.read_attachment_bytes(
-            attachment["storage_backend"], attachment["object_key"]
-        )
-        if img_bytes is None:
+        if body.describe_photo:
+            img_bytes = repo.read_attachment_bytes(
+                attachment["storage_backend"], attachment["object_key"]
+            )
+        if body.describe_photo and img_bytes is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Attachment content could not be retrieved.",
             )
-        img_mime = str(attachment["content_type"])
+        img_mime = str(attachment["content_type"]) if img_bytes else None
 
     answer = (body.follow_up_answer or "").strip()
     # Sarvam listens first. If it cannot, the recording goes to Gemini with the rest of the draft.

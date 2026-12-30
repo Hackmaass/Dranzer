@@ -481,6 +481,7 @@ function Bubble({
             <Fact label={t.cardSince} value={draft.since} />
             <Fact label={t.cardUrgency} value={draft.urgency ? t[`urgency${draft.urgency}`] : ""} />
             <Fact label={t.cardMissing} value={(draft.missing ?? []).map((name) => t[`missing_${name}`]).join(", ")} />
+            <Fact label={t.cardSent} value={draft.sent ?? ""} />
             <Fact label={t.cardPhoto} value={draft.photo ? t.cardPhotoYes : ""} />
             <Fact label={t.cardName} value={draft.name_hidden ? t.cardNameHidden : ""} />
           </View>

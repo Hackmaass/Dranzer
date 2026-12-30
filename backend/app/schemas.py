@@ -199,6 +199,7 @@ class IntakeDraftRequest(Incoming):
     geo_lat: Latitude | None = None
     geo_lng: Longitude | None = None
     attachment_id: str | None = None
+    describe_photo: bool = False  # As in the chat: without it no AI sees the photo.
     image_url: str | None = None
     # A 60-second recording is about 1.5 MB of base64.
     audio_base64: str | None = Field(default=None, max_length=8_000_000)
@@ -284,6 +285,7 @@ class ChatDraft(BaseModel):
     private: bool
     kind: str = ""  # The type from the official list, in the person's language. Empty: not clear yet, or private.
     urgency: Literal["", "LOW", "MEDIUM", "HIGH", "CRITICAL"] = ""
+    sent: str = ""  # Of a separate public request: every word that the office will read.
     missing: list[Literal["place", "since"]] = []  # Asked, but the person does not know.
 
 

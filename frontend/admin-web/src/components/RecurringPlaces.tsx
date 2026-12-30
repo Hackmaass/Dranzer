@@ -10,6 +10,10 @@ const WORK: Record<InspectionState, string> = {
 };
 const date = (iso: string) => formatDay(iso, { year: "numeric" });
 
+/** What waits for the head of the district comes first, and real places come before the practice cases. */
+const turn = (place: RecurringPlace) =>
+  place.inspection?.state === "submitted" ? 0 : (place.decision ? 3 : 1) + (place.live ? 0 : 1);
+
 /** The same damage came back after a repair. Five reports of one leak are not in this list. */
 export function RecurringPlaces({ token, categories, notify }: { token: string; categories: Category[]; notify: (text: string) => void }) {
   const [places, setPlaces] = useState<RecurringPlace[] | null>(null);
@@ -19,7 +23,7 @@ export function RecurringPlaces({ token, categories, notify }: { token: string; 
     try {
       const { findings } = await extensions.recurring(token);
       const weight = { strong: 0, medium: 1, low: 2 };
-      setPlaces(findings.sort((a, b) => Number(!!a.decision) - Number(!!b.decision) || weight[a.strength] - weight[b.strength] || b.incident_count - a.incident_count));
+      setPlaces(findings.sort((a, b) => turn(a) - turn(b) || weight[a.strength] - weight[b.strength] || b.incident_count - a.incident_count));
       setFailed(false);
     } catch {
       setFailed(true);

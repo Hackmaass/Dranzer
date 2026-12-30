@@ -1,4 +1,7 @@
-"""Authored wording probe. It became a regression set after a privacy miss was fixed."""
+"""Authored wording probe, with the word rules that the app uses when no AI answers. A regression set, not a fresh test.
+
+Until 2026-12-31 it measured ``draft_review.review_route``, which no route of the app calls, so it missed two gaps of the live rules.
+"""
 import csv
 import json
 from collections import Counter, defaultdict
@@ -6,7 +9,7 @@ from pathlib import Path
 
 from app.config import Settings
 from app.db import DatabaseRepository
-from app.services.draft_review import review_route
+from app.services.routing_service import NO_MATCH, screen_safety, suggest_route
 
 
 def run():
@@ -15,12 +18,11 @@ def run():
     misses = []
     with Path(__file__).with_name("field_phrasing.csv").open(encoding="utf-8") as f:
         for pos, row in enumerate(csv.DictReader(f), 1):
-            result = review_route(repo, repo.get_categories(), raw=row["text"], english=row["text"],
-                                  hint="", taluka="Bhokar", anonymous=False)
+            result = suggest_route(row["text"], repo.get_categories())
             wanted = repo.get_category(row["category"])
-            predicted = (result.category or {}).get("category_id")
+            predicted = result.category_id if result.confidence > NO_MATCH else None
             expected_desk = wanted["responsible_department_id"]
-            desk = (result.department or {}).get("department_id")
+            desk = repo.get_category(predicted)["responsible_department_id"] if predicted else None
             counts = by_lang[row["lang"]]
             counts["total"] += 1
             counts["category"] += int(wanted["category_id"] == predicted)
@@ -28,7 +30,7 @@ def run():
             counts["clarify"] += int(not predicted)
             if wanted["sensitive"] or wanted["identity_hiding"]:
                 counts["protected"] += 1
-                counts["safety_miss"] += int(not result.hidden or bool(result.answer))
+                counts["safety_miss"] += int(not screen_safety(row["text"], repo.get_categories()))
             if predicted != wanted["category_id"]:
                 misses.append({"row": pos, "expected": row["category"], "got": predicted})
     totals = sum(by_lang.values(), Counter())

@@ -37,7 +37,7 @@ const WORDS = {
     status: "माझ्या तक्रारीचं काय झालं?", speak: "बोलून सांगा", talk: "माझ्याशी बोला", stopTalk: "बोलणं थांबवा", photo: "फोटो",
     tile: "रस्त्यावरचा दिवा बंद", daysLeft: "दिवस बाकी",
     elsewhere: "नाही, दुसरीकडे आहे", yes: "हो, बरोबर आहे, नोंदवा", taluka: "नांदेड तालुका",
-    proof: "फक्त पुरावा म्हणून जोडा", describe: "AI ला वर्णन करू द्या", other: "English", track: "माझी तक्रार पाहा",
+    both: "रस्त्यावरचा दिवा बंद आहे आणि कुणीतरी घरापर्यंत माझा पाठलाग करतं", onlyLight: "शाळेजवळचा रस्त्यावरचा दिवा बंद आहे", secret: "पाठलाग", reads: "कार्यालय हे वाचेल", proof: "फक्त पुरावा म्हणून जोडा", describe: "AI ला वर्णन करू द्या", other: "English", track: "माझी तक्रार पाहा",
     question: "रस्त्यावरचे खड्डे कोणता विभाग बघतो?", answer: "सार्वजनिक बांधकाम विभाग",
     realQuestion: "पाण्याची तक्रार कोणता विभाग बघतो?", realAnswer: "पाणीपुरवठा विभाग", moment: "एक मिनिट हं, बघतो.",
   },
@@ -50,7 +50,7 @@ const WORDS = {
     status: "मेरी शिकायत का क्या हुआ?", speak: "बोलकर बताइए", talk: "मुझसे बात करें", stopTalk: "बातचीत बंद करें", photo: "फ़ोटो",
     tile: "सड़क की लाइट बंद", daysLeft: "दिन बाकी",
     elsewhere: "नहीं, कहीं और है", yes: "हाँ, ठीक है, दर्ज कर दीजिए", taluka: "नांदेड तालुका",
-    proof: "सिर्फ़ सबूत के तौर पर जोड़ें", describe: "AI को वर्णन करने दें", other: "English", track: "मेरी शिकायत देखिए",
+    both: "सड़क की बत्ती बंद है और कोई घर तक मेरा पीछा करता है", onlyLight: "स्कूल के पास की सड़क की बत्ती बंद है", secret: "पीछा", reads: "दफ़्तर यह पढ़ेगा", proof: "सिर्फ़ सबूत के तौर पर जोड़ें", describe: "AI को वर्णन करने दें", other: "English", track: "मेरी शिकायत देखिए",
     question: "सड़क के गड्ढे कौन सा विभाग देखता है?", answer: "लोक निर्माण विभाग",
     realQuestion: "पानी की शिकायत कौन सा विभाग देखता है?", realAnswer: "जल आपूर्ति विभाग", moment: "एक मिनट, देखता हूँ।",
   },
@@ -63,7 +63,7 @@ const WORDS = {
     status: "What happened to my complaint?", speak: "Speak", talk: "Talk with me", stopTalk: "Stop talking", photo: "Photo",
     tile: "Street light off", daysLeft: "days left",
     elsewhere: "No, it is somewhere else", yes: "Yes, that is right, register it", taluka: "Nanded taluka",
-    proof: "Attach as proof only", describe: "Let the AI describe it", other: "हिन्दी", track: "Track my complaint",
+    both: "The streetlight is broken and someone follows me home", onlyLight: "The street light near the school is off", secret: "follows", reads: "The office reads", proof: "Attach as proof only", describe: "Let the AI describe it", other: "हिन्दी", track: "Track my complaint",
     question: "Which department repairs potholes?", answer: "Public Works Department",
     realQuestion: "Which department looks after water complaints?", realAnswer: "Water Supply Department", moment: "One moment, please.",
   },
@@ -73,7 +73,7 @@ const REAL = process.argv.includes("--real");
 const SHOTS = path.resolve(option("--shots") ?? path.join(os.tmpdir(), "takrarsathi-journey"));
 const LANGUAGES = option("--only")?.split(",") ?? Object.keys(WORDS);
 const PHOTO = option("--photo");
-const WAYS = option("--ways")?.split(",") ?? (REAL ? ["text", "tile", "question", ...(PHOTO ? ["photo"] : []), "voice", "talk"] : ["text", "tile", "question", "unsent"]);
+const WAYS = option("--ways")?.split(",") ?? (REAL ? ["text", "tile", "question", ...(PHOTO ? ["photo"] : []), "voice", "talk"] : ["text", "tile", "question", "unsent", "separate"]);
 
 /** Taps and types like a person, and knows from the server's answer which question is open. */
 class Person {
@@ -317,6 +317,37 @@ async function question(person) {
   return `${kept.grievance_id} (${kept.category_id})`;
 }
 
+/** A light and a threat in one sentence: help first, the report stays protected, and the light goes alone when the person wants it. */
+async function separate(person) {
+  const { page, words } = person;
+  const toCard = async () => {
+    for (let i = 0; i < 6 && !person.last.draft; i++) await person.tap(["taluka", "elsewhere", "unknown"].find((id) => person.ids().includes(id)));
+    check(person.last.draft, "No card");
+    return person.last.draft;
+  };
+  await person.write(words.both);
+  check(person.last.help.some((help) => help.number === "112"), "No help number in the first answer");
+  await person.shot("3-help-first");
+  check((await toCard()).private, "Not protected");
+  await person.tap("yes");
+  check(person.ids().join() === "separate", `Buttons after the report: ${person.ids()}`);
+  await person.shot("4-offer");
+  const token = await person.token();
+  const mine = () => call("/api/grievances/my", { token });
+  check((await mine()).length === 1, "A second request was filed by itself");
+  await person.tap("separate");
+  await person.write(words.onlyLight);
+  const card = await toCard();
+  check(card.sent && card.name_hidden && !card.private && !card.sent.includes(words.secret), `The card: ${JSON.stringify(card)}`);
+  await page.getByText(words.reads).last().waitFor();
+  await person.shot("5-what-they-read");
+  await person.fits("The card of the separate request");
+  await person.tap("yes");
+  const cases = await mine();
+  check(cases.length === 2 && cases.filter((c) => c.sensitive).length === 1, `Cases: ${cases.map((c) => c.sensitive)}`);
+  return "help first, the report protected, and the light filed on its own";
+}
+
 /** Words and a photo without internet: both are there after a restart, in order, encrypted, sent once, and gone after "Log out". */
 async function unsent(person) {
   const { page, words } = person;
@@ -494,6 +525,7 @@ async function journey(page, language, way) {
   person = await start(page, language, way);
   if (way === "question") return question(person);
   if (way === "unsent") return unsent(person);
+  if (way === "separate") return separate(person);
   if (way === "talk") await talk(person);
   else {
     await tell(person, way);

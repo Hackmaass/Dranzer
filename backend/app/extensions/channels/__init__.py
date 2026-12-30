@@ -233,7 +233,7 @@ def _answer(
     said: dict[str, Any] = {"text": message.text[:4000]}
 
     def ask(id: str, speak: bool = False, **said: Any) -> tuple[dict[str, Any], str]:
-        turn = chat_service.answer(ChatRequest(message_id=id, language=language, speak=speak, **said), user, cfg, repo)  # type: ignore[arg-type]
+        turn = chat_service.answer(ChatRequest(message_id=id, language=language, speak=speak, **said), user, cfg, repo, in_app=False)  # type: ignore[arg-type]
         return next(m for m in reversed(turn["messages"]) if m["from"] == "helper"), (turn["speech"] or {}).get("audio_base64", "")
 
     if message.way == "whatsapp" and user.phone and not message.photo and calls.is_asked(message.text):

@@ -187,7 +187,7 @@ _CONCEPTS: dict[str, tuple[str, str]] = {
     ),
     # ---- safety concepts: recall matters more than precision ----
     "harass": (
-        r"harass\w*|stalk\w*|molest\w*|eve[\s-]?teas\w*|grop\w*|rape[ds]?|raping|sexual\w*|domestic violence|dowry|acid attack"
+        r"harass\w*|stalk\w*|pat+h?laa?g\w*|pich+h?a kar\w*|molest\w*|eve[\s-]?teas\w*|grop\w*|rape[ds]?|raping|sexual\w*|domestic violence|dowry|acid attack"
         r"|wom[ae]n'?s?[\s-]?safety|follow(?:s|ing|ed)? (?:me|her|girls|women|my (?:daughter|sister|wife))"
         r"|touch(?:es|ed|ing)? (?:me|her)|chh?ed\s?chh?[ae]a?d\w*|chh?ed ka?a?dh\w*|alone (?:in|into|to) (?:his|the) (?:cabin|room|office)|(?:pichha|peecha|pichhe)|vaa?it sparsh|obscene|vulgar|lewd|catcall\w*|whistl\w* at"
         r"|teas(?:e|es|ed|ing) (?:\w+ ){0,3}(?:girls?|wom[ae]n|ladies|my (?:daughter|sister|wife)|her|me)"
@@ -204,15 +204,15 @@ _CONCEPTS: dict[str, tuple[str, str]] = {
         r"|लड़कियों (?:पर|को) (?:\S+ ){0,2}(?:कमेंट|फब्ति|परेशान कर|तंग कर)|लड़कियों (?:की|के|का) (?:फोटो|तस्वीर|वीडियो)"
         r"|(?:बायकोला|पत्नीला|पत्नी को|बीवी को) (?:\S+ ){0,2}(?:मारत|मारहाण|पीट)",
     ),
-    "spouse": (r"husband|in-?laws|navra|pati|sasar\w*", f"नवरा|नवऱ्या|पति(?![{_DEV}])|सासर|ससुराल"),
-    "beat": (r"beat(?:s|en|ing)?|hits?|hitting|tortur\w*|marto|martat|maarto|maarta|marta|peet\w*|marhan", "मारहाण|मारत|मारते|मारतो|मारता|पीट|छळ"),
+    "spouse": (r"husband|partner|boyfriend|in-?laws|navr[ay]\w*|pati|sasar\w*", f"नवरा|नवऱ्या|पति(?![{_DEV}])|सासर|ससुराल"),
+    "beat": (r"beat(?:s|en|ing)?|hits?|hitting|tortur\w*|marto\w*|martat|maarto\w*|maarta|marta|marat (?:a+he|as\w+|hot\w+)|ma+rl[aei]|ma+rpee?t|ma+rpit|peet\w*|marhan", "मारहाण|मारत|मारते|मारतो|मारता|पीट|छळ"),
     "child": (
         r"child(?:ren)?|kids?|baby|minor (?:boy|girl|child|working|labou?r\w*)|under-?age|(?:\w+[\s-])?year[\s-]old|boys?|girls?|daughters?|sons?|lahan mul\w*|bachch?[aeio]\w*|por(?:ga|gi|gaa|ala|ila|anna|inna)|lekr\w*|lekar\w*",
         rf"बालक|बालि|बालम|बाल[ -]|लहान मुल|मुल[ागी]|बच्च|नाबालिग|अल्पवयीन|(?<![{_DEV}])(?:पोर(?:[ागीं]|\b)|लेकर|लेकरू|चिमुकल|लड़क)",
     ),
     "child_harm": (
         r"abus\w*|beat(?:s|en|ing)?|labou?r|made to work|forced|working late|traffick\w*|kidnap\w*|abduct\w*|marriage|married|begging|marhan|marto|martat|peet\w*|lock(?:s|ed)?|without food|starv\w*"
-        r"|kaa?m karu?n ghe\w*|kamala lav\w*|wash(?:es|ing)? (?:\w+ )?(?:plates|dishes|utensils|cups)|makes (?:[\w-]+ ){1,5}work",
+        r"|jaba?rdas?ti\w*|jabran|kaa?m kar(?:ayla|ayala|wa\w*|va\w*) (?:la+v\w*|bhag\w*|hai\w*)|kaa?m karu?n ghe\w*|kamala lav\w*|wash(?:es|ing)? (?:\w+ )?(?:plates|dishes|utensils|cups)|makes (?:[\w-]+ ){1,5}work",
         "मारहाण|मारत|मारते|भांडी|मजुर|मजूर|मजदूर|काम कर(?!त ना)|शादी|लग्न|विवाह|अपहरण|शोषण|भीक|पीट|कामाला (?:ठेव|लाव)|कामावर ठेव|काम पर (?:रख|लगा)",
     ),
     "child_protection": (

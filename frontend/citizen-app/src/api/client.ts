@@ -97,6 +97,8 @@ export interface ChatMessage {
     kind?: string;
     urgency?: "" | "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
     missing?: ("place" | "since")[];
+    /** Of a separate public request: every word that the office will read. */
+    sent?: string;
   } | null;
   case?: {
     grievance_id: string;
