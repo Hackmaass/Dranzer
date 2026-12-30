@@ -199,6 +199,11 @@ class Settings(BaseSettings):
         return self.notification_mode.strip().lower() == "live"
 
     @property
+    def opens_roles(self) -> bool:
+        """May the officer page open every role without a password? Only on a computer whose made-up cases stay in memory."""
+        return self.is_development_env() and not (self.has_postgres or self.has_remote_storage or self.is_live)
+
+    @property
     def has_twilio_calls(self) -> bool:
         """Twilio needs our public address too: it opens it during the call."""
         return bool(self.twilio_account_sid and self.twilio_auth_token and self.twilio_from_number and self.public_base_url)

@@ -101,6 +101,18 @@ export interface OfficerLogin extends Officer {
   last_login_at: string | null;
 }
 
+export interface RoleOffer {
+  roles: Array<{ role: Role; title: string; needs: "department_id" | "taluka" | null }>;
+  departments: Array<{ department_id: string; department_name: string }>;
+  talukas: string[];
+}
+
+export interface RoleChoice {
+  role: Role;
+  department_id?: string;
+  taluka?: string;
+}
+
 /** The password is in this answer and nowhere else. */
 export interface NewLogin {
   officer: OfficerLogin;
@@ -664,6 +676,13 @@ export const api = {
     request<{ access_token: string; expires_at: string; officer: Officer }>("/api/auth/officer/login", null, {
       method: "POST",
       body: JSON.stringify({ username, password }),
+    }),
+  /** Only a server on a developer's computer offers this. Every other one answers 404. */
+  offeredRoles: () => request<RoleOffer>("/api/auth/officer/demo", null),
+  openRole: (choice: RoleChoice) =>
+    request<{ access_token: string; expires_at: string; officer: Officer }>("/api/auth/officer/demo", null, {
+      method: "POST",
+      body: JSON.stringify(choice),
     }),
   whoAmI: (token: string) => request<Officer>("/api/auth/officer/me", token),
   signOut: (token: string) => fetchWithAuthRetry("/api/auth/officer/logout", token, { method: "POST" }),

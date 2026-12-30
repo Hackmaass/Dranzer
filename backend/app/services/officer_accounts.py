@@ -132,6 +132,10 @@ def sign_in(repo: DatabaseRepository, settings: Settings, username: str, passwor
     matches = password_matches(password, account["password_hash"] if account else _nobody(COST))
     if not account or not matches or not account["active"]:
         return None
+    return open_session(repo, settings, account)
+
+
+def open_session(repo: DatabaseRepository, settings: Settings, account: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     token = TOKEN_PREFIX + secrets.token_urlsafe(32)
     expires_at = now() + timedelta(hours=settings.officer_session_hours)
     repo.open_officer_session(_token_hash(token), account["officer_id"], expires_at)
@@ -256,6 +260,36 @@ def starter_team(repo: DatabaseRepository, *, created_by: str) -> list[tuple[dic
         for username, full_name, role, limits in team
     )
     return [pair for pair in made if pair]
+
+
+# ------------------------------------------------------------------ one click for each role, on a developer's computer
+def demo_offer(repo: DatabaseRepository) -> dict[str, Any]:
+    return {
+        "roles": [{"role": name, "title": role.title, "needs": role.limited_to or None} for name, role in ROLES.items()],
+        "departments": [{key: d[key] for key in ("department_id", "department_name")} for d in repo.get_departments()],
+        "talukas": sorted(DISTRICT.centroids),
+    }
+
+
+def demo_sign_in(
+    repo: DatabaseRepository, settings: Settings, *, role: str, department_id: str | None, taluka: str | None
+) -> tuple[str, dict[str, Any]]:
+    """An ordinary account of this role. Its password is random and nobody ever sees it."""
+    if not settings.opens_roles:
+        raise PermissionError("Only on a developer's computer.")
+    limits = _limits(repo, role, department_id, taluka)
+    place = limits["department_id"] or limits["taluka"] or ""
+    username = re.sub(r"[^a-z0-9.]+", "-", f"demo.{role.split('_')[0]}{'.' if place else ''}{place}".lower())
+    account = repo.get_officer(username=username)
+    if not account:
+        works_for = repo.get_department(limits["department_id"])["department_name"] if limits["department_id"] else limits["taluka"]
+        made = make(
+            repo, full_name=f"{ROLES[role].title}{f', {works_for}' if works_for else ''}"[:80], username=username, role=role,
+            created_by="sign in by role", **limits,
+        )
+        account = made[0] if made else repo.get_officer(username=username)
+        account = repo.update_officer(account["officer_id"], {"must_change_password": False}) or account
+    return open_session(repo, settings, account)
 
 
 # ------------------------------------------------------------------ what a screen may show
