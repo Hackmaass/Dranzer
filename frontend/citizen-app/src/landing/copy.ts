@@ -1,4 +1,5 @@
-import type { AppLanguage, ProblemName } from "../i18n/translations";
+import type { CategoryItem } from "../api/client";
+import { departmentName, type AppLanguage, type ProblemName } from "../i18n/translations";
 
 type Words = {
   title: string;
@@ -158,7 +159,7 @@ export const LANDING: Record<AppLanguage, Words> = {
 };
 
 /** [kind, department, days]. The days come from the server when it answers; these are the same numbers for when it does not. */
-export const LIMITS: Record<ProblemName, [category: string, department: string, days: number]> = {
+const LIMITS: Record<ProblemName, [category: string, department: string, days: number]> = {
   water: ["C004", "D002", 5],
   light: ["C009", "D005", 5],
   road: ["C001", "D001", 5],
@@ -166,3 +167,17 @@ export const LIMITS: Record<ProblemName, [category: string, department: string, 
   drain: ["C008", "D003", 2],
   power: ["C010", "D005", 1],
 };
+
+/** English names for when the server has not answered yet. */
+const DEPARTMENTS: Record<string, string> = {
+  D001: "Public Works Department",
+  D002: "Water Supply Department",
+  D003: "Sanitation Department",
+  D005: "Electricity Distribution Department",
+};
+
+export function limitOf(problem: ProblemName, categories: CategoryItem[], language: AppLanguage) {
+  const [categoryId, departmentId, usual] = LIMITS[problem];
+  const live = categories.find((c) => c.category_id === categoryId);
+  return { days: live?.sla_days ?? usual, department: departmentName(departmentId, language, live?.responsible_department ?? DEPARTMENTS[departmentId]) };
+}

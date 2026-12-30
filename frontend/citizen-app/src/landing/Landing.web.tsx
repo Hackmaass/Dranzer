@@ -2,9 +2,9 @@ import { MARK } from "./logo";
 import React, { useEffect, useRef, useState } from "react";
 import { Image } from "react-native";
 import type { CategoryItem } from "../api/client";
-import { departmentName, districtName, PROBLEMS, TRANSLATIONS, type AppLanguage, type ProblemName } from "../i18n/translations";
+import { districtName, PROBLEMS, TRANSLATIONS, type AppLanguage, type ProblemName } from "../i18n/translations";
 import { KindIcon } from "../components/Plate";
-import { LANDING, LIMITS, type Part } from "./copy";
+import { LANDING, limitOf, type Part } from "./copy";
 import { useWorld, type Answer, type Wish } from "./useWorld.web";
 import "./landing.css";
 
@@ -160,20 +160,6 @@ export function Landing({ language, onChangeLanguage, categories, children }: Pr
       </dialog>
     </div>
   );
-}
-
-/** English names for when the server has not answered yet. */
-const DEPARTMENTS: Record<string, string> = {
-  D001: "Public Works Department",
-  D002: "Water Supply Department",
-  D003: "Sanitation Department",
-  D005: "Electricity Distribution Department",
-};
-
-function limitOf(problem: ProblemName, categories: CategoryItem[], language: AppLanguage) {
-  const [categoryId, departmentId, usual] = LIMITS[problem];
-  const live = categories.find((c) => c.category_id === categoryId);
-  return { days: live?.sla_days ?? usual, department: departmentName(departmentId, language, live?.responsible_department ?? DEPARTMENTS[departmentId]) };
 }
 
 /** True from the first time the element is on the screen. */
