@@ -93,7 +93,19 @@ buttons. The Android app uses the phone's own letters.
 - The land rises once when the page opens, then the rivers run, then the points come in. After that only the points that wait move.
 - With "reduce motion" on, each scene is a still picture. Without WebGL a picture of the map stands there.
 
-## The map
+## The front page: Vishnupuri in 3D
+
+`frontend/citizen-app/src/vishnupuri/`, modelled on coloniazacamil.com: a greeting, how to move, then a village that comes out of the ink.
+It replaced the relief map of the district in the browser. That page still stands in `src/landing/`; the import in `StartScreen.tsx` chooses.
+
+- Only here: dark pills that float over the picture, and tall letters (League Gothic for Latin, Teko for Devanagari). The work screens keep the rules above.
+- Pins have the colours of the states. A white diamond is a real place, not a complaint.
+- Everything that stands in the village comes from `scripts/landing/vishnupuri.py`: buildings, heights, years, trees, roads, water and power
+  lines. Colours, traffic, people and street lights are drawn, and the page says so. Do not add a building by hand.
+- Google Maps pictures may not be copied into the page. The names of the sources under "How it works" are conditions of their licences.
+- `world.ts` draws, `view.ts` holds the camera (tested by `tests/village.mjs`), `useVillage.web.ts` is the loop and the hand of the visitor.
+
+## The map of the district (the earlier front page)
 
 - Hills are sage green in the river plain and warm on the heights, with green-grey shadows. The light always comes from the top of the
   screen: from below, hills look like holes. They stand about 25 times too high, or the district would look flat.

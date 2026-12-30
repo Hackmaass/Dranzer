@@ -193,7 +193,7 @@ async function start(page, language, way) {
     page.evaluate(() => JSON.parse(localStorage.getItem("takrarsathi.session") || sessionStorage.getItem("takrarsathi.session")).token);
   await page.goto(WEB);
   await page.getByRole("button", { name: words.language, exact: true }).click();
-  await page.locator(".ld-hero .ld-go").click(); // The form waits behind the one button of the front page.
+  await page.locator(".vp-report").click(); // The form waits behind the one button of the front page.
   await page.getByLabel(words.name).fill("Asha");
   await page.getByLabel(words.phone).fill("9876543210");
   await person.fits("The start screen");
@@ -359,7 +359,7 @@ async function unsent(person) {
   await page.getByText(words.deleted).waitFor();
   await person.shot("4-log-out");
   await page.getByRole("button", { name: words.logOut, exact: true }).click();
-  await page.locator(".ld-hero .ld-go").waitFor();
+  await page.locator(".vp-report").waitFor();
   await until(0);
   await page.context().unroute(blocked);
   return "2 messages, the third one was deleted with the login";

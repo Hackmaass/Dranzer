@@ -8,7 +8,7 @@ import { Button, Notice } from "../components/ui";
 import { useKeyboardOpen } from "../components/useKeyboardOpen";
 import { useCitizenAuth } from "../context/CitizenAuthContext";
 import { errorText, TRANSLATIONS, type AppLanguage } from "../i18n/translations";
-import { Landing } from "../landing/Landing";
+import { Landing } from "../vishnupuri/Landing";
 import { color, ui } from "../theme";
 
 const web = Platform.OS === "web";

@@ -102,7 +102,7 @@ try {
   };
   const signIn = async (number) => {
     await phone.getByRole("button", { name: "मराठी", exact: true }).click();
-    const door = phone.locator(".ld-hero .ld-go");
+    const door = phone.locator(".vp-report");
     if (await door.count()) await door.click();
     await phone.getByLabel("मोबाईल नंबर").fill(number);
     await read(900);
