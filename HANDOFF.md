@@ -209,6 +209,7 @@ GitHub: Settings, Secrets and variables, Actions. Never write a value in a file.
 | `TWILIO_WHATSAPP_FROM` | Updates by WhatsApp (sandbox: `+14155238886`; each phone must join it first). Without it they go by SMS | console.twilio.com |
 | `SUPERVISOR_PHONES`, `SUPERVISOR_EMAILS` | Who hears of late and escalated cases. The phones must also be in `TEST_CONTACTS` | You choose |
 | `WHATSAPP_GATEWAY_SECRET` | Complaints by WhatsApp, see [CHANNELS.md](docs/CHANNELS.md) | `openssl rand -hex 32` |
+| `TEXTBEE_API_KEY`, `TEXTBEE_WEBHOOK_SECRET` | SMS through an own Android phone, see [CHANNELS.md](docs/CHANNELS.md) | textbee.dev, API keys; the second you choose |
 | `EMAIL_INTAKE_TO` | Complaints by email: the address citizens write to, such as `name+takrar@gmail.com` | You choose |
 | `LANGFUSE_PUBLIC_KEY` (`pk-lf-`), `LANGFUSE_SECRET_KEY` (`sk-lf-`) | Public trace links | cloud.langfuse.com |
 | `GOOGLE_MAPS_API_KEY` | Area name from GPS | console.cloud.google.com |

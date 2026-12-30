@@ -192,9 +192,12 @@ def _sound_of(settings: Settings, text: str, language: str) -> str | None:
     return name
 
 
-def spoken(settings: Settings, text: str, language: str) -> str:
-    """One sentence as TwiML: Sarvam's voice, or Twilio's own when Sarvam has none ready."""
-    name = _sound_of(settings, text, language)
+def spoken(settings: Settings, text: str, language: str, *, make: bool = True) -> str:
+    """One sentence as TwiML: Sarvam's voice, or Twilio's own when Sarvam has none ready.
+
+    Without ``make`` only a sound that is there already counts, for answers that cannot wait."""
+    name = voice_store.name_of(text, language)
+    name = _sound_of(settings, text, language) if make else name if sound(name) else None
     if name:
         return f"<Play>{settings.public_base_url.strip().rstrip('/')}/api/calls/sounds/{name}.mp3</Play>"
     return f'<Say language="{language}-IN" voice="{_TWILIO_VOICES[language]}">{escape(chat_words.aloud(text))}</Say>'

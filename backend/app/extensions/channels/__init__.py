@@ -21,6 +21,7 @@ import uuid
 from app.config import Settings
 from app.db import DatabaseRepository
 from app.extensions import messages, store
+from app.extensions.channels import calls
 from app.extensions.escalation import hides_words
 from app.extensions.hooks import on
 from app.schemas import ChatRequest
@@ -84,6 +85,7 @@ class Message:
     lat: float | None = None
     lng: float | None = None
     language: str = ""  # Already known, for example chosen with a key on the phone.
+    owner: str = ""  # A call that this person asked for on WhatsApp: it belongs to the same account.
     thread: dict[str, str] = field(default_factory=dict)  # Mail only: so that the answer lands in the same conversation.
 
 
@@ -102,6 +104,8 @@ def person_of(repo: DatabaseRepository, cfg: Settings, message: Message) -> Auth
     A caller's number and the sender of a mail can be made up. They get an identity of their own that opens nothing else:
     a new one for every call, and one for each address that writes.
     """
+    if message.owner and (row := store.get(repo, PERSON, message.owner)):
+        return _known(row["data"])
     name = " ".join(message.name.split())[:60] or "Citizen"
     if message.way in ("whatsapp", "sms"):
         try:
@@ -120,6 +124,13 @@ def person_of(repo: DatabaseRepository, cfg: Settings, message: Message) -> Auth
             phone = None  # A hidden number.
     return AuthenticatedUser(
         user_id=str(uuid.uuid5(uuid.NAMESPACE_URL, secret)), role="citizen", display_name=name, contact_phone=phone, auth_type="unverified")
+
+
+def _known(person: dict[str, Any]) -> AuthenticatedUser:
+    return AuthenticatedUser(
+        user_id=person["user_id"], role="citizen", display_name=person["name"], phone=person["phone"],
+        auth_type="registered" if person["phone"] else "unverified",
+    )
 
 
 def named_language(text: str) -> str:
@@ -166,7 +177,7 @@ def written(message: dict[str, Any], language: str, way: Way) -> str:
     if case := message.get("case"):
         lines.append(f"{NUMBER[language]}: {case['grievance_id']}")
     buttons = message.get("buttons") or []
-    if len(buttons) > 1:
+    if len(buttons) > 1 and not (way == "sms" and len(buttons) > 5):  # Sixteen talukas are many SMS. The name is enough.
         lines += ["", CHOOSE[language], *(f"{n}. {b['label']}" for n, b in enumerate(buttons, 1))]
     return "\n".join(lines)
 
@@ -175,7 +186,7 @@ def written(message: dict[str, Any], language: str, way: Way) -> str:
 def receive(repo: DatabaseRepository, cfg: Settings, message: Message) -> Reply | None:
     """One message in, one reply out. None: there is nothing to say. Never fails: the person always gets an answer."""
     language = message.language or language_of(message.text)
-    if not _together.consume_attempt("all")[0] or not _per_person.consume_attempt(f"{message.way}:{message.sender}")[0]:
+    if not _together.consume_attempt("all")[0] or not _per_person.consume_attempt(f"{message.way}:{message.owner or message.sender}")[0]:
         logger.warning("Too many messages by %s. This one gets no answer.", message.way)
         return None
     try:
@@ -217,9 +228,21 @@ def _answer(
     from app.routers.media import keep_photo
 
     if named_language(message.text) and not message.photo:
-        return Reply(chat_words.pick("greet", language, []), language)
+        return Reply(_with_hint(cfg, message, chat_words.pick("greet", language, []), language), language)
     key = hashlib.sha256(f"{message.way}|{message.id}".encode()).hexdigest()[:40]
     said: dict[str, Any] = {"text": message.text[:4000]}
+
+    def ask(id: str, speak: bool = False, **said: Any) -> tuple[dict[str, Any], str]:
+        turn = chat_service.answer(ChatRequest(message_id=id, language=language, speak=speak, **said), user, cfg, repo)  # type: ignore[arg-type]
+        return next(m for m in reversed(turn["messages"]) if m["from"] == "helper"), (turn["speech"] or {}).get("audio_base64", "")
+
+    if message.way == "whatsapp" and user.phone and not message.photo and calls.is_asked(message.text):
+        open_question = _open_question(repo, owner)
+        if open_question and open_question.get("needs") == "location" and calls.is_possible(cfg, user.phone):
+            open_question, _ = ask(f"{key}-p", button="here", place_refused=True)  # Nobody can send a map by voice.
+        text = calls.ring(
+            repo, cfg, owner=owner, phone=user.phone, message_id=message.id, language=language, open_question=open_question)
+        return Reply(text, language)
     if message.photo:
         said["attachment_id"], _ = keep_photo(repo, cfg, user, message.photo, sniff_image_content_type(message.photo))
     elif message.audio:
@@ -231,15 +254,27 @@ def _answer(
     elif not message.text.strip():
         return Reply(CANNOT_READ[language], language)
     speak = bool(message.audio) and message.way == "whatsapp"  # Who speaks to us may not read well.
-
-    def ask(id: str, **said: Any) -> tuple[dict[str, Any], str]:
-        turn = chat_service.answer(ChatRequest(message_id=id, language=language, speak=speak, **said), user, cfg, repo)  # type: ignore[arg-type]
-        return next(m for m in reversed(turn["messages"]) if m["from"] == "helper"), (turn["speech"] or {}).get("audio_base64", "")
-
-    raw, sound = ask(key, **said)
+    raw, sound = ask(key, speak, **said)
     if raw.get("needs") == "location" and message.way != "whatsapp":
         raw, sound = ask(f"{key}-p", button="here", place_refused=True)  # No map here, so it asks for the place in words.
-    return Reply(written(raw, language, message.way), language, raw, sound)
+    text = written(raw, language, message.way)
+    if message.owner and raw.get("case"):  # Filed during the call. The number also comes in writing.
+        gid = raw["case"]["grievance_id"]
+        _queue(repo, cfg, gid, str(user.phone), written(raw, language, "whatsapp"), f"FILED:{gid}")
+    return Reply(text if raw.get("case") else _with_hint(cfg, message, text, language), language, raw, sound)
+
+
+def _with_hint(cfg: Settings, message: Message, text: str, language: str) -> str:
+    offered = message.way == "whatsapp" and calls.is_possible(cfg, message.sender)
+    return f"{text}\n\n{calls.HINT[language]}" if offered else text
+
+
+def _open_question(repo: DatabaseRepository, owner: str) -> dict[str, Any] | None:
+    """What the helper asked last about an unfinished complaint."""
+    _, state = repo.get_chat(owner) or (0, None)
+    if not state or not state["draft"] or state["step"] in ("", "hello", "stopped"):
+        return None
+    return next((m for m in reversed(state["messages"]) if m["from"] == "helper" and not m.get("case")), None)
 
 
 # ------------------------------------------------------------------ news goes back the same way
@@ -255,10 +290,7 @@ def tell_news(repo: DatabaseRepository, cfg: Settings, owner: str) -> int:
     if not row or cfg.contacts_everyone and messages._night():
         return 0  # At night it waits for the check in the morning.
     person = row["data"]
-    user = AuthenticatedUser(
-        user_id=person["user_id"], role="citizen", display_name=person["name"], phone=person["phone"],
-        auth_type="registered" if person["phone"] else "unverified",
-    )
+    user = _known(person)
     language, way = person["language"], person["way"]
     talk = chat_service.history(user, language, cfg, repo)
     news = [m for m in talk if m["id"].startswith("news-") and m["at"] > person["seen"]]
