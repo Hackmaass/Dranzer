@@ -124,6 +124,13 @@ class Settings(BaseSettings):
     twilio_account_sid: str = ""
     twilio_auth_token: str = ""
     twilio_from_number: str = ""
+    # The WhatsApp sender at Twilio, for example +14155238886 for its sandbox. Empty: updates go by SMS.
+    twilio_whatsapp_from: str = ""
+    # Who hears about late and escalated cases, with commas between them.
+    supervisor_phones: str = ""
+    supervisor_emails: str = ""
+    # Without any key: write down which updates would go to the citizen, marked as simulated.
+    simulate_updates: bool = False
     twilio_api_key_sid: str = ""
     twilio_api_key_secret: str = ""
     twilio_verify_service_sid: str = ""

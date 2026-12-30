@@ -449,6 +449,31 @@ try {
     await phone.done();
     await x("/clock", { reset: true });
   });
+
+  await step("Every role opens with one click", async () => {
+    const page = await visitor("0-roles");
+    const roles = [["Tahsildar", "Tahsildar"], ["Department officer", "Department officer"], ["Field worker", "Field worker"], ["Grievance officer", "Grievance officer"], ["District head", "District head"]];
+    for (const [button, title] of roles) {
+      await page.goto(WEB);
+      await page.getByRole("heading", { name: "Open as a role" }).waitFor();
+      if (button === "Tahsildar") await page.shot("sign-in");
+      await page.getByLabel("Department", { exact: true }).selectOption({ index: 4 });
+      await page.getByLabel("Taluka", { exact: true }).selectOption({ index: 1 });
+      await page.getByRole("button", { name: button, exact: true }).click();
+      if (button === "Field worker") {
+        // An own small page in Marathi.
+        await page.getByText("माझं काम").waitFor();
+        await page.shot("field-worker");
+        await page.getByRole("button", { name: "बाहेर पडा" }).click();
+        continue;
+      }
+      await page.locator("summary").first().click();
+      await page.getByText(title, { exact: true }).first().waitFor();
+      await page.shot(title.toLowerCase().replaceAll(" ", "-"));
+      await page.getByRole("button", { name: "Log out" }).click();
+    }
+    await page.done();
+  });
 } finally {
   await browser.close();
   server.kill();

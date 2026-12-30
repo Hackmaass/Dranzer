@@ -116,12 +116,10 @@ def update_sentence(case: dict[str, Any], category: dict[str, Any], language: st
     )
 
 
-def whatsapp_link(
-    settings: Settings, case: dict[str, Any], category: dict[str, Any], department: dict[str, Any], phone: str
-) -> str:
-    """https://faq.whatsapp.com/5913398998672934: the number without plus or zeros, and the text."""
+def update_text(settings: Settings, case: dict[str, Any], category: dict[str, Any], department: dict[str, Any]) -> str:
+    """The whole update for a phone, in fixed words and the language of the case."""
     language = in_words(case)
-    text = chat_words.pick(
+    return chat_words.pick(
         "whatsapp", language, [],
         id=case["grievance_id"],
         state=chat_words.book()["stages"][stage_of(case)][language],
@@ -129,4 +127,11 @@ def whatsapp_link(
         news=update_sentence(case, category, language),
         link=settings.citizen_app_url,
     )
+
+
+def whatsapp_link(
+    settings: Settings, case: dict[str, Any], category: dict[str, Any], department: dict[str, Any], phone: str
+) -> str:
+    """https://faq.whatsapp.com/5913398998672934: the number without plus or zeros, and the text."""
+    text = update_text(settings, case, category, department)
     return f"https://wa.me/{re.sub(r'[^0-9]', '', phone)}?text={quote(text)}"

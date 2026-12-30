@@ -129,7 +129,7 @@ function Home({
       <View>
         <View style={styles.plate}>
           {/* The chat has no title of its own, so the name is the title. */}
-          <View {...(!list && !wide ? { role: "heading" as const, "aria-level": 1 } : null)}>
+          <View style={styles.name} {...(!list && !wide ? { role: "heading" as const, "aria-level": 1 } : null)}>
             <Brand onDark language={language} place={districtName(language)} small={width < 640} />
           </View>
           {wide ? null : (
@@ -294,6 +294,7 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   hidden: { display: "none" },
   plate: { flexDirection: "row", alignItems: "stretch", justifyContent: "space-between", gap: 10, minHeight: 60, paddingLeft: 16, paddingRight: 6 },
+  name: { justifyContent: "center" },
   headerRight: { flexDirection: "row", alignItems: "center" },
   tabs: { flex: 1, flexDirection: "row", justifyContent: "center", },
   tab: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 60, paddingHorizontal: 12, borderTopWidth: 4, borderBottomWidth: 4, borderColor: "transparent" },

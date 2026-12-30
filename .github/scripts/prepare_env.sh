@@ -6,7 +6,8 @@ ENV_FILE="${1:-.env}"
 # ci-cd.yml hands these over. One that is not saved on GitHub arrives empty and keeps the server's value.
 FROM_GITHUB="DEMO_OFFICER_PASSCODE SARVAM_API_KEY GEMINI_API_KEY TWILIO_API_KEY_SID TWILIO_API_KEY_SECRET TWILIO_VERIFY_SERVICE_SID \
 LANGFUSE_PUBLIC_KEY LANGFUSE_SECRET_KEY LANGFUSE_BASE_URL TWILIO_ACCOUNT_SID TWILIO_AUTH_TOKEN TWILIO_FROM_NUMBER \
-GMAIL_ADDRESS GMAIL_APP_PASSWORD WORK_ORDER_EMAIL_TO TEST_CONTACTS GOOGLE_MAPS_API_KEY"
+GMAIL_ADDRESS GMAIL_APP_PASSWORD WORK_ORDER_EMAIL_TO TEST_CONTACTS GOOGLE_MAPS_API_KEY \
+TWILIO_WHATSAPP_FROM SUPERVISOR_PHONES SUPERVISOR_EMAILS"
 
 last_line() {
   { grep -E "^$1=" "$ENV_FILE" || true; } | tail -n 1
@@ -48,6 +49,7 @@ must_begin LANGFUSE_PUBLIC_KEY pk-lf- "$LANGFUSE_HINT"
 must_begin LANGFUSE_SECRET_KEY sk-lf- "$LANGFUSE_HINT"
 must_begin LANGFUSE_BASE_URL https:// "It is only needed for another region, for example https://us.cloud.langfuse.com"
 must_begin TWILIO_ACCOUNT_SID AC "It stands on the first page of the Twilio console."
+must_begin TWILIO_WHATSAPP_FROM + "It is the WhatsApp sender at Twilio, for its sandbox +14155238886."
 must_begin TWILIO_FROM_NUMBER + "It is the number that Twilio gave you, with the country code."
 
 # The Langfuse keys only work together. Half of a new pair would break the one on the server, so ask Langfuse

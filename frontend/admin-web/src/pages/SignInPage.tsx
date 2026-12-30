@@ -84,7 +84,7 @@ function RoleDoors() {
             key={role}
             type="button"
             disabled={loading}
-            className="btn btn-quiet min-h-12 w-full"
+            className="btn min-h-12 w-full border border-slate-500 bg-white text-base"
             onClick={() => void openRole({ role, ...(needs === "department_id" ? { department_id: department } : needs === "taluka" ? { taluka } : {}) })}
           >
             {title}

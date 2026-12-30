@@ -29,6 +29,9 @@ FROM_GITHUB = [
     "WORK_ORDER_EMAIL_TO",
     "TEST_CONTACTS",
     "GOOGLE_MAPS_API_KEY",
+    "TWILIO_WHATSAPP_FROM",
+    "SUPERVISOR_PHONES",
+    "SUPERVISOR_EMAILS",
 ]
 # Some values are told apart by how they begin.
 MADE_UP = {
@@ -37,6 +40,7 @@ MADE_UP = {
     "LANGFUSE_BASE_URL": "https://made-up.langfuse.invalid",
     "TWILIO_ACCOUNT_SID": "ACa-new-made-up-value",
     "TWILIO_FROM_NUMBER": "+15005550006",
+    "TWILIO_WHATSAPP_FROM": "+15005550007",
     "TEST_CONTACTS": "+919876543210,+919876543211",
 }
 OLD_ENV = """APP_ENV=production
