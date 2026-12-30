@@ -16,7 +16,8 @@ export type AdminTab =
   | "logins"
   | "drill"
   | "proof"
-  | "rules";
+  | "rules"
+  | "extensions";
 
 export const TAB_TITLES: Record<AdminTab, string> = {
   overview: "Dashboard",
@@ -34,6 +35,7 @@ export const TAB_TITLES: Record<AdminTab, string> = {
   drill: "Department drill",
   proof: "Check it yourself",
   rules: "Rules",
+  extensions: "Extensions",
 };
 
 /** The first page of each role has its own name. */
@@ -66,8 +68,9 @@ export function pagesOf(officer: Officer): AdminTab[] {
     ...(may("accounts") ? (["logins"] as const) : []),
     ...(may("supervise") ? (["rules", "history", "audit", "proof"] as const) : []),
     ...(may("supervise") && ON_THIS_COMPUTER ? (["drill"] as const) : []),
+    ...(may("supervise") ? (["extensions"] as const) : []),
     "guide",
   ];
   // What one visitor changes there would change the guided demo for all others.
-  return GUIDED ? pages.filter((page) => !["logins", "rules", "drill"].includes(page)) : pages;
+  return GUIDED ? pages.filter((page) => !["logins", "rules", "drill", "extensions"].includes(page)) : pages;
 }

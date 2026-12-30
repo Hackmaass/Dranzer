@@ -80,7 +80,7 @@ class Demo:
         return self.sign_in(account["username"], password)
 
     def upload(self, who: dict[str, str], photo: bytes) -> str:
-        answer = self.client.post("/api/media/upload", headers=who, files={"file": ("photo.png", photo, "image/png")})
+        answer = self.client.post("/api/media/upload", headers=who, files={"file": ("photo", photo, "image/png" if photo.startswith(b"\x89PNG") else "image/jpeg")})
         check(f"the upload gave {answer.status_code}", answer.status_code == 200)
         return answer.json()["attachment_id"]
 
