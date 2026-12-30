@@ -1,5 +1,6 @@
 import { lazy, startTransition, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, ViewTransition } from "react";
 
+import { DepartmentPicker, mayPick, useDepartment } from "./components/DepartmentPicker";
 import { Layout } from "./components/Layout";
 import { PasswordDialog } from "./components/PasswordForm";
 import { LoadFailed, PageSkeleton, ShortcutHelp, Toast, type ToastState } from "./components/ui";
@@ -13,6 +14,7 @@ import {
   type Officer,
 } from "./lib/api";
 import { AuthProvider, useAuth } from "./lib/auth";
+import { GUIDED } from "./lib/guided";
 import { pagesOf, TAB_TITLES, type AdminTab } from "./lib/pages";
 import { useWide } from "./lib/wide";
 import { exportQueueBriefCsv, isLate, needsOfficerDecision } from "./lib/plainEnglish";
@@ -43,6 +45,8 @@ const ProofPage = lazy(() => import("./pages/ProofPage").then((m) => ({ default:
 const RulesPage = lazy(() => import("./pages/RulesPage").then((m) => ({ default: m.RulesPage })));
 const SlaAlertsPage = lazy(() => import("./pages/SlaAlertsPage").then((m) => ({ default: m.SlaAlertsPage })));
 
+const Guided = lazy(() => import("./pages/GuidedPage").then((m) => ({ default: m.Guided })));
+
 /** Every page and case has an address, so refresh, Back and shared links work. */
 function readRoute(): { tab: AdminTab; ticketId: string | null } {
   const [tab, id] = window.location.hash.replace(/^#\/?/, "").split("/");
@@ -72,10 +76,16 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
   const [loaded, setLoaded] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [cases, setQueue] = useState<Grievance[]>([]);
-  const queue = useMemo(() => inOrder(cases), [cases]);
+  const allCases = useMemo(() => inOrder(cases), [cases]);
   const [shownIds, setShownIds] = useState<string[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
+  // A supervisor may look at one department. Every list below then holds only its complaints.
+  const { chosen, pick } = useDepartment(officer, departments);
+  const chosenId = chosen?.department_id;
+  const queue = useMemo(() => (chosenId ? allCases.filter((g) => g.department_id === chosenId) : allCases), [allCases, chosenId]);
+  const listed = useMemo(() => (chosen ? [chosen] : departments), [chosen, departments]); // One array, or the list never comes to rest.
+  const only = useMemo(() => (chosenId ? { department: chosenId, ids: new Set(queue.map((g) => g.grievance_id)) } : undefined), [chosenId, queue]);
   const [refreshing, setRefreshing] = useState(false);
   const [runningDemo, setRunningDemo] = useState(false);
   const [liveStatus, setLiveStatus] = useState<LiveStreamStatus>("connecting");
@@ -346,10 +356,11 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
 
   const list = (
     <QueuePage
+      key={chosenId ?? "all"}
       queue={queue}
       loading={!loaded}
       categories={categories}
-      departments={departments}
+      departments={listed}
       openId={activeTicketId ?? undefined}
       slim={wide}
       onSelectTicket={(g) => openCase(g.grievance_id)}
@@ -373,12 +384,26 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
       onSearch={findComplaint}
       onShowShortcuts={() => setShowShortcuts(true)}
       onChangePassword={onChangePassword}
-      onExportCsv={() => exportQueueBriefCsv(queue, catMap, deptMap)}
+      onExportCsv={() => exportQueueBriefCsv(allCases, catMap, deptMap)}
       onSignOut={() => {
         signOut();
         handleSelectTab("overview");
         setQueue([]);
       }}
+      picker={
+        mayPick(officer) && departments.length > 0 && !(activeTicketId && !wide) ? (
+          <DepartmentPicker
+            departments={departments}
+            chosen={chosen}
+            cases={allCases}
+            onPick={(id) => {
+              filterQueue({});
+              pick(id);
+              if (activeTicketId) goTo("queue"); // The open complaint may belong to another department.
+            }}
+          />
+        ) : undefined
+      }
     >
       <div className={working ? "panes" : ""}>
       {working && (
@@ -398,7 +423,7 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
           departments={departments}
           key={activeTicketId}
           notify={notify}
-          listed={queue.find((g) => g.grievance_id === activeTicketId)}
+          listed={allCases.find((g) => g.grievance_id === activeTicketId)}
           previousId={neighbour.current(activeTicketId, -1)}
           nextId={neighbour.current(activeTicketId, 1)}
           waiting={queue.find((g) => needsOfficerDecision(g) && g.grievance_id !== activeTicketId)}
@@ -416,7 +441,7 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
           {!loaded && loadFailed && ["overview", "teams", "outreach"].includes(activeTab) ? (
             <LoadFailed title={TAB_TITLES[activeTab]} what="Complaints" onRetry={() => void loadCore(false)} />
           ) : null}
-          {activeTab === "overview" && officer.role !== "district_head" && (loaded || !loadFailed) && (
+          {activeTab === "overview" && (officer.role !== "district_head" || chosen) && (loaded || !loadFailed) && (
             <DeskPage
               token={token}
               officer={officer}
@@ -426,12 +451,14 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
               departments={departments}
               onSelectTicket={(g) => openCase(g.grievance_id)}
               onOpenFilteredQueue={handleOpenFilteredQueue}
+              department={chosen}
+              onDelays={() => goTo("sla")}
             />
           )}
           {activeTab === "logins" && (
             <LoginsPage token={token} me={officer} departments={departments} notify={notify} />
           )}
-          {activeTab === "overview" && officer.role === "district_head" && (loaded || !loadFailed) && (
+          {activeTab === "overview" && officer.role === "district_head" && !chosen && (loaded || !loadFailed) && (
             <CommandOverviewPage
               token={token}
               queue={queue}
@@ -448,7 +475,7 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
           {activeTab === "assistant" && (
             <CommandAssistantPage
               token={token}
-              queue={queue}
+              queue={allCases}
               categories={categories}
               departments={departments}
               onOpenTicketId={(id) => openCase(id)}
@@ -458,7 +485,7 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
           {activeTab === "outreach" && (loaded || !loadFailed) && (
             <OutreachHubPage
               token={token}
-              queue={queue}
+              queue={allCases}
               categories={categories}
               departments={departments}
               onOpenTicketId={(id) => openCase(id)}
@@ -467,7 +494,7 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
           {activeTab === "teams" && (loaded || !loadFailed) && (
             <OfficersTeamsPage
               token={token}
-              queue={queue}
+              queue={allCases}
               categories={categories}
               departments={departments}
               onSelectTicket={(g) => openCase(g.grievance_id)}
@@ -480,6 +507,7 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
               notify={notify}
               categories={categories}
               onRefreshParent={() => handleRefreshFromChild(false)}
+              only={only?.ids}
               onSelectTicketId={(id) => openCase(id)}
             />
           )}
@@ -493,6 +521,7 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
               officer={officer}
               onOpenCaseId={openCase}
               onRefreshParent={() => handleRefreshFromChild(true)}
+              only={only}
               onSelectTicket={(g) => openCase(g.grievance_id)}
             />
           )}
@@ -559,7 +588,7 @@ function Entrance() {
 export default function App() {
   return (
     <AuthProvider>
-      <Entrance />
+      {GUIDED ? <Guided><Entrance /></Guided> : <Entrance />}
     </AuthProvider>
   );
 }

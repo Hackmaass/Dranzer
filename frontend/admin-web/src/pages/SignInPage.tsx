@@ -95,6 +95,17 @@ function RoleDoors() {
   );
 }
 
+/** Every office with one made-up complaint, on a second server. Only shown where that server runs. */
+function GuidedDoor() {
+  const [here, setHere] = useState(false);
+  useEffect(() => void api.hasGuided().then(setHere), []);
+  return here ? (
+    <a href="#/demo" className="btn btn-quiet mt-4 w-full">
+      See how one complaint is solved
+    </a>
+  ) : null;
+}
+
 /** Every officer has an own login. What they see afterwards depends on their role. */
 export function SignInPage() {
   const { login, loading, error } = useAuth();
@@ -152,6 +163,7 @@ export function SignInPage() {
           What you see depends on your role: district head, grievance officer, tahsildar, department or field worker. Forgot your password? The head of the district can give you a new one on the page “Logins”.
         </p>
       </form>
+      <GuidedDoor />
       <RoleDoors />
     </Frame>
   );

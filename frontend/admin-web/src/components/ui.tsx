@@ -3,6 +3,7 @@ import { useEffect, useRef, ViewTransition, type CSSProperties, type ReactNode }
 import type { Category, Department, Grievance } from "../lib/api";
 import { kindOf } from "../lib/kinds";
 import { AI_LABEL, formatStatusBadge, formatTimeLeft, isAutoRouted, isDone, isLate, JOURNEY, journeyStep, maybeNoComplaint, moodOf, whyShort } from "../lib/plainEnglish";
+import type { FlowStep } from "../lib/workflow";
 
 const FIELD_WORDS = { given: "Given to", started: "At work:", done: "Says it is done:" };
 
@@ -23,9 +24,35 @@ export function KindIcon({ department, category, className = "" }: { department?
   return <Icon className={`kind ${className}`} strokeWidth={2} aria-hidden="true" />;
 }
 
-/** The four steps of every case. The line grows to the step where it is now. */
-export function Journey({ status }: { status: string }) {
+/** The four steps of every case. The line grows to the step where it is now. With ``steps`` it is the whole way of this case, and each step opens what stands behind it. */
+export function Journey({ status, steps, onStep }: { status: string; steps?: FlowStep[]; onStep?: (step: FlowStep) => void }) {
   const at = journeyStep(status);
+  const now = steps?.findIndex((step) => step.state === "now") ?? -1;
+  const last = steps && now < 0 ? steps.length - 1 : now;
+  const hold = useRef<HTMLDivElement>(null);
+  // On a phone the row is longer than the screen, so it opens at the step where the case is.
+  useEffect(() => {
+    const row = hold.current;
+    const step = row?.querySelectorAll("li")[last];
+    if (row && step) row.scrollLeft += step.getBoundingClientRect().left - row.getBoundingClientRect().left - (row.clientWidth - step.clientWidth) / 2;
+  }, [last]);
+  if (steps) {
+    return (
+      <div ref={hold} className="journey-hold">
+        <ol className="journey" data-done={now < 0 || undefined} aria-label="How far the case is" style={{ "--n": steps.length, "--way": last / (steps.length - 1) } as CSSProperties}>
+          {steps.map((step, i) => (
+            <li key={step.label} aria-current={step.state === "now" ? "step" : undefined} data-past={step.state !== "later" || undefined}>
+              <button type="button" onClick={() => onStep?.(step)}>
+                <span aria-hidden="true">{step.state === "done" ? <Check className="size-3.5" strokeWidth={3} /> : i + 1}</span>
+                {step.label}
+                <span className="sr-only">{{ done: ", done", now: ", now", later: ", still to come" }[step.state]}</span>
+              </button>
+            </li>
+          ))}
+        </ol>
+      </div>
+    );
+  }
   return (
     <ol className="journey" data-done={at === 3 || undefined} aria-label="How far the case is" style={{ "--way": at / 3 } as CSSProperties}>
       {JOURNEY.map((name, i) => (

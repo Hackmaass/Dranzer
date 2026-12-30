@@ -1,6 +1,7 @@
 import { Building2, ChevronDown, LayoutList, Map as MapIcon, MessageCircleQuestion, Search, Sun } from "lucide-react";
 import { useEffect, useRef, type ReactNode } from "react";
 import type { LiveStreamStatus, Officer } from "../lib/api";
+import { GUIDED } from "../lib/guided";
 import { useDistrict } from "../lib/district";
 import { pagesOf, titleOf, type AdminTab } from "../lib/pages";
 import { useMenu } from "../lib/wide";
@@ -41,6 +42,8 @@ interface LayoutProps {
   onShowShortcuts: () => void;
   onChangePassword: () => void;
   onSignOut: () => void;
+  /** Stands above every page: which department is shown. */
+  picker?: ReactNode;
   children: ReactNode;
 }
 
@@ -61,6 +64,7 @@ export function Layout({
   onShowShortcuts,
   onChangePassword,
   onSignOut,
+  picker,
   children,
 }: LayoutProps) {
   const district = useDistrict();
@@ -186,11 +190,11 @@ export function Layout({
                 { label: refreshing ? "Loading" : "Load everything again", action: onRefresh, disabled: refreshing },
                 { label: "Download all cases (CSV)", action: onExportCsv },
                 { label: "Keyboard shortcuts", action: onShowShortcuts, mouse: true },
-                ...(officer.may.includes("supervise")
+                ...(officer.may.includes("supervise") && !GUIDED
                   ? [{ label: runningDemo ? "Creating demo cases" : "Create demo cases", action: onRunDemo, disabled: runningDemo }]
                   : []),
-                { label: "Change my password", action: onChangePassword },
-                { label: "Log out", action: onSignOut },
+                ...(GUIDED ? [] : [{ label: "Change my password", action: onChangePassword }]),
+                { label: GUIDED ? "All offices" : "Log out", action: onSignOut },
               ].map(({ label, action, disabled, mouse }: { label: string; action: () => void; disabled?: boolean; mouse?: boolean }) => (
                 <button
                   key={label}
@@ -206,6 +210,8 @@ export function Layout({
           </details>
         </div>
       </header>
+
+      {picker}
 
       {!menu && here.pages.length > 1 && (
         <div className={`tabs ${caseOpen ? "max-xl:hidden" : ""}`}>

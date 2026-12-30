@@ -39,6 +39,14 @@ def state_of(repo: DatabaseRepository, case: dict[str, Any]) -> dict[str, Any]:
     return {"level": 1 if waits_for_supervisor(case) else 0, "due_at": due_of(case).isoformat(), "needs_person": None}
 
 
+def for_citizen(repo: DatabaseRepository, case: dict[str, Any]) -> dict[str, Any]:
+    """The case with ``appeal``: who has the open appeal now, and until when. The level only, never a name."""
+    if case["status"] in FINISHED or not int(case.get("dispute_count") or 0):
+        return {**case, "appeal": None}
+    state = state_of(repo, case)
+    return {**case, "appeal": {"role": LEVELS[state["level"]], "due_at": state["due_at"]}}
+
+
 def raise_level(
     repo: DatabaseRepository, cfg: Settings, case: dict[str, Any], *, trigger_key: str, reason: str,
     trigger: str = "other", to_top: bool = False,

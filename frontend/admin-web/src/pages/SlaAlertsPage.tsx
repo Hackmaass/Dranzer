@@ -16,6 +16,8 @@ interface SlaAlertsPageProps {
   notify: (text: string, undo?: () => void) => void;
   onRefreshParent?: () => void;
   onSelectTicket: (ticket: Grievance) => void;
+  /** One department and its complaints. Without it: the whole district. */
+  only?: { department: string; ids: Set<string> };
 }
 
 interface DelayData {
@@ -30,6 +32,22 @@ interface DelayData {
   tasks: OpenTask[] | null;
 }
 
+/** The same lists for one department. A task belongs to the office that does it, whoever has the complaint. */
+function onlyOf(all: DelayData, department: string, ids: Set<string>): DelayData {
+  const mine = (row: { grievance_id: string }) => ids.has(row.grievance_id);
+  const items = all.silent?.items.filter(mine) ?? [];
+  return {
+    ...all,
+    alerts: all.alerts.filter(mine),
+    workOrders: all.workOrders.filter((order) => order.department_id === department),
+    messages: all.messages.filter(mine),
+    supervisor: all.supervisor?.filter(mine) ?? null,
+    escalated: all.escalated?.filter(mine) ?? null,
+    silent: all.silent && { items, summary: { ...all.silent.summary, urgent_unfinished_count: 0 } },
+    tasks: all.tasks?.filter((task) => task.department_id === department) ?? null,
+  };
+}
+
 export function SlaAlertsPage({
   token,
   categories,
@@ -40,9 +58,11 @@ export function SlaAlertsPage({
   notify,
   onRefreshParent,
   onSelectTicket,
+  only,
 }: SlaAlertsPageProps) {
   const isSupervisor = officer.may.includes("supervise");
-  const [data, setData] = useState<DelayData | null>(null);
+  const [everything, setData] = useState<DelayData | null>(null);
+  const data = useMemo(() => (everything && only ? onlyOf(everything, only.department, only.ids) : everything), [everything, only]);
   const [failed, setFailed] = useState(false);
   const [checking, setChecking] = useState(false);
 
@@ -93,6 +113,10 @@ export function SlaAlertsPage({
     }
     await load();
   };
+
+  // "#/sla/GRV-2026-0001" opens the tasks of this case at once.
+  const wanted = window.location.hash.split("/")[2];
+  const showWanted = useCallback((row: HTMLLIElement | null) => row?.scrollIntoView({ block: "center" }), []);
 
   if (!data && !failed) return <PageSkeleton />;
   if (!data) return <LoadFailed title="Delays" what="The delays" onRetry={() => void load()} />;
@@ -162,8 +186,8 @@ export function SlaAlertsPage({
               {taskCases.map((id) => {
                 const mine = data.tasks!.filter((task) => task.grievance_id === id);
                 return (
-                  <li key={id} className="py-3 first:pt-0">
-                    <details>
+                  <li key={id} className="py-3 first:pt-0" ref={id === wanted ? showWanted : undefined}>
+                    <details open={id === wanted || undefined}>
                       <summary className="flex min-h-11 cursor-pointer flex-wrap items-center gap-x-4">
                         <span className="font-semibold underline underline-offset-4">{id}</span>
                         <span>{mine.map((task) => `${task.title ?? "Protected task"} (${task.late ? "late" : taskWord[task.status].toLowerCase()}, due ${formatDay(task.due_at)})`).join("; ")}</span>

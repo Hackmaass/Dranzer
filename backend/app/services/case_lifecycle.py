@@ -19,6 +19,14 @@ from app.services.update_calls import call_by_itself
 from app.services.webhook_service import COMPLETED, HELD, REPLACED, active_work_orders, dispatch_department_work_order
 
 MAX_DISPUTES = 5
+# Why a citizen appeals, in the words that the office reads. The app and the chat have them in three languages.
+APPEAL_REASONS = {
+    "not_done": "Work not done",
+    "partly": "Only partly fixed",
+    "wrong_note": "The officer's note is wrong",
+    "came_back": "The problem came back",
+}
+NO_REASON = "Issue remains unresolved per citizen feedback."
 # What another person who reported the same problem reads. Never the note itself: it can name somebody.
 ALSO_REPAIRED = {
     "en": "Another person reported the same problem near you. The work there is reported as done. Please check your place too.",
@@ -124,6 +132,36 @@ def _take_prepared_ask(repo: DatabaseRepository, grievance_id: str) -> str | Non
 
 
 SAME_PERSON = "The citizen said that it is not fixed. Another officer, or the head of the district, has to check it this time."
+
+
+def appeal_words(code: str, note: str = "") -> str:
+    return f"{APPEAL_REASONS[code]}: {note}" if note else APPEAL_REASONS[code]
+
+
+def add_appeal_reason(repo: DatabaseRepository, case: dict[str, Any], code: str, *, who: str) -> dict[str, Any] | None:
+    """The reason for an appeal that is open already. The first answer stays. It is no new appeal, so nothing moves up."""
+    said = str(case.get("dispute_reason") or "")
+    if case["status"] != "Disputed" or said.startswith(tuple(APPEAL_REASONS.values())):
+        return None
+    with repo.transaction():
+        updated = repo.update_grievance(
+            case["grievance_id"],
+            {"dispute_reason": appeal_words(code, "" if said == NO_REASON else said)},
+            only_if={"status": case["status"], "dispute_count": case["dispute_count"], "dispute_reason": case["dispute_reason"]},
+        )
+        if updated:
+            record_audit_event(
+                repo,
+                grievance_id=case["grievance_id"],
+                actor="CITIZEN",
+                agent_or_user_name=who,
+                action="CITIZEN_APPEAL_REASON",
+                policy_rule_applied="DISPUTE_AUTO_REOPEN",
+                decision_summary=f"The citizen says why: {APPEAL_REASONS[code]}.",
+            )
+    if updated:
+        get_event_bus().publish_grievance_event("grievance_updated", updated, f"The citizen gave a reason for {case['grievance_id']}.")
+    return updated
 
 
 def closed_it_before(repo: DatabaseRepository, case: dict[str, Any], who: str) -> bool:

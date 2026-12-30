@@ -1,4 +1,5 @@
 import type { Officer, Role } from "./api";
+import { GUIDED } from "./guided";
 
 export type AdminTab =
   | "overview"
@@ -53,7 +54,7 @@ const ON_THIS_COMPUTER = ["localhost", "127.0.0.1"].includes(window.location.hos
 /** Only the pages that a role needs. This keeps the screen simple; what may be read and done is decided by the server. */
 export function pagesOf(officer: Officer): AdminTab[] {
   const may = (word: Officer["may"][number]) => officer.may.includes(word);
-  return [
+  const pages: AdminTab[] = [
     "overview",
     "queue",
     ...(may("groups") ? (["duplicates"] as const) : []),
@@ -67,4 +68,6 @@ export function pagesOf(officer: Officer): AdminTab[] {
     ...(may("supervise") && ON_THIS_COMPUTER ? (["drill"] as const) : []),
     "guide",
   ];
+  // What one visitor changes there would change the guided demo for all others.
+  return GUIDED ? pages.filter((page) => !["logins", "rules", "drill"].includes(page)) : pages;
 }

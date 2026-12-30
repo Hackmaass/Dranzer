@@ -163,7 +163,7 @@ export function QueuePage({
     ))
   );
 
-  const departmentField = (
+  const departmentField = departments.length === 1 ? null : (
     <select aria-label="Department" value={dept} onChange={(e) => setDept(e.target.value)} className="field">
       <option value="">All departments</option>
       {departments.map((d) => (

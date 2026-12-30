@@ -1,5 +1,6 @@
 import type { District } from "../i18n/translations";
 import { Platform } from "react-native";
+import { GUIDED } from "../guided";
 import { photoPart } from "./photoPart";
 
 export const PRODUCTION_COMMAND_CENTRE_URL = "https://nivaran.3.105.246.159.sslip.io";
@@ -7,8 +8,9 @@ export const PRODUCTION_COMMAND_CENTRE_URL = "https://nivaran.3.105.246.159.ssli
 export function getDefaultApiBaseUrl(): string {
   const envUrl = process.env.EXPO_PUBLIC_API_URL?.trim();
   // The website passes /api on to the server itself, so the browser needs no other address.
-  if (envUrl === "same-origin") return window.location.origin;
-  if (envUrl) return envUrl;
+  const guided = GUIDED ? "/api/demo" : "";
+  if (envUrl === "same-origin") return `${window.location.origin}${guided}`;
+  if (envUrl) return `${envUrl}${guided}`;
   return PRODUCTION_COMMAND_CENTRE_URL;
 }
 
@@ -52,9 +54,13 @@ export interface CitizenGrievance {
   resolution_text: string | null;
   dispute_reason: string | null;
   dispute_count: number;
+  /** The level that has the open appeal, and until when. */
+  appeal?: { role: "department_officer" | "grievance_officer" | "district_head"; due_at: string } | null;
   langfuse_trace_url: string | null;
   created_at: string;
 }
+
+export type AppealReason = "not_done" | "partly" | "wrong_note" | "came_back";
 
 export interface CitizenAuthTokenResponse {
   access_token: string;
@@ -386,7 +392,7 @@ export const citizenApi = {
     baseUrl: string,
     token: string,
     grievanceId: string,
-    payload: { action: "confirm" | "dispute"; reason?: string }
+    payload: { action: "confirm" | "dispute"; reason?: string; reason_code?: AppealReason }
   ) =>
     apiRequest<CitizenGrievance>(baseUrl, `/api/grievances/${grievanceId}/dispute`, token, {
       method: "POST",

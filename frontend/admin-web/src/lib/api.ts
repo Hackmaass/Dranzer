@@ -1,3 +1,5 @@
+import { GUIDED, GUIDED_API, plainWords } from "./guided";
+
 const BUILD_API_BASE_URL = import.meta.env.VITE_API_BASE_URL?.toString().trim() || "";
 export const API_BASE_URL =
   typeof window !== "undefined" &&
@@ -575,7 +577,7 @@ async function fetchWithAuthRetry(
   if (token) {
     headers.Authorization = `Bearer ${token}`;
   }
-  const res = await fetch(`${API_BASE_URL}${path}`, { ...init, headers }).catch((err: unknown) => {
+  const res = await fetch(`${API_BASE_URL}${GUIDED ? GUIDED_API : ""}${path}`, { ...init, headers }).catch((err: unknown) => {
     if (err instanceof DOMException && err.name === "AbortError") throw err;
     throw new Error("Could not reach the server. Check your connection and try again.");
   });
@@ -667,7 +669,7 @@ export async function request<T>(
     const { faults } = ((await res.clone().json().catch(() => null)) ?? {}) as { faults?: unknown }; // Of a refused file.
     throw Object.assign(new Error(await parseErrorMessage(res)), Array.isArray(faults) ? { faults } : {});
   }
-  return (res.status === 204 ? undefined : await res.json()) as T;
+  return (res.status === 204 ? undefined : GUIDED ? JSON.parse(plainWords(await res.text())) : await res.json()) as T;
 }
 
 export const api = {
@@ -684,6 +686,8 @@ export const api = {
       method: "POST",
       body: JSON.stringify(choice),
     }),
+  /** Does this server have the guided demo? Without it the sign-in page says nothing about it. */
+  hasGuided: () => fetch(`${API_BASE_URL}${GUIDED_API}/api/auth/officer/demo`).then((res) => res.ok, () => false),
   whoAmI: (token: string) => request<Officer>("/api/auth/officer/me", token),
   signOut: (token: string) => fetchWithAuthRetry("/api/auth/officer/logout", token, { method: "POST" }),
   choosePassword: (token: string, current_password: string, new_password: string) =>

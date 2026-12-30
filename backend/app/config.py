@@ -59,6 +59,7 @@ class Settings(BaseSettings):
     dev_citizen_mock_otp: str = ""
     citizen_identity_pepper: str = ""
     trusted_proxy_ips: str = ""
+    demo_server_url: str = ""  # The second server with made-up cases, e.g. http://demo:8000. Empty: no guided demo.
     public_base_url: str = ""  # e.g. https://api.example.org, needed behind a TLS proxy
     allowed_origins: str = "http://localhost:5173,http://localhost:8081,http://localhost:19006"
 

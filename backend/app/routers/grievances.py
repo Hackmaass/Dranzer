@@ -19,6 +19,7 @@ from app.agents.nodes.action_explain import write_explanation
 from app.config import Settings, get_settings
 from app.db import DatabaseRepository, get_repo
 from app.extensions import hooks, join, policy, policy_link, security, tasks
+from app.extensions.escalation import for_citizen
 from app.schemas import (
     AssignUpdateRequest,
     CategoryCorrectionRequest,
@@ -54,10 +55,12 @@ from app.services.event_bus import get_event_bus
 from app.services.gemini_service import PHOTO_NOT_SEEN, REPAIR_NOT_SEEN, GeminiService
 from app.services.case_lifecycle import (
     FIXED_STATUSES,
+    NO_REASON,
     SAME_PERSON,
     LifecycleError,
     after_officer_change,
     check_officer_change,
+    appeal_words,
     closed_it_before,
     confirm_fixed,
     reopen_for_citizen,
@@ -735,7 +738,7 @@ def list_my_grievances(
     repo: DatabaseRepository = Depends(get_repo),
 ) -> list[dict]:
     """Return tickets submitted by the authenticated citizen."""
-    return repo.list_grievances_by_auth_user(to_auth_uuid(citizen.user_id))
+    return [for_citizen(repo, row) for row in repo.list_grievances_by_auth_user(to_auth_uuid(citizen.user_id))]
 
 
 @router.get("/{grievance_id}", response_model=GrievanceOut)
@@ -751,7 +754,7 @@ def get_grievance_detail(
     vault = repo.get_citizen_vault(str(row["vault_id"])) if row.get("vault_id") else None
     require_grievance_reader(user, vault, row)
     row["anonymized_alias"] = vault.get("anonymized_alias") if vault else None
-    return row
+    return for_citizen(repo, row) if user.role == "citizen" else row
 
 
 @router.patch("/{grievance_id}/assign", response_model=OfficerCaseOut)
@@ -999,7 +1002,7 @@ def update_grievance_status(
                 updates = {"status": "In Review", **({"resolution_text": note} if note else {})}
             elif body.status == "Resolved" and not photo_id and (why := join.must_wait(repo, grievance_id, person=True, supervisor=supervisor)):
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=why)
-            elif body.status == "Resolved" and not supervisor and closed_it_before(repo, existing, officer.signature):
+            elif body.status == "Resolved" and officer.officer_role != "district_head" and closed_it_before(repo, existing, officer.signature):
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=SAME_PERSON)
             elif body.status == "Resolved" and (why := tasks.refusal(repo, grievance_id)):
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=why)
@@ -1044,14 +1047,16 @@ def confirm_or_dispute_resolution(
         except LifecycleError as exc:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
 
+    reason = scrub_pii(body.reason or NO_REASON)
+    if body.reason_code:
+        reason = appeal_words(body.reason_code, scrub_pii((body.reason or "").strip()))
+        repeated = existing["status"] == "Disputed" and existing.get("dispute_reason") == reason
+        if existing["status"] not in FIXED_STATUSES | {"Closed"} and not repeated:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail="An officer is still working on this complaint, so there is nothing to appeal yet."
+            )
     try:
-        updated = reopen_for_citizen(
-            repo,
-            existing,
-            who=who,
-            action="CITIZEN_DISPUTED_REOPENED",
-            reason=scrub_pii(body.reason or "Issue remains unresolved per citizen feedback."),
-        )
+        updated = reopen_for_citizen(repo, existing, who=who, action="CITIZEN_DISPUTED_REOPENED", reason=reason)
     except LifecycleError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     if vault:
@@ -1064,7 +1069,7 @@ def confirm_or_dispute_resolution(
             department_name=dept["department_name"] if dept else existing["department_id"],
         )
     case_officer.wake(repo, cfg, grievance_id, case_officer.DISPUTED)
-    return updated
+    return for_citizen(repo, updated)
 
 
 @router.post("/{grievance_id}/notify")

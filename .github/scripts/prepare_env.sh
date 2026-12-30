@@ -132,6 +132,9 @@ ensure CITIZEN_OTP_NETWORK_MAX_ATTEMPTS 200
 # Twilio opens this address during a call.
 ensure PUBLIC_BASE_URL "${VITE_API_BASE_URL:-https://nivaran.3.105.246.159.sslip.io}"
 
+# The second server of docker-compose.yml, for the guided demo. Only the backend can reach it.
+ensure DEMO_SERVER_URL http://demo:8000
+
 # Real calls, messages and emails only when the GitHub *variable* NOTIFICATION_MODE says exactly "live".
 MODE=mock
 [ "${NOTIFICATION_MODE:-}" != live ] || MODE=live

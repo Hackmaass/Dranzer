@@ -1,6 +1,6 @@
 import React, { useState } from "react";
-import { Linking, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
-import { citizenApi, type CategoryItem, type CitizenGrievance, type OpenQuestion } from "../api/client";
+import { Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
+import { citizenApi, type AppealReason, type CategoryItem, type CitizenGrievance, type OpenQuestion } from "../api/client";
 import { AuthenticatedTicketImage } from "../components/AuthenticatedTicketImage";
 import { useBack } from "../components/Back";
 import { ListenButton } from "../components/ListenButton";
@@ -13,7 +13,9 @@ import {
   categoryName,
   departmentName,
   errorText,
+  fill,
   formatDate,
+  formatHour,
   stageOf,
   stageText,
   talukaName,
@@ -37,8 +39,9 @@ export function TicketDetailScreen({ ticket, language, categories, question, onB
   const reader = useReader(language);
   const [reopening, setReopening] = useState(false);
   const [reason, setReason] = useState("");
+  const [code, setCode] = useState<AppealReason | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<"needReason" | Error | null>(null);
+  const [error, setError] = useState<"needReason" | "needChoice" | Error | null>(null);
   const [done, setDone] = useState<"thanks" | "reopened" | null>(null);
 
   useBack(reopening, () => setReopening(false));
@@ -66,8 +69,9 @@ export function TicketDetailScreen({ ticket, language, categories, question, onB
     const session = getSessionId();
     const token = getActiveToken();
     if (!token) return;
-    if (action === "dispute" && reason.trim().length < 3) {
-      setError("needReason");
+    // An answer to a question gets words. A repair gets a reason to choose, and words only if the person likes.
+    if (action === "dispute" && (answered ? reason.trim().length < 3 : !code)) {
+      setError(answered ? "needReason" : "needChoice");
       return;
     }
     setBusy(true);
@@ -75,10 +79,12 @@ export function TicketDetailScreen({ ticket, language, categories, question, onB
     try {
       const updated = await citizenApi.disputeOrConfirm(baseUrl, token, ticket.grievance_id, {
         action,
-        reason: action === "dispute" ? reason.trim() : undefined,
+        reason: action === "dispute" ? reason.trim() || undefined : undefined,
+        reason_code: action === "dispute" && !answered ? code ?? undefined : undefined,
       });
       if (!isSessionCurrent(session)) return;
       setReason("");
+      setCode(null);
       setReopening(false);
       setDone(action === "confirm" ? "thanks" : "reopened");
       onChanged(updated);
@@ -116,6 +122,9 @@ export function TicketDetailScreen({ ticket, language, categories, question, onB
         <Text style={ui.body}>{status.sentence}</Text>
         {(done === "thanks" && stage === "closed") || (done === "reopened" && stage === "reopened") ? <Notice tone="info">{t[done]}</Notice> : null}
         {late ? <Notice tone="attention">{t.late}</Notice> : null}
+        {ticket.appeal ? (
+          <Notice tone="info">{fill(t.appealWith, { who: t.appealLevels[ticket.appeal.role], when: formatHour(ticket.appeal.due_at, language) })}</Notice>
+        ) : null}
 
         {question ? <ReminderNote question={question} language={language} /> : null}
         {stage === "fixed" && !reopening ? (
@@ -130,9 +139,31 @@ export function TicketDetailScreen({ ticket, language, categories, question, onB
         {reopening ? (
           <View style={{ gap: 8 }}>
             <Text style={ui.strong}>{t.whyNot}</Text>
+            {answered ? null : (
+              <>
+                <View accessibilityRole="radiogroup" accessibilityLabel={t.whyNot} style={{ gap: 8 }}>
+                  {(Object.keys(t.appealReasons) as AppealReason[]).map((name) => (
+                    <Pressable
+                      key={name}
+                      accessibilityRole="radio"
+                      aria-checked={code === name}
+                      onPress={() => {
+                        setCode(name);
+                        setError(null);
+                      }}
+                      style={[styles.reason, code === name && styles.reasonOn]}
+                    >
+                      <View style={[styles.mark, code === name && styles.markOn]} />
+                      <Text style={[ui.body, styles.fill, code === name && ui.strong]}>{t.appealReasons[name]}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+                <Text style={ui.label}>{t.appealNote}</Text>
+              </>
+            )}
             <TextInput
-              accessibilityLabel={t.whyNot}
-              autoFocus
+              accessibilityLabel={answered ? t.whyNot : t.appealNote}
+              autoFocus={answered}
               multiline
               value={reason}
               onChangeText={(value) => {
@@ -142,7 +173,7 @@ export function TicketDetailScreen({ ticket, language, categories, question, onB
               maxLength={1000}
               style={[ui.input, styles.textarea]}
             />
-            <Button kind="primary" label={t.reopen} busy={busy} onPress={() => void answer("dispute")} />
+            <Button kind="primary" label={answered ? t.reopen : t.appeal} busy={busy} onPress={() => void answer("dispute")} />
             <Button label={t.cancel} disabled={busy} onPress={() => setReopening(false)} />
           </View>
         ) : null}
@@ -228,5 +259,9 @@ const styles = StyleSheet.create({
   back: { alignSelf: "flex-start", marginLeft: -8 },
   title: { flexDirection: "row", alignItems: "center", gap: 16 },
   fill: { flex: 1 },
+  reason: { minHeight: 52, flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 10, borderWidth: 1, borderColor: color.control, borderRadius: round.part },
+  reasonOn: { borderColor: color.ink, backgroundColor: color.tint },
+  mark: { width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: color.control, backgroundColor: color.surface },
+  markOn: { borderWidth: 6, borderColor: color.paint },
   textarea: { minHeight: 96, borderRadius: round.part, lineHeight: 26, textAlignVertical: "top" },
 });

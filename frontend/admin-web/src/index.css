@@ -323,10 +323,23 @@
   .shell {
     --bar: 4rem;
     --tabs: 0rem;
+    --pick: 0rem;
   }
   .shell:has(.tabs) {
     --tabs: 3.5rem;
   }
+  .shell:has(.picker) {
+    --pick: 3.5rem;
+  }
+  /* Which department the two highest offices look at. It stands above every page. */
+  .picker {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    height: var(--pick);
+    padding: 0 0.75rem 0.5rem;
+  }
+  .picker label { flex: 0 1 28rem; }
   .bar {
     position: sticky;
     top: 0;
@@ -383,6 +396,7 @@
     }
     .bar :focus-visible { outline-color: var(--color-amber-400) !important; }
     .tabs { padding-inline: 0 1.25rem; }
+    .picker { padding-inline: 0 1.25rem; }
     .side-brand { align-self: center; }
     .side-search {
       display: flex;
@@ -522,6 +536,32 @@
   /* The head of a page: its name, one line of help, and what it can do. */
   .room {
     padding-bottom: 0.25rem;
+  }
+
+  /* The guided demo: one thin line above the dashboard, and the dashboard begins below it. */
+  .switch {
+    --line: 3rem;
+    position: relative;
+    z-index: 1060;
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    height: var(--line);
+    padding-inline: 0.75rem;
+    border-bottom: 1px solid rgb(8 32 24 / 0.12);
+    background: var(--color-white);
+    font-size: 0.9375rem;
+  }
+  .switch p { margin-right: auto; }
+  .switch .btn { min-height: 2.25rem; padding-block: 0.25rem; white-space: nowrap; }
+  .switch .btn[data-turn] { border-color: var(--color-amber-400); background: var(--color-amber-400); }
+  @media (pointer: coarse) {
+    .switch .btn { min-height: 2.75rem; }
+  }
+  @media (width >= 64rem) {
+    .switch { position: fixed; inset: 0 0 auto; padding-inline: 1.25rem; }
+    .switched .shell { --bar: 4.25rem; }
+    .switched .shell .bar { top: 3rem; }
   }
 
   /* The first page: what stands how, what comes next, where it is, and when it is due. */
@@ -846,7 +886,7 @@
   .journey {
     position: relative;
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(var(--n, 4), minmax(0, 1fr));
     --done: var(--color-plate);
     isolation: isolate;
   }
@@ -856,9 +896,9 @@
     content: "";
     position: absolute;
     top: 0.75rem;
-    left: 12.5%;
+    left: calc(50% / var(--n, 4));
     z-index: -1;
-    width: 75%;
+    width: calc(100% - 100% / var(--n, 4));
     height: 0.25rem;
     border-radius: 99px;
     background: var(--color-slate-200);
@@ -877,7 +917,8 @@
     line-height: 1.125rem;
     text-align: center;
   }
-  .journey li > span {
+  .journey li > span,
+  .journey button > span:first-child {
     display: grid;
     place-items: center;
     width: 1.75rem;
@@ -888,8 +929,24 @@
     font-weight: 700;
   }
   .journey li[data-past] { color: var(--color-slate-900); }
-  .journey li[data-past] > span { border-color: var(--done); background: var(--done); color: var(--color-white); }
+  .journey li[data-past] > span,
+  .journey li[data-past] button > span:first-child { border-color: var(--done); background: var(--done); color: var(--color-white); }
   .journey li[aria-current] { font-weight: 700; }
+  /* With all its steps it is wider than a phone, so it moves inside itself. */
+  .journey-hold { overflow-x: auto; padding-block: 0.25rem; }
+  .journey-hold .journey { min-width: calc(var(--n) * 5.25rem); }
+  .journey button {
+    display: grid;
+    justify-items: center;
+    align-content: start;
+    gap: 0.25rem;
+    width: 100%;
+    min-height: 2.75rem;
+    padding-inline: 0.125rem;
+    border-radius: 0.5rem;
+    font-weight: inherit;
+  }
+  .journey button:hover { text-decoration: underline; text-underline-offset: 0.2em; }
 
   /* The black column. Gold on it is the one thing to press. */
   .act {
@@ -1026,7 +1083,7 @@
       display: grid;
       grid-template-columns: 21.5rem minmax(0, 1fr);
       gap: 1rem;
-      height: calc(100dvh - var(--bar) - var(--tabs));
+      height: calc(100dvh - var(--bar) - var(--tabs) - var(--pick));
       padding: 0 1.25rem 1rem 0;
     }
     .pane-list {
@@ -1047,7 +1104,7 @@
     display: flex;
     flex-direction: column;
     gap: 0.75rem;
-    min-height: calc(100dvh - var(--bar));
+    min-height: calc(100dvh - var(--bar) - var(--pick));
   }
   .case-side {
     display: contents;
@@ -1126,7 +1183,7 @@
   @media (width >= 80rem) {
     .talk {
       grid-template-columns: 24rem minmax(0, 1fr);
-      height: calc(100dvh - var(--bar));
+      height: calc(100dvh - var(--bar) - var(--pick));
     }
     .talk-side { padding: 2rem 1.75rem; overflow-y: auto; }
   }
@@ -1151,7 +1208,7 @@
   @media (width >= 64rem) {
     .map-page {
       grid-template-columns: minmax(0, 1fr) 24rem;
-      height: calc(100dvh - var(--bar) - var(--tabs));
+      height: calc(100dvh - var(--bar) - var(--tabs) - var(--pick));
       padding: 0 1.25rem 1rem 0;
     }
     .map-hold { height: 100%; }

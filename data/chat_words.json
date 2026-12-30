@@ -431,6 +431,16 @@
       "hi": ["सुनकर बुरा लगा। मैंने शिकायत फिर से खोल दी है। अब बड़े अधिकारी इसे देखेंगे।"],
       "en": ["I am sorry to hear that. I opened the complaint again. A senior officer will look at it now."]
     },
+    "ask_why": {
+      "mr": ["अजून काय अडचण आहे?"],
+      "hi": ["अभी क्या दिक्कत है?"],
+      "en": ["What is still wrong?"]
+    },
+    "why_saved": {
+      "mr": ["हे मी वरच्या अधिकाऱ्यांसाठी लिहून ठेवलं."],
+      "hi": ["मैंने यह बड़े अधिकारी के लिए लिख दिया।"],
+      "en": ["I wrote it down for the higher officer."]
+    },
     "still_waiting": {
       "mr": ["काम अजून बाकी आहे. तुम्ही वाट बघताय हे मी अधिकाऱ्यांसाठी लिहून ठेवलं. मुदत {date} पर्यंत आहे."],
       "hi": ["काम अभी बाक़ी है। आप इंतज़ार कर रहे हैं, यह मैंने अधिकारी के लिए लिख दिया। समय सीमा {date} तक है।"],
@@ -477,6 +487,10 @@
     "status": {"mr": "माझ्या तक्रारीचं काय झालं?", "hi": "मेरी शिकायत का क्या हुआ?", "en": "What happened to my complaint?"},
     "fixed": {"mr": "हो, झालं", "hi": "हाँ, हो गया", "en": "Yes, it is fixed"},
     "not_fixed": {"mr": "नाही, अजून तसंच आहे", "hi": "नहीं, अभी भी वैसा ही है", "en": "No, not fixed"},
+    "not_done": {"mr": "काम झालंच नाही", "hi": "काम हुआ ही नहीं", "en": "Work not done"},
+    "partly": {"mr": "काम अर्धवट झाले", "hi": "काम अधूरा हुआ", "en": "Only partly fixed"},
+    "wrong_note": {"mr": "अधिकाऱ्यांची नोंद चुकीची आहे", "hi": "अधिकारी का नोट गलत है", "en": "The officer's note is wrong"},
+    "came_back": {"mr": "समस्या पुन्हा आली", "hi": "समस्या फिर से आ गई", "en": "The problem came back"},
     "same": {"mr": "हो, तीच", "hi": "हाँ, वही", "en": "Yes, the same one"},
     "different": {"mr": "नाही, वेगळी आहे", "hi": "नहीं, अलग है", "en": "No, a different one"}
   },

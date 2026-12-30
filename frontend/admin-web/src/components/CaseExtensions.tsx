@@ -31,6 +31,9 @@ interface Parts {
   work: ReactNode;
   citizen: ReactNode;
   why: ReactNode;
+  /** For the row of steps at the top. Null while it loads. */
+  timeline: Timeline | null;
+  tasks: TaskPlan | null;
   /** What needs somebody, and under which tab it is. */
   needs: Array<{ tab: CaseTab; what: string }>;
 }
@@ -77,7 +80,7 @@ export function CaseExtensions({
 
   if (!data) {
     const wait = <div className="skeleton h-10" role="status" aria-label="Loading more about this case" />;
-    return children({ work: wait, citizen: null, why: null, needs: [] });
+    return children({ work: wait, citizen: null, why: null, timeline: null, tasks: null, needs: [] });
   }
   const { timeline, rules, tasks, photo, silence, blocked } = data;
   const missing = Object.keys(rules?.missing ?? {}).length;
@@ -91,6 +94,8 @@ export function CaseExtensions({
   const open = !isDone(g);
   const shared = tasks && (tasks.state === "proposed" || tasks.can_be_resolved === false) && open;
   return children({
+    timeline,
+    tasks,
     needs: [
       ...(doubt ? [{ tab: "work" as const, what: "Is the repair photo real?" }] : []),
       ...(shared ? [{ tab: "work" as const, what: "Work of several offices" }] : []),
@@ -121,7 +126,7 @@ export function CaseExtensions({
           title="Work of several offices"
           note={tasks.state === "proposed" ? "Suggested, not started" : tasks.tasks.length ? `${tasks.tasks.filter((t) => t.status === "done").length} of ${tasks.tasks.length} done` : "Not shared"}
         >
-          <CaseTasks token={token} grievanceId={g.grievance_id} officer={officer} departments={departments} hideIdentity={g.identity_hiding} notify={notify} onChanged={() => void changed()} />
+          <CaseTasks token={token} grievanceId={g.grievance_id} officer={officer} departments={departments} hideIdentity={g.identity_hiding} appealed={(g.dispute_count ?? 0) > 0 && !isDone(g)} version={tasks} notify={notify} onChanged={() => void changed()} />
         </Part>
       )}
 

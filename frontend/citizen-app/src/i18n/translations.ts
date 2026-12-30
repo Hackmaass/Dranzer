@@ -75,6 +75,12 @@ const en = {
   thanks: "Thank you. The complaint is closed.",
   reopened: "The complaint is open again.",
   needReason: "Write what is still wrong.",
+  appeal: "Appeal to a higher officer",
+  appealReasons: { not_done: "Work not done", partly: "Only partly fixed", wrong_note: "The officer's note is wrong", came_back: "The problem came back" },
+  appealNote: "More about it, if you like",
+  needChoice: "Choose what is still wrong.",
+  appealWith: "Your appeal is with the {who}. Answer by {when}.",
+  appealLevels: { department_officer: "department", grievance_officer: "Supervisor", district_head: "District head" },
   howDecided: "How the AI read this complaint",
 
   errOffline: "No connection. Check your internet and try again.",
@@ -223,6 +229,12 @@ const mr: Strings = {
   thanks: "धन्यवाद. तक्रार बंद केली आहे.",
   reopened: "तक्रार पुन्हा उघडली आहे.",
   needReason: "अजून काय समस्या आहे ते लिहा.",
+  appeal: "वरच्या अधिकाऱ्यांकडे अपील करा",
+  appealReasons: { not_done: "काम झालेच नाही", partly: "काम अर्धवट झाले", wrong_note: "अधिकाऱ्यांची नोंद चुकीची आहे", came_back: "समस्या पुन्हा आली" },
+  appealNote: "आणखी काही सांगायचे असल्यास लिहा",
+  needChoice: "अजून काय समस्या आहे ते निवडा.",
+  appealWith: "तुमचे अपील आता यांच्याकडे आहे: {who}. उत्तर {when} पर्यंत.",
+  appealLevels: { department_officer: "विभाग", grievance_officer: "पर्यवेक्षक", district_head: "जिल्हा प्रमुख" },
   howDecided: "AI ने ही तक्रार कशी वाचली",
 
   errOffline: "इंटरनेट नाही. कनेक्शन तपासा आणि पुन्हा प्रयत्न करा.",
@@ -369,6 +381,12 @@ const hi: Strings = {
   thanks: "धन्यवाद. शिकायत बंद कर दी गई है.",
   reopened: "शिकायत फिर से खुल गई है.",
   needReason: "लिखें कि अभी क्या समस्या है.",
+  appeal: "बड़े अधिकारी से अपील करें",
+  appealReasons: { not_done: "काम हुआ ही नहीं", partly: "काम अधूरा हुआ", wrong_note: "अधिकारी का नोट गलत है", came_back: "समस्या फिर से आ गई" },
+  appealNote: "और कुछ बताना हो तो लिखें",
+  needChoice: "अभी क्या समस्या है, वह चुनें।",
+  appealWith: "आपकी अपील अब इनके पास है: {who}। जवाब {when} तक।",
+  appealLevels: { department_officer: "विभाग", grievance_officer: "पर्यवेक्षक", district_head: "जिला प्रमुख" },
   howDecided: "AI ने यह शिकायत कैसे पढ़ी",
 
   errOffline: "इंटरनेट नहीं है. कनेक्शन जांचें और फिर कोशिश करें.",
@@ -604,6 +622,11 @@ export const talukaName = (name: string, language: AppLanguage) =>
 /** With the same digits as on the stone, in every language. */
 export function formatDate(value: string, language: AppLanguage): string {
   return new Date(value).toLocaleDateString(`${language}-IN-u-nu-latn`, { day: "numeric", month: "long" });
+}
+
+/** For a deadline of hours: the day and the time. */
+export function formatHour(value: string, language: AppLanguage): string {
+  return `${formatDate(value, language)}, ${new Date(value).toLocaleTimeString(`${language}-IN-u-nu-latn`, { hour: "numeric", minute: "2-digit" })}`;
 }
 
 /** Whole days on the calendar: 0 is today, below 0 is late. */

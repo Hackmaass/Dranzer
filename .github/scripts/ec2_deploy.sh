@@ -50,6 +50,8 @@ if [ "$REBUILD_BACKEND" = "true" ]; then
   fi
   $DC run --rm -T --no-deps backend uv run --no-sync python scripts/run_migrations.py
   $DC up -d --no-deps backend
+  # The real server is already running, so nothing about the demo can stop it.
+  $DC up -d --build --no-deps demo || echo "::warning::The demo server did not start. The real one is not affected."
 else
   echo "=== Skipping backend Docker rebuild (no backend/data/database changes) ==="
 fi

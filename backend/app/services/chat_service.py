@@ -38,6 +38,7 @@ from app.security import AuthenticatedUser, scrub_pii, to_auth_uuid
 from app.services import ai_log, chat_question, chat_words, chat_writer, geo_service, missing_detail, sarvam_service
 from app.services.ai_client import first_answer, start
 from app.services.audit_service import record_audit_event
+from app.services.case_lifecycle import APPEAL_REASONS, add_appeal_reason
 from app.services.chat_rules import (
     about,
     corrects_place_or_time,
@@ -1069,6 +1070,8 @@ class _Turn:
             return self._status(target)
         if name in ("fixed", "not_fixed", "helped", "not_helped"):
             return self._is_it_fixed(name in ("fixed", "helped"), "", target)
+        if name in APPEAL_REASONS:
+            return self._why_not_fixed(name, target)
         if self.step == "officer_asks" and name in ("today", "days", "weeks", "months", "unknown"):
             return self._answer_officer("" if name == "unknown" else label)
         if name == "yes":
@@ -1432,6 +1435,9 @@ class _Turn:
                     self.say("answer_helped" if fixed else "answer_was_wrong")
                 else:
                     self.say("fixed_thanks" if fixed else "reopened")
+                    if not fixed:  # The appeal counts already. The reason only helps the officer.
+                        self.say("ask_why")
+                        self.reply["buttons"] = [self._button(code, f"{code}:{gid}") for code in APPEAL_REASONS]
                 card = self._card(case)
         elif case["status"] == "Closed":
             self.say("status_closed", service=card["service"])
@@ -1442,6 +1448,17 @@ class _Turn:
             else:
                 self.say("status_late" if card["late"] else "still_waiting", service=card["service"], date=card["due"])
         self.reply["case"] = card
+
+    def _why_not_fixed(self, code: str, target: str) -> None:
+        case = self._own_cases().get(target)
+        if not case:
+            return self._status()
+        vault = self.repo.get_citizen_vault(str(case["vault_id"])) if case.get("vault_id") else None
+        saved = add_appeal_reason(self.repo, case, code, who=(vault or {}).get("anonymized_alias") or "citizen")
+        if not saved:  # It has a reason, or somebody works on it again: say how it stands.
+            return self._show_case(case)
+        self.say("why_saved")
+        self.reply["case"] = self._card(saved)
 
     def _leave_note(self, case: dict[str, Any], fixed: bool, text: str) -> None:
         """The work is not reported as done, so nothing changes. The officer sees what the person said."""
