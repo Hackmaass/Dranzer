@@ -25,7 +25,7 @@ from fastapi import HTTPException, status
 
 from app.config import Settings
 from app.db import DatabaseRepository
-from app.extensions import policy, policy_link, silence
+from app.extensions import clock, policy, policy_link, silence
 from app.extensions.policy import words as policy_words
 from app.routers.grievances import (
     confirm_or_dispute_resolution,
@@ -258,18 +258,19 @@ def history(user: AuthenticatedUser, language: str, cfg: Settings, repo: Databas
             guard.lock.release()
 
 
-def _news_of(case: dict[str, Any]) -> str:
+def _news_of(case: dict[str, Any], moment: datetime) -> str:
     """What there is to tell about a case now. The chat speaks up by itself when this changes."""
     stage, asked = stage_of(case), (case.get("case_notes") or {}).get("question")
     if asked and stage not in ("fixed", "closed"):
         return f"asks_{asked}"
-    return "late" if is_late(case) and stage in ("received", "working") else stage
+    return "late" if is_late(case, moment) and stage in ("received", "working") else stage
 
 
 def _tell_news(state: dict[str, Any], user: AuthenticatedUser, language: str, cfg: Settings, repo: DatabaseRepository) -> bool:
     """Every change of a case appears once. True when ``state`` has to be saved."""
     cases = {c["grievance_id"]: c for c in repo.list_grievances_by_auth_user(to_auth_uuid(user.user_id))}
-    now = {gid: _news_of(case) for gid, case in cases.items()}
+    moment = clock.now(repo)
+    now = {gid: _news_of(case, moment) for gid, case in cases.items()}
     told: dict[str, str] = state.setdefault("told", {})
     unknown = now.keys() - told.keys()  # Older than this list. Nobody wants ten old messages at once.
     told.update({gid: now[gid] for gid in unknown})
@@ -1159,6 +1160,11 @@ class _Turn:
         if text:
             self.step = "what"  # The words tell the problem, and the photo goes with them.
             return self._said(text)
+        if not self.body.describe_photo:  # Also an older app, or a message that waited without a choice: no photo leaves us.
+            self.step = "what"
+            self.say("photo_kept")
+            self.state["question"] = self.parts[-1]
+            return
         data = self.repo.read_attachment_bytes(attachment["storage_backend"], attachment["object_key"])
         looked = GeminiService(self.cfg).look_at(data, str(attachment["content_type"]), self.language) if data else None
         problem, seen = looked or (False, "")
@@ -1310,14 +1316,15 @@ class _Turn:
         return service_name(self.repo.get_category(case["category_id"]) or {"subcategory": ""}, self.language)
 
     def _card(self, case: dict[str, Any]) -> dict[str, Any]:
-        self.shown[case["grievance_id"]] = _news_of(case)
+        now = clock.now(self.repo)
+        self.shown[case["grievance_id"]] = _news_of(case, now)
         return {
             "grievance_id": case["grievance_id"],
             "stage": stage_of(case),
             "service": self._service(case),
             "due": chat_words.day(due_of(case), self.language),
             "due_at": due_of(case).isoformat(),
-            "late": is_late(case),
+            "late": is_late(case, now),
             "answered": self._was_a_question(case),
         }
 

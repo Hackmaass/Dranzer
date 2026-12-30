@@ -247,6 +247,7 @@ class ChatRequest(Incoming):
     audio_mime_type: str | None = Field(default=None, max_length=60)
     audio_seconds: float | None = Field(default=None, ge=0, le=120)
     attachment_id: str | None = Field(default=None, max_length=64)
+    describe_photo: bool = False  # The person allowed the AI to look at this one photo. Without it the photo is only kept as proof.
     button: str | None = Field(default=None, max_length=80)
     lat: Latitude | None = None
     lng: Longitude | None = None

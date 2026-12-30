@@ -17,7 +17,7 @@ import {
 } from "react-native";
 import type { CategoryItem, ChatMessage } from "../api/client";
 import { MicrophoneDenied, startRecording, type Recording } from "../chat/recorder";
-import type { Chat, Outgoing, Saying } from "../chat/useChat";
+import type { Chat, Outgoing, Photo, Saying } from "../chat/useChat";
 import { useReader, useTalk } from "../chat/useTalk";
 import { useBack } from "../components/Back";
 import { Icon, type IconName } from "../components/Icon";
@@ -53,6 +53,7 @@ export function ChatScreen({
   const [text, setText] = useState("");
   const [note, setNote] = useState<string | null>(null);
   const [choosingPhoto, setChoosingPhoto] = useState(false);
+  const [picked, setPicked] = useState<Photo | null>(null); // Nothing is uploaded before the person has chosen what may happen with it.
   const recording = useRef<Recording | null>(null);
   const [seconds, setSeconds] = useState<number | null>(null); // Null: not recording.
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
@@ -116,8 +117,9 @@ export function ChatScreen({
   };
 
   const isRecording = seconds !== null;
-  useBack(active && (choosingPhoto || isRecording || talking), () => {
-    if (choosingPhoto) setChoosingPhoto(false);
+  useBack(active && (picked !== null || choosingPhoto || isRecording || talking), () => {
+    if (picked) setPicked(null);
+    else if (choosingPhoto) setChoosingPhoto(false);
     else if (isRecording) dropRecording();
     else stopTalking();
   });
@@ -145,7 +147,7 @@ export function ChatScreen({
       const options: ImagePicker.ImagePickerOptions = { mediaTypes: ["images"], quality: 0.6, exif: false };
       const result = camera ? await ImagePicker.launchCameraAsync(options) : await ImagePicker.launchImageLibraryAsync(options);
       const asset = result.assets?.[0];
-      if (asset) say({ photo: { uri: asset.uri, mimeType: asset.mimeType || "image/jpeg" } });
+      if (asset) setPicked({ uri: asset.uri, mimeType: asset.mimeType || "image/jpeg" });
     } catch {
       setNote(t.photoDenied);
     }
@@ -192,6 +194,10 @@ export function ChatScreen({
     </>
   );
   // A phone's browser offers the camera itself.
+  const sendPhoto = (describe: boolean) => {
+    if (picked) say({ photo: { ...picked, describe } });
+    setPicked(null);
+  };
   const photoAction = (big: boolean) => (
     <Action big={big} icon="camera" label={t.photo} disabled={busyMic} onPress={() => (Platform.OS === "web" ? void pickPhoto(false) : setChoosingPhoto(true))} />
   );
@@ -312,6 +318,21 @@ export function ChatScreen({
                 <Button kind="primary" label={t.sendVoice} onPress={() => void finishRecording()} style={[styles.fill, styles.tall]} />
               </View>
             </>
+          ) : picked ? (
+            <View accessibilityLiveRegion="polite" style={styles.picked}>
+              <View style={styles.row}>
+                <Image accessibilityLabel={t.photoBefore} source={{ uri: picked.uri }} style={styles.pickedPhoto} />
+                <View style={[styles.fill, styles.shrink]}>
+                  <Text style={ui.strong}>{t.photoAsk}</Text>
+                  <Text style={ui.small}>{t.photoAskNote}</Text>
+                </View>
+              </View>
+              <Button kind="primary" label={t.photoProof} onPress={() => sendPhoto(false)} />
+              <View style={styles.row}>
+                <Button label={t.photoDescribe} onPress={() => sendPhoto(true)} style={styles.fill} />
+                <Button kind="quiet" label={t.photoRemove} onPress={() => setPicked(null)} />
+              </View>
+            </View>
           ) : choosingPhoto ? (
             <View style={styles.row}>
               <Button label={t.takePhoto} onPress={() => void pickPhoto(true)} style={[styles.fill, styles.tall]} />
@@ -527,6 +548,14 @@ function Pending({
             <Button kind="quiet" label={t.deleteItem} onPress={onRemove} />
           </View>
         </View>
+      ) : item.state === "confirm" ? (
+        <View style={styles.failed}>
+          <Notice tone="attention">{t.placeAsk}</Notice>
+          <View style={styles.row}>
+            <Button label={t.placeSend} onPress={onAgain} />
+            <Button kind="quiet" label={t.deleteItem} onPress={onRemove} />
+          </View>
+        </View>
       ) : (
         <View accessibilityLiveRegion="polite" style={styles.waiting}>
           {busy ? <ActivityIndicator color={color.ink} /> : null}
@@ -548,6 +577,8 @@ const styles = StyleSheet.create({
   helper: { gap: 12 },
   under: { flexDirection: "row", alignItems: "center", gap: 16 },
   words: { fontFamily: bodyFont, fontSize: 18, lineHeight: 29, color: color.ink },
+  picked: { gap: 10 },
+  pickedPhoto: { width: 96, height: 96, borderRadius: 14, backgroundColor: color.line },
   photo: { width: 200, height: 150, borderRadius: 14, backgroundColor: color.line },
   card: { ...pane, padding: 18, gap: 14 },
   middle: { width: "100%", maxWidth: 720, alignSelf: "center" },

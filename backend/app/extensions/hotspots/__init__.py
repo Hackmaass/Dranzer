@@ -2,6 +2,7 @@
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
+import re
 
 from app.extensions import clock, store
 from app.extensions.escalation import hides_words
@@ -16,11 +17,14 @@ def _instant(value):
     return stamp if stamp.tzinfo else stamp.replace(tzinfo=timezone.utc)
 
 
-def _reports(rows, now):
+def _a_year_before(now):
     try:
-        start = now.replace(year=now.year-1)
+        return now.replace(year=now.year-1)
     except ValueError:  # 29 February
-        start = now.replace(year=now.year-1, day=28)
+        return now.replace(year=now.year-1, day=28)
+
+
+def _reports(rows, now, start):
     unique = {r["grievance_id"]: r for r in rows}
     for row in unique.values():
         if hides_words(row):
@@ -41,9 +45,19 @@ def _reports(rows, now):
             row.get("raw_complaint_text") or row.get("complaint_text") or ""))
 
 
+_ASSET = re.compile(r"(pole|hand\s?pump|borewell|valve|transformer|खांब|हातपंप|खंभा|हैंडपंप)\s*(?:no\.?|number|क्र\.?|नंबर)?\s*[-#]?\s*([0-9०-९]+)", re.IGNORECASE)
+
+
+def _assets(row):
+    return {(re.sub(r"\s", "", kind.lower()), int(number)) for kind, number in _ASSET.findall(row["raw_complaint_text"] + " " + row["place"])}
+
+
 def _same_place(a, b):
     if a.get("broad_location_taluka") != b.get("broad_location_taluka"):
         return False
+    known, other = _assets(a), _assets(b)
+    if {k for k, _ in known} & {k for k, _ in other} and not known & other:
+        return False  # Pole 12 and pole 47 are two things, however near they stand.
     match = compare_places(a, b)
     if PLACE_ON_MAP in (a["place"], b["place"]):
         return match.strong and match.value == "same"
@@ -65,7 +79,8 @@ def _incidents(group):
         elif row["at"] - previous[0]["at"] <= timedelta(days=7):
             anchor = previous[0]
             equal = row["place"].casefold() == anchor["place"].casefold() and _same_place(row, anchor)
-            if same_incident(row, anchor, threshold=.85) or equal:
+            # The office may change under a new policy. The broken thing stays the same one.
+            if equal or same_incident({**row, "department_id": anchor["department_id"]}, anchor, threshold=.85):
                 previous.append(row)
         elif not repaired and row["fixed"]:
             # Keep the documented repair as the anchor, without counting a recurrence.
@@ -74,28 +89,31 @@ def _incidents(group):
 
 
 def _cite(row):
-    return dict(id=row["grievance_id"], date=row["at"].date().isoformat(), place=row["place"],
+    return dict(id=row["grievance_id"], department_id=row["department_id"], date=row["at"].date().isoformat(), place=row["place"],
                 repaired=row["fixed"].date().isoformat() if row["fixed"] else None)
 
 
-def analyse(rows, now):
-    reports = sorted(_reports(rows, now), key=lambda r: (r["at"], r["grievance_id"]))
+def _same_things(rows, now, start):
+    """The reports, and the same reports in groups: one type of damage at one place, whichever office had it."""
+    reports = sorted(_reports(rows, now, start), key=lambda r: (r["at"], r["grievance_id"]))
     groups = defaultdict(list)
     for row in reports:
-        bucket = groups[row["category_id"], row["department_id"], row.get("broad_location_taluka")]
+        bucket = groups[row["category_id"], row.get("broad_location_taluka")]
         for group in bucket:
             if _same_place(row, group[0]):
                 group.append(row)
                 break
         else:
             bucket.append([row])
+    return reports, [group for bucket in groups.values() for group in bucket]
 
+
+def analyse(rows, now):
+    reports, groups = _same_things(rows, now, _a_year_before(now))
     findings = []
-    for bucket in groups.values():
-        for group in bucket:
-            events = _incidents(group)
-            if len(events) < 2:
-                continue
+    for group in groups:
+        events = _incidents(group)
+        if len(events) >= 2:
             first, last = events[0][0], events[-1][0]
             category = first["category_id"]
             links = {"C003": {"C001", "C002"}, "C001": {"C003"}, "C002": {"C003"}}
@@ -112,6 +130,7 @@ def analyse(rows, now):
                 taluka=first.get("broad_location_taluka"), incident_count=len(events),
                 report_count=sum(map(len, events)), incidents=[list(map(_cite, event)) for event in events],
                 related=related, cause=cause,
+                departments=list(dict.fromkeys(r["department_id"] for event in events for r in event)),
                 against="The reports may concern different assets. A recorded repair can be incomplete.",
                 strength=("strong" if len(events) >= 3 else "medium") if strong else "low",
                 proposal="Preventive inspection"))
@@ -120,8 +139,57 @@ def analyse(rows, now):
 
 def findings(repo):
     history = repo.list_historical_grievances(limit=800)
-    result = analyse([*history, *repo.list_grievances(limit=None)], clock.now(repo))
+    live = repo.list_grievances(limit=None)
+    result = analyse([*history, *live], clock.now(repo))
+    mine, work = {row["grievance_id"] for row in live}, inspections.all_of(repo)
     for item in result:
         saved = store.get(repo, "inspection", item["key"])
         item["decision"] = saved["data"] if saved else None
+        cited = {row["id"] for event in item["incidents"] for row in event}
+        item["live"] = bool(cited & mine)  # The past cases are made up: nobody is sent out for them alone.
+        item["inspection"], item["unclear_inspections"] = inspections.matching(work, item, cited)
+        if item["inspection"] and not item["decision"]:
+            item["decision"] = item["inspection"]["decision"]  # A new report changed the key. The agreed inspection goes on.
     return result
+
+
+WINDOWS = (30, 60, 90)
+
+
+def lasting(rows, now, live):
+    """Did the repair last? Every repaired damage counts, not only those that came back, so the share is honest.
+
+    ``live``: the numbers of the real cases. A real repair counts when the citizen confirmed it, and only then is it Closed."""
+    rows = list({r["grievance_id"]: r for r in rows}.values())
+    _, groups = _same_things(rows, now, datetime.min.replace(tzinfo=timezone.utc))
+    kinds = {"confirmed": [], "unconfirmed": [], "practice": []}
+    for group in groups:
+        events = _incidents(group)
+        for event, after in zip(events, [*events[1:], None]):
+            repaired = [r for r in event if r["fixed"]]
+            if not repaired:
+                continue
+            last = max(repaired, key=lambda r: (r["fixed"], r["grievance_id"]))
+            kind = "practice" if last["grievance_id"] not in live else "confirmed" if last["status"] == "Closed" else "unconfirmed"
+            back = after[0]["at"] if after else None
+            kinds[kind].append(dict(
+                category_id=last["category_id"], place=event[0]["place"], taluka=last.get("broad_location_taluka"),
+                repaired=last["fixed"].isoformat(), came_back=back.isoformat() if back else None,
+                days=(back - last["fixed"]).total_seconds() / 86400 if back else None, age=(now - last["fixed"]).total_seconds() / 86400,
+                reports=[_cite(r) for r in event], next_reports=[_cite(r) for r in after or []]))
+
+    def windows(repairs):
+        out = []
+        for days in WINDOWS:
+            watched = [r for r in repairs if r["age"] >= days]
+            out.append(dict(days=days, came_back=sum(r["days"] is not None and r["days"] <= days for r in watched),
+                            repairs=len(watched), too_early=len(repairs) - len(watched)))
+        return out
+
+    return dict(
+        as_of=now.isoformat(), private_left_out=sum(hides_words(r) for r in rows),
+        **{kind: dict(windows=windows(repairs), repairs=sorted(repairs, key=lambda r: (r["days"] is None, r["days"] or 0, r["repaired"])))
+           for kind, repairs in kinds.items()})
+
+
+from app.extensions.hotspots import inspections  # noqa: E402  It needs nothing from here.

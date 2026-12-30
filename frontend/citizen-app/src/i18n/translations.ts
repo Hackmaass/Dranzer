@@ -28,6 +28,13 @@ const en = {
 
   takePhoto: "Take a photo",
   choosePhoto: "Choose a photo",
+  photoAsk: "What may happen with this photo?",
+  photoAskNote: "The office that works on your complaint sees it. With a description, an AI service outside this app also looks at it once and writes down what it sees.",
+  photoProof: "Attach as proof only",
+  photoDescribe: "Let the AI describe it",
+  photoRemove: "Remove",
+  placeAsk: "This waited while the app was closed. You may be somewhere else now. Send the place where you are now?",
+  placeSend: "Send this place",
   photoDenied: "Photos are not allowed. You can continue without one.",
 
   answerTitle: "The answer",
@@ -182,6 +189,13 @@ const mr: Strings = {
 
   takePhoto: "फोटो काढा",
   choosePhoto: "फोटो निवडा",
+  photoAsk: "या फोटोचं काय करायचं?",
+  photoAskNote: "तुमच्या तक्रारीवर काम करणारं कार्यालय हा फोटो पाहील. वर्णन हवं असेल तर बाहेरची AI सेवाही तो एकदा पाहून काय दिसतंय ते लिहील.",
+  photoProof: "फक्त पुरावा म्हणून जोडा",
+  photoDescribe: "AI ला वर्णन करू द्या",
+  photoRemove: "काढून टाका",
+  placeAsk: "ॲप बंद असताना हे थांबलं होतं. आता तुम्ही दुसरीकडे असाल. आत्ता आहात ते ठिकाण पाठवायचं का?",
+  placeSend: "हे ठिकाण पाठवा",
   photoDenied: "फोटोची परवानगी नाही. फोटोशिवाय पुढे जाऊ शकता.",
 
   answerTitle: "उत्तर",
@@ -334,6 +348,13 @@ const hi: Strings = {
 
   takePhoto: "फ़ोटो लें",
   choosePhoto: "फ़ोटो चुनें",
+  photoAsk: "इस फ़ोटो का क्या करना है?",
+  photoAskNote: "आपकी शिकायत पर काम करने वाला दफ़्तर इसे देखेगा. वर्णन चाहिए तो बाहर की एक AI सेवा भी इसे एक बार देखकर लिखेगी कि क्या दिख रहा है.",
+  photoProof: "सिर्फ़ सबूत के तौर पर जोड़ें",
+  photoDescribe: "AI को वर्णन करने दें",
+  photoRemove: "हटाएँ",
+  placeAsk: "ऐप बंद रहते यह रुका था. अब आप कहीं और हो सकते हैं. अभी जहाँ हैं, वह जगह भेजें?",
+  placeSend: "यह जगह भेजें",
   photoDenied: "फ़ोटो की अनुमति नहीं है. आप बिना फ़ोटो के आगे बढ़ सकते हैं.",
 
   answerTitle: "जवाब",

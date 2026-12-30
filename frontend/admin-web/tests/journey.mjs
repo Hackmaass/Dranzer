@@ -350,7 +350,12 @@ try {
     await page.getByRole("heading", { name: "Rules V1 count now" }).waitFor();
     await page.shot("1-refused");
     await page.getByRole("button", { name: "V2", exact: true }).click();
-    await page.getByRole("button", { name: "Use V2" }).click();
+    await page.getByRole("button", { name: "See what V2 changes" }).click();
+    await page.getByRole("heading", { name: "If you approve V2 now" }).waitFor();
+    await page.getByRole("heading", { name: "Rules V1 count now" }).waitFor(); // Looking changes nothing.
+    await page.getByRole("listitem").filter({ hasText: hole.grievance_id }).getByText("Road Inspection Cell").waitFor();
+    await page.shot("2-preview");
+    await page.getByRole("button", { name: "Approve V2" }).click();
     await page.getByRole("heading", { name: "Rules V2 count now" }).waitFor();
     await page.getByRole("status").getByText("V2 counts now, instead of V1.").waitFor();
     await page.shot("2-activated");
@@ -419,6 +424,8 @@ try {
 
     await page.goto(`${WEB}/#/map`);
     await page.getByRole("heading", { name: /Places where it breaks again/ }).waitFor();
+    await page.getByRole("heading", { name: "Did the repair last?" }).waitFor();
+    await page.locator("section[aria-labelledby=lasting-title]").getByText("reported again").first().waitFor();
     const place = page.locator("section[aria-labelledby=recurring-title] details").first();
     if (await place.count()) {
       await place.locator("summary").click();

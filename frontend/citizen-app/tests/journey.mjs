@@ -37,6 +37,7 @@ const WORDS = {
     status: "माझ्या तक्रारीचं काय झालं?", speak: "बोलून सांगा", talk: "माझ्याशी बोला", stopTalk: "बोलणं थांबवा", photo: "फोटो",
     tile: "रस्त्यावरचा दिवा बंद", daysLeft: "दिवस बाकी",
     elsewhere: "नाही, दुसरीकडे आहे", yes: "हो, बरोबर आहे, नोंदवा", taluka: "नांदेड तालुका",
+    proof: "फक्त पुरावा म्हणून जोडा", describe: "AI ला वर्णन करू द्या", other: "English", track: "माझी तक्रार पाहा",
     question: "रस्त्यावरचे खड्डे कोणता विभाग बघतो?", answer: "सार्वजनिक बांधकाम विभाग",
     realQuestion: "पाण्याची तक्रार कोणता विभाग बघतो?", realAnswer: "पाणीपुरवठा विभाग", moment: "एक मिनिट हं, बघतो.",
   },
@@ -49,6 +50,7 @@ const WORDS = {
     status: "मेरी शिकायत का क्या हुआ?", speak: "बोलकर बताइए", talk: "मुझसे बात करें", stopTalk: "बातचीत बंद करें", photo: "फ़ोटो",
     tile: "सड़क की लाइट बंद", daysLeft: "दिन बाकी",
     elsewhere: "नहीं, कहीं और है", yes: "हाँ, ठीक है, दर्ज कर दीजिए", taluka: "नांदेड तालुका",
+    proof: "सिर्फ़ सबूत के तौर पर जोड़ें", describe: "AI को वर्णन करने दें", other: "English", track: "मेरी शिकायत देखिए",
     question: "सड़क के गड्ढे कौन सा विभाग देखता है?", answer: "लोक निर्माण विभाग",
     realQuestion: "पानी की शिकायत कौन सा विभाग देखता है?", realAnswer: "जल आपूर्ति विभाग", moment: "एक मिनट, देखता हूँ।",
   },
@@ -61,6 +63,7 @@ const WORDS = {
     status: "What happened to my complaint?", speak: "Speak", talk: "Talk with me", stopTalk: "Stop talking", photo: "Photo",
     tile: "Street light off", daysLeft: "days left",
     elsewhere: "No, it is somewhere else", yes: "Yes, that is right, register it", taluka: "Nanded taluka",
+    proof: "Attach as proof only", describe: "Let the AI describe it", other: "हिन्दी", track: "Track my complaint",
     question: "Which department repairs potholes?", answer: "Public Works Department",
     realQuestion: "Which department looks after water complaints?", realAnswer: "Water Supply Department", moment: "One moment, please.",
   },
@@ -193,7 +196,17 @@ async function start(page, language, way) {
     page.evaluate(() => JSON.parse(localStorage.getItem("takrarsathi.session") || sessionStorage.getItem("takrarsathi.session")).token);
   await page.goto(WEB);
   await page.getByRole("button", { name: words.language, exact: true }).click();
-  await page.locator(".vp-report").click(); // The form waits behind the one button of the front page.
+  // Reporting and tracking are the first things on a phone, and neither waits for the 3D map.
+  for (const name of [".vp-report", ".vp-track"]) {
+    const box = await page.locator(name).boundingBox();
+    check(box && box.y + box.height <= 640 && box.height >= 48, `${name} is not on the first screen: ${JSON.stringify(box)}`);
+  }
+  await person.shot("0-front");
+  await page.locator(".vp-track").click();
+  await page.locator(".vp-note").waitFor();
+  await person.shot("0-track");
+  await page.locator(".vp-form > div:first-child button").click();
+  await page.locator(".vp-report").click(); // The form waits behind the first button of the front page.
   await page.getByLabel(words.name).fill("Asha");
   await page.getByLabel(words.phone).fill("9876543210");
   await person.fits("The start screen");
@@ -224,6 +237,7 @@ async function tell(person, way) {
     const chooser = page.waitForEvent("filechooser");
     await page.getByRole("button", { name: words.photo, exact: true }).click();
     await (await chooser).setFiles(PHOTO);
+    await page.getByRole("button", { name: words.describe, exact: true }).click();
     await person.answered(undefined);
     await person.shot("3-photo");
     if (person.ids().includes("yes")) await person.tap("yes");
@@ -337,6 +351,10 @@ async function unsent(person) {
   const chooser = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: words.photo, exact: true }).click();
   await (await chooser).setFiles({ name: "photo.png", mimeType: "image/png", buffer: picture });
+  await page.getByRole("button", { name: words.proof, exact: true }).waitFor();
+  await person.shot("3-photo-choice");
+  check((await rows()).length === 1, "The photo was kept before the person chose what may happen with it");
+  await page.getByRole("button", { name: words.proof, exact: true }).click();
   await until(2);
   for (const row of await rows()) check(row.keys === "at,data,id,iv,scope" && !row.text.includes(words.problem) && !row.text.includes("data:image"), "The outbox can be read");
 
@@ -347,10 +365,17 @@ async function unsent(person) {
   await page.reload();
   await page.getByText(words.problem).first().waitFor();
   await person.shot("3-both-waiting");
+  // Another language before the internet returns: what waits keeps the language it was said in.
+  await page.getByRole("button", { name: words.menu, exact: true }).click();
+  await page.getByRole("radio", { name: words.other, exact: true }).click();
   await page.context().unroute(blocked);
   await until(0);
   const arrived = [...new Map(sent.map((body) => [body.message_id, body])).values()];
   check(arrived.length === 2 && arrived[0].text === words.problem && arrived[1].attachment_id, `Sent: ${JSON.stringify(arrived)}`);
+  check(arrived.every((body) => body.language === person.language && !("lat" in body)), `Language or place changed: ${JSON.stringify(arrived)}`);
+  check(arrived[1].describe_photo === false, "The AI may look at a photo that is only proof");
+  await page.getByRole("radio", { name: words.language, exact: true }).click();
+  await page.mouse.click(5, 5); // Beside the menu.
   const said = (await call("/api/chat?language=en", { token })).messages.filter((m) => m.from === "me").map((m) => m.id);
   check(arrived.every(({ message_id }) => said.filter((id) => id === message_id).length === 1), `In the chat: ${said}`);
 

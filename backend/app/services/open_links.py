@@ -5,6 +5,7 @@ Nothing is sent from here. The officer presses "Send" in the other program, and 
 
 from __future__ import annotations
 
+from datetime import datetime
 import re
 from typing import Any
 from urllib.parse import quote, urlencode
@@ -64,7 +65,8 @@ def _work_facts(case: dict[str, Any], category: dict[str, Any], department: dict
 
 
 def email_text(
-    settings: Settings, case: dict[str, Any], category: dict[str, Any], department: dict[str, Any], kind: str
+    settings: Settings, case: dict[str, Any], category: dict[str, Any], department: dict[str, Any], kind: str,
+    *, now: datetime,
 ) -> tuple[str, str]:
     """Subject and text for the department. Never the citizen's name or number; a private case gives only its number."""
     gid, page = case["grievance_id"], _case_page(settings, case)
@@ -73,7 +75,7 @@ def email_text(
     brief = case_brief.of(case, category)
     due, facts = case_brief.due_day(case), _work_facts(case, category, department)
     if kind == "reminder":
-        subject = f"Reminder {gid}: the time limit {'ended' if is_late(case) else 'ends'} on {due}"
+        subject = f"Reminder {gid}: the time limit {'ended' if is_late(case, now) else 'ends'} on {due}"
         ask = ["Please tell us today what is done and what is still open."]
     elif kind == "question":
         subject = f"Question about {gid}: {category['subcategory']}"
@@ -105,18 +107,18 @@ def in_words(case: dict[str, Any]) -> str:
     return case["original_language"] if case["original_language"] in ("mr", "hi", "en") else "mr"
 
 
-def update_sentence(case: dict[str, Any], category: dict[str, Any], language: str) -> str:
+def update_sentence(case: dict[str, Any], category: dict[str, Any], language: str, *, now: datetime) -> str:
     """One fixed sentence about how far the case is. The chat says the same one."""
     if case["ai_auto_closed"]:
         return chat_words.pick("status_answered", language, [])
     stage = stage_of(case)
-    kind = "late" if is_late(case) and stage in ("received", "working") else stage
+    kind = "late" if is_late(case, now) and stage in ("received", "working") else stage
     return chat_words.pick(
         f"status_{kind}", language, [], service=service_name(category, language), date=chat_words.day(due_of(case), language)
     )
 
 
-def update_text(settings: Settings, case: dict[str, Any], category: dict[str, Any], department: dict[str, Any]) -> str:
+def update_text(settings: Settings, case: dict[str, Any], category: dict[str, Any], department: dict[str, Any], *, now: datetime) -> str:
     """The whole update for a phone, in fixed words and the language of the case."""
     language = in_words(case)
     return chat_words.pick(
@@ -124,14 +126,15 @@ def update_text(settings: Settings, case: dict[str, Any], category: dict[str, An
         id=case["grievance_id"],
         state=chat_words.book()["stages"][stage_of(case)][language],
         department=department_name(department, language),
-        news=update_sentence(case, category, language),
+        news=update_sentence(case, category, language, now=now),
         link=settings.citizen_app_url,
     )
 
 
 def whatsapp_link(
-    settings: Settings, case: dict[str, Any], category: dict[str, Any], department: dict[str, Any], phone: str
+    settings: Settings, case: dict[str, Any], category: dict[str, Any], department: dict[str, Any], phone: str,
+    *, now: datetime,
 ) -> str:
     """https://faq.whatsapp.com/5913398998672934: the number without plus or zeros, and the text."""
-    text = update_text(settings, case, category, department)
+    text = update_text(settings, case, category, department, now=now)
     return f"https://wa.me/{re.sub(r'[^0-9]', '', phone)}?text={quote(text)}"

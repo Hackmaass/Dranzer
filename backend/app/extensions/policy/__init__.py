@@ -8,6 +8,8 @@ left out is found by the next check, because each case remembers the fingerprint
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+import hashlib
+import json
 import logging
 from pathlib import Path
 import time
@@ -29,11 +31,12 @@ from app.services.event_bus import get_event_bus
 from app.services.field_work import NOBODY
 from app.services.geo_service import resolve_location_with_privacy
 from app.services.local_names import department_name
+from app.services.roles import EVERYTHING, Scope
 from app.services.stages import FIXED_STATUSES, due_of
 from app.services.webhook_service import ACTIVE as SENT
 from app.services.webhook_service import HELD, REPLACED, dispatch_department_work_order
 
-LOG, CASE, ANSWERS = "policy_log", "policy_case", "policy_answers"
+LOG, CASE, ANSWERS, PLAN = "policy_log", "policy_case", "policy_answers", "policy_plan"
 ASKS = "policy_"  # ``case_notes.question`` of such a question: policy_landmark.
 UPDATE_REVIEW = "POLICY_UPDATE_REVIEW"
 FINISHED = FIXED_STATUSES | {"Closed"}
@@ -95,28 +98,46 @@ def log_of(repo: DatabaseRepository) -> list[dict[str, Any]]:
     return [row["data"] for row in store.find(repo, LOG)][::-1]
 
 
-def activate(
-    repo: DatabaseRepository, cfg: Settings, version: str, files: dict[str, bytes] | None, *, who: str
-) -> dict[str, Any]:
-    """Make this snapshot the active policy, all of it or nothing. ``files=None``: back to the original rules (V1)."""
+def _candidate(repo: DatabaseRepository, version: str, files: dict[str, bytes] | None) -> tuple[Snapshot | None, list[dict[str, Any]]]:
+    """The checked snapshot, or its faults. ``files=None``: the original rules (V1). The preview and the update both start here."""
     first = policy_link.original(repo)
     snapshot, faults = (first, []) if files is None else policy_rules.read(version, files, first)
+    if snapshot and files is not None and version == ORIGINAL:
+        raise PolicyError("V1 is the name of the original rules. Give the update another version.")
+    return snapshot, faults
+
+
+def _refuse_other_content(repo: DatabaseRepository, version: str, digest: str) -> None:
+    if any(row["data"]["version"] == version and row["key"] != digest for row in store.find(repo, SNAPSHOT)):
+        raise PolicyError(f"{version} was used before with other content. Give the new files another version.", code=409)
+
+
+def activate(
+    repo: DatabaseRepository, cfg: Settings, version: str, files: dict[str, bytes] | None, *, who: str, plan: str | None = None
+) -> dict[str, Any]:
+    """Make this snapshot the active policy, all of it or nothing. ``files=None``: back to the original rules (V1).
+
+    ``plan``: the fingerprint of the preview that was approved. When anything it was made from is different now, nothing changes."""
+    first = policy_link.original(repo)
+    snapshot, faults = _candidate(repo, version, files)
     if not snapshot:
         known = version if policy_rules.VERSION.fullmatch(version) else "unknown"
         _write_log(repo, who, known, "refused", faults=faults)
         raise PolicyError(f"Nothing was changed. {current(repo)['version']} stays active.", faults)
-    if files is not None and version == ORIGINAL:
-        raise PolicyError("V1 is the name of the original rules. Give the update another version.")
-    digest = snapshot["digest"]
+    digest, planned = snapshot["digest"], None
     with repo.transaction():
         # The first caller makes the record, everybody else waits for the lock on it.
         store.put_once(repo, ACTIVE, NOW, {"version": ORIGINAL, "digest": first["digest"], "since": clock.now(repo).isoformat()})
         before = store.change(repo, ACTIVE, NOW, lambda data: data)["data"]
         again = before["digest"] == digest
         if not again:
-            for row in store.find(repo, SNAPSHOT):
-                if row["data"]["version"] == version and row["key"] != digest:
-                    raise PolicyError(f"{version} was used before with other content. Give the new files another version.", code=409)
+            _refuse_other_content(repo, version, digest)
+            if plan:
+                fresh = _forecast(repo, snapshot, _open_now(repo))
+                if fresh["plan"] != plan:
+                    raise PolicyError("The open complaints or the rules changed after this preview. Nothing was changed. Preview again.", code=409)
+                planned = {row["grievance_id"]: _outcome(row) for row in fresh["rows"] if row["changes"]}
+            store.put(repo, PLAN, NOW, {"version": version, "digest": digest, "planned": planned})
             if files is not None:
                 store.put_once(repo, SNAPSHOT, digest, snapshot)
             repo.replace_policy(list(snapshot["departments"].values()), list(snapshot["categories"].values()))
@@ -129,7 +150,110 @@ def activate(
         "version": version, "before": before["version"], "result": "repeated" if again else "activated",
         "types": len(snapshot["categories"]), "departments": len(snapshot["departments"]),
         "local_rules": len(snapshot["rules"]), "questions": len(snapshot["fields"]), **looked,
+        "reconciled": reconcile(repo),
     }
+
+
+# ------------------------------------------------------------------ the preview: the same planner, and nothing is saved
+def _open_now(repo: DatabaseRepository, scope: Scope = EVERYTHING) -> list[dict[str, Any]]:
+    return [case for case in repo.list_grievances(scope=scope, limit=None) if case["status"] not in FINISHED]
+
+
+def _outcome(row: dict[str, Any]) -> list[Any]:
+    return [row["department"][1], row["due_at"][1]]
+
+
+def _forecast(repo: DatabaseRepository, snapshot: Snapshot, cases: list[dict[str, Any]]) -> dict[str, Any]:
+    """What ``_review`` would do to each of these cases at one moment. ``plan`` is the fingerprint of everything it read."""
+    now, active, first = clock.now(repo), current(repo), policy_link.original(repo)
+    known = {row["key"]: row["data"] for row in store.find(repo, CASE)}
+    answers = {row["key"]: row["data"] for row in store.find(repo, ANSWERS)}
+    rows, read = [], []
+    for case in sorted(cases, key=lambda one: one["grievance_id"]):
+        gid = case["grievance_id"]
+        old = known.get(gid) or {"digest": first["digest"], "steps": []}
+        said = answers.get(gid, {})
+        read.append([gid, *(str(case.get(name)) for name in _PLANNED_FROM), old["digest"], old.get("rules_department"), said])
+        rules = policy_rules.effective(snapshot, case["category_id"], case["broad_location_taluka"])
+        row = {
+            "grievance_id": gid, "category_id": case["category_id"], "status": case["status"], "filed_at": _filed_at(case).isoformat(),
+            "department": [case["department_id"]] * 2, "due_at": [due_of(case).isoformat()] * 2, "sla_days": [int(case["sla_days"])] * 2,
+            "private": hides_words(case), "changes": [], "asks": [], "newly_overdue": False, "kept_by_officer": False,
+        }
+        rows.append(row)
+        if not rules:
+            row["withdrawn"] = True  # The type is not in the new rules. The case goes on under the rules it had.
+            continue
+        if (old["digest"], old.get("category_id")) == (snapshot["digest"], case["category_id"]):
+            continue
+        before = policy_rules.effective(policy_link.by_digest(repo, old["digest"]), case["category_id"], case["broad_location_taluka"])
+        changes = planned_changes(case, old, before, rules, snapshot["categories"][case["category_id"]], now)
+        due_at = changes.get("due_at", due_of(case))
+        row["department"][1], row["due_at"][1] = changes.get("department_id", case["department_id"]), due_at.isoformat()
+        row["sla_days"][1] = changes.get("sla_days", int(case["sla_days"]))
+        row["newly_overdue"] = due_of(case) > now >= due_at
+        row["private"] = row["private"] or bool(rules["protected"])
+        row["kept_by_officer"] = "department_id" not in changes and rules["department_id"] != case["department_id"]
+        open_before = _open_questions(active, case["category_id"], said)
+        row["asks"] = [
+            {"field_id": name, "question": snapshot["fields"][name]["prompt"]}
+            for name in _open_questions(snapshot, case["category_id"], said) if name not in open_before
+        ]
+        row["changes"] = [name for name, true in (
+            ("moves", "department_id" in changes),
+            ("shorter", due_at < due_of(case) and "due_at" in changes), ("longer", due_at > due_of(case) and "due_at" in changes),
+            ("review", "status" in changes), ("protected", bool(changes.get("identity_hiding") or changes.get("sensitive"))),
+            ("no_auto_close", "auto_resolution_allowed" in changes),
+        ) if true]
+    plan = hashlib.sha256(json.dumps([active["digest"], snapshot["digest"], read], sort_keys=True, default=str).encode()).hexdigest()
+    return {"plan": plan, "as_of": now.isoformat(), "rows": rows}
+
+
+def preview(
+    repo: DatabaseRepository, version: str, files: dict[str, bytes] | None, *, scope: Scope = EVERYTHING, offset: int = 0, limit: int = 50
+) -> dict[str, Any]:
+    """What this update would do to the open complaints if it were approved now. Reads only: no log line, no message, no order."""
+    snapshot, faults = _candidate(repo, version, files)
+    active = current(repo)
+    if not snapshot:
+        raise PolicyError(f"These files would be refused. {active['version']} stays active.", faults)
+    _refuse_other_content(repo, version, snapshot["digest"])
+    seen = _forecast(repo, snapshot, _open_now(repo, scope))
+    rows = seen["rows"]
+    shown = [row for row in rows if row["changes"] or row["asks"]]
+    shown.sort(key=lambda row: (not row["newly_overdue"], row["due_at"][1], row["grievance_id"]))
+    counted = lambda name: sum(name in row["changes"] for row in rows)  # noqa: E731
+    return {
+        "active": active["version"], "version": version, "digest": snapshot["digest"], "same": snapshot["digest"] == active["digest"],
+        "plan": seen["plan"], "as_of": seen["as_of"], "scope": "district" if scope.everything else "part",
+        "checked": len(rows), "affected": len(shown),
+        "counts": {
+            "moves": counted("moves"), "shorter": counted("shorter"), "longer": counted("longer"),
+            "newly_overdue": sum(row["newly_overdue"] for row in rows), "new_questions": sum(bool(row["asks"]) for row in rows),
+            "review": counted("review"), "protected": counted("protected"),
+            "kept_by_officer": sum(row["kept_by_officer"] for row in rows), "withdrawn": sum(bool(row.get("withdrawn")) for row in rows),
+        },
+        "offset": offset, "rows": shown[offset:offset + limit],
+        "departments": {key: item["department_name"] for key, item in {**active["departments"], **snapshot["departments"]}.items()},
+    }
+
+
+def reconcile(repo: DatabaseRepository) -> dict[str, Any] | None:
+    """The approved preview against what happened, also when the regular check did the last cases. None: nobody approved a preview."""
+    row = store.get(repo, PLAN, NOW)
+    if not row or row["data"]["planned"] is None:
+        return None
+    data, count = row["data"], {"applied": 0, "pending": 0, "changed_since": 0}
+    known = {line["key"]: line["data"] for line in store.find(repo, CASE)}
+    for gid, outcome in data["planned"].items():
+        seen = known.get(gid) or {}
+        step = next((s for s in reversed(seen.get("steps", [])) if s["version"] == data["version"]), None)
+        if seen.get("digest") == data["digest"]:
+            count["applied" if step and [step["department"][1], step["due_at"][1]] == outcome else "changed_since"] += 1
+        else:
+            case = repo.get_grievance(gid)
+            count["changed_since" if not case or case["status"] in FINISHED else "pending"] += 1
+    return {"version": data["version"], "planned": len(data["planned"]), **count}
 
 
 # ------------------------------------------------------------------ the open cases
@@ -177,7 +301,7 @@ def _review(repo: DatabaseRepository, gid: str, snapshot: Snapshot) -> bool:
             store.put(repo, CASE, gid, {**old, "digest": snapshot["digest"], "category_id": case["category_id"]}, grievance_id=gid)
             return False
         same_rules = row and (old["digest"], old["category_id"]) == (snapshot["digest"], case["category_id"])
-        changes = {} if same_rules else _changes(repo, case, old, rules)
+        changes = {} if same_rules else _changes(repo, case, old, rules, snapshot)
         facts = {}
         if changes:
             due_at = changes.get("due_at", due_of(case))
@@ -206,27 +330,47 @@ def _review(repo: DatabaseRepository, gid: str, snapshot: Snapshot) -> bool:
     return bool(changes)
 
 
-def _changes(repo: DatabaseRepository, case: dict[str, Any], old: dict[str, Any], rules: dict[str, Any]) -> dict[str, Any]:
+def _changes(
+    repo: DatabaseRepository, case: dict[str, Any], old: dict[str, Any], rules: dict[str, Any], snapshot: Snapshot
+) -> dict[str, Any]:
+    before = policy_rules.effective(policy_link.by_digest(repo, old["digest"]), case["category_id"], case["broad_location_taluka"])
+    return planned_changes(case, old, before, rules, snapshot["categories"][case["category_id"]], clock.now(repo))
+
+
+# Every field of a case that the planner reads. The deadline check changes ``sla_alert_status`` by itself, so it is left out.
+_PLANNED_FROM = (
+    "category_id", "department_id", "broad_location_taluka", "status", "policy_gate_reason", "due_at", "sla_days", "sensitive",
+    "identity_hiding", "auto_resolution_allowed", "dispute_count",
+)
+
+
+def _filed_at(case: dict[str, Any]) -> datetime:
+    return case["created_at"] if isinstance(case["created_at"], datetime) else datetime.fromisoformat(case["created_at"])
+
+
+def planned_changes(
+    case: dict[str, Any], old: dict[str, Any], before: dict[str, Any] | None, rules: dict[str, Any], kind: dict[str, Any], now: datetime
+) -> dict[str, Any]:
+    """What the new rules change about one case. No database: the preview and the update both use it, so they agree.
+
+    ``old``: what the last update wrote down about the case. ``before``: the rules it was judged by. ``kind``: the type in the new rules."""
     changes: dict[str, Any] = {}
     # A person who moved the case knew more than a table: that decision stays, and the deadline still follows the rules.
     was = old.get("rules_department") if old.get("category_id") == case["category_id"] else None
     if not was:
-        before = policy_rules.effective(policy_link.by_digest(repo, old["digest"]), case["category_id"], case["broad_location_taluka"])
         was = before["department_id"] if before else case["department_id"]
     if case["department_id"] == was != rules["department_id"]:
         changes.update(department_id=rules["department_id"], assigned_officer=rules["assignee"], **NOBODY)
-    filed = case["created_at"] if isinstance(case["created_at"], datetime) else datetime.fromisoformat(case["created_at"])
-    due_at = policy_rules.due(filed, rules["sla_days"])
+    due_at = policy_rules.due(_filed_at(case), rules["sla_days"])
     if abs(due_at - due_of(case)) > timedelta(minutes=5):  # The two times were taken a moment apart when it was filed.
         changes.update(sla_days=rules["sla_days"], due_at=due_at)
-        if due_at > max(due_of(case), clock.now(repo)) and case["sla_alert_status"] != "NONE" and not case.get("dispute_count"):
+        if due_at > max(due_of(case), now) and case["sla_alert_status"] != "NONE" and not case.get("dispute_count"):
             changes["sla_alert_status"] = "NONE"  # There is more time now. The next check looks at it fresh.
     # Protection only ever grows. A later update that is less strict never uncovers a person.
-    snapshot_kind = repo.get_category(case["category_id"]) or {}
     for name in ("sensitive", "identity_hiding"):
-        if snapshot_kind.get(name) and not case[name]:
+        if kind.get(name) and not case[name]:
             changes[name] = True
-    if not snapshot_kind.get("auto_resolution_allowed") and case["auto_resolution_allowed"]:
+    if not kind.get("auto_resolution_allowed") and case["auto_resolution_allowed"]:
         changes["auto_resolution_allowed"] = False
     if changes.get("identity_hiding") or changes.get("sensitive"):
         place = resolve_location_with_privacy(
@@ -298,15 +442,20 @@ def answers_of(repo: DatabaseRepository, gid: str) -> dict[str, Any]:
 
 
 def needed(repo: DatabaseRepository, case: dict[str, Any], snapshot: Snapshot) -> dict[str, str]:
-    return policy_rules.still_needed(
-        snapshot, case["category_id"], {name: said["value"] for name, said in answers_of(repo, case["grievance_id"]).items() if "value" in said}
-    )
+    return _missing(snapshot, case["category_id"], answers_of(repo, case["grievance_id"]))
+
+
+def _missing(snapshot: Snapshot, category_id: str, answers: dict[str, Any]) -> dict[str, str]:
+    return policy_rules.still_needed(snapshot, category_id, {name: said["value"] for name, said in answers.items() if "value" in said})
+
+
+def _open_questions(snapshot: Snapshot, category_id: str, answers: dict[str, Any]) -> list[str]:
+    """A person who said "I do not know" is not asked the same thing again."""
+    return [name for name in _missing(snapshot, category_id, answers) if not answers.get(name, {}).get("unknown")]
 
 
 def _to_ask(repo: DatabaseRepository, case: dict[str, Any], snapshot: Snapshot) -> list[str]:
-    """A person who said "I do not know" is not asked the same thing again."""
-    said = answers_of(repo, case["grievance_id"])
-    return [name for name in needed(repo, case, snapshot) if not said.get(name, {}).get("unknown")]
+    return _open_questions(snapshot, case["category_id"], answers_of(repo, case["grievance_id"]))
 
 
 def _ask_next(repo: DatabaseRepository, case: dict[str, Any], snapshot: Snapshot) -> None:

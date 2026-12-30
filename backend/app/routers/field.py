@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from app.agents import case_officer
 from app.config import Settings, get_settings
 from app.db import DatabaseRepository, get_repo
+from app.extensions import clock
 from app.extensions.join import review_photo
 from app.routers.grievances import CHANGED, after_photo, as_read
 from app.schemas import FieldCase, FieldDone, FieldWorkerRequest, OfficerCaseOut
@@ -94,7 +95,8 @@ def my_work(
 ) -> list[dict]:
     """The open work of this person, the most urgent first."""
     cases = repo.list_grievances(scope=worker.scope, limit=None)
-    return [for_worker(repo, case, language) for case in cases if case["status"] not in FINISHED]
+    now = clock.now(repo)
+    return [for_worker(repo, case, language, now) for case in cases if case["status"] not in FINISHED]
 
 
 def _my_case(repo: DatabaseRepository, grievance_id: str, worker: AuthenticatedUser) -> dict[str, Any]:
@@ -143,7 +145,7 @@ def start_work(
             repo, case, worker, {"started_at": datetime.now(timezone.utc).isoformat()},
             action="FIELD_STARTED", summary="Went to do the work.", message=f"{worker.display_name} started {grievance_id}.",
         )
-    return for_worker(repo, case, language)
+    return for_worker(repo, case, language, clock.now(repo))
 
 
 @router.post("/field/cases/{grievance_id}/done", response_model=FieldCase)
@@ -158,7 +160,7 @@ def report_done(
     """The worker says that the work is done. The case stays open until the office has checked it."""
     case = _my_case(repo, grievance_id, worker)
     if state_of(case) == "done":
-        return for_worker(repo, case, language)  # Pressed twice, or sent again after a lost connection.
+        return for_worker(repo, case, language, clock.now(repo))  # Pressed twice, or sent again after a lost connection.
     now, note = datetime.now(timezone.utc).isoformat(), scrub_pii(body.note)
     started = (case.get("field_work") or {}).get("started_at") or now
     with after_photo(repo, cfg, case, body.after_attachment_id, worker, language) as (photo_id, photo):
@@ -170,4 +172,4 @@ def report_done(
         )
     if photo_id:
         case_officer.wake(repo, cfg, grievance_id, case_officer.PHOTO)
-    return for_worker(repo, case, language)
+    return for_worker(repo, case, language, clock.now(repo))

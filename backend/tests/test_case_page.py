@@ -154,7 +154,7 @@ def test_a_photo_that_the_ai_read_is_logged(client, talk, repo, settings, monkey
         monkeypatch, settings,
         lambda call: "PROBLEM: yes\nSEES: रस्त्यावर मोठा खड्डा" if "SEES:" in str(call["contents"]) else reading(detected_language="mr"),
     )
-    talk.send(attachment_id=photo)
+    talk.send(attachment_id=photo, describe_photo=True)
     talk.tap("yes")
     talk.tap("here", **NANDED)
     while not talk.helper.get("draft"):

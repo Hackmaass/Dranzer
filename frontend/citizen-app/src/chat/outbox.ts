@@ -1,10 +1,13 @@
 import { Directory, File, Paths } from "expo-file-system";
 import type { ErrorKind } from "../api/client";
+import type { AppLanguage } from "../i18n/translations";
 import type { Saying } from "./useChat";
 
 /** A message that the server has not answered yet. */
 export interface Unsent extends Saying {
   id: string;
+  /** Missing in what an older version of the app kept. */
+  language?: AppLanguage;
   speak: boolean;
   /** The server refused it. The person decides what happens with it. */
   failed?: ErrorKind;

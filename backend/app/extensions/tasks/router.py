@@ -96,7 +96,7 @@ def _show(repo: DatabaseRepository, task: dict[str, Any], *, hidden: bool, full:
     out = {
         "task_id": task["task_id"], "status": task["status"], "due_at": task["due_at"], "required": task["required"],
         **_department(repo, task["department_id"]),
-        "late": tasks.is_open(task) and task["due_at"] < clock.now(repo).isoformat(),
+        "late": tasks.is_open(task) and task["due_at"] <= clock.now(repo).isoformat(),
     }
     if not full:  # Something that another desk only waits for.
         return out if hidden else {**out, "title": task["title"]}

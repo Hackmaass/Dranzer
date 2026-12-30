@@ -16,6 +16,7 @@ import { deviceLanguage, districtName, setDistrict, TRANSLATIONS, type AppLangua
 import { ChatScreen } from "./src/screens/ChatScreen";
 import { MyTicketsScreen } from "./src/screens/MyTicketsScreen";
 import { StartScreen } from "./src/screens/StartScreen";
+import { takeWantList } from "./src/destination";
 import { useLetters } from "./src/letters";
 import { bodyFont, color, floating, Inside, pane, round, ui, WIDE } from "./src/theme";
 
@@ -88,7 +89,8 @@ function Home({
 }) {
   const t = TRANSLATIONS[language];
   const { baseUrl, getActiveToken } = useCitizenAuth();
-  const [list, setList] = useState(false);
+  const [startsWithList] = useState(takeWantList);
+  const [list, setList] = useState(startsWithList);
   const [selected, setSelected] = useState<string | null>(null);
   const [fromChat, setFromChat] = useState(false); // Where the open complaint was opened. Back returns there.
   const [menu, setMenu] = useState(false);

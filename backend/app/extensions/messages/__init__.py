@@ -24,7 +24,7 @@ import httpx
 
 from app.config import Settings
 from app.db import DatabaseRepository
-from app.extensions import store
+from app.extensions import clock, store
 from app.extensions.escalation import STEP, TITLES, hides_words
 from app.extensions.hooks import on
 from app.security import mask_contact
@@ -157,7 +157,7 @@ def tell_citizen(repo: DatabaseRepository, cfg: Settings, case: dict[str, Any]) 
         return 0
     if store.get(repo, "channel", str(vault["auth_user_id"])):
         return 0  # They write to us on WhatsApp, by SMS or by email: ``channels`` tells the news there.
-    text = update_text(cfg, case, category, department)
+    text = update_text(cfg, case, category, department, now=clock.now(repo))
     key = f"{case['grievance_id']}:SEND:{case['status']}:{int(case.get('dispute_count') or 0)}"
     count = 0
     if contact_of(repo, case, vault)["checked"]:

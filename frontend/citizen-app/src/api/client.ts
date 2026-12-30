@@ -122,6 +122,8 @@ export interface ChatBody {
   audio_mime_type?: string;
   audio_seconds?: number;
   attachment_id?: string;
+  /** The person allowed the AI to look at this photo. Left out, the photo is only kept as proof. */
+  describe_photo?: boolean;
   button?: string;
   lat?: number;
   lng?: number;
