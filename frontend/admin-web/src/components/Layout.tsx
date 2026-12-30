@@ -42,6 +42,8 @@ interface LayoutProps {
   onShowShortcuts: () => void;
   onChangePassword: () => void;
   onSignOut: () => void;
+  /** Stands above every page: which department is shown. */
+  picker?: ReactNode;
   children: ReactNode;
 }
 
@@ -62,6 +64,7 @@ export function Layout({
   onShowShortcuts,
   onChangePassword,
   onSignOut,
+  picker,
   children,
 }: LayoutProps) {
   const district = useDistrict();
@@ -207,6 +210,8 @@ export function Layout({
           </details>
         </div>
       </header>
+
+      {picker}
 
       {!menu && here.pages.length > 1 && (
         <div className={`tabs ${caseOpen ? "max-xl:hidden" : ""}`}>

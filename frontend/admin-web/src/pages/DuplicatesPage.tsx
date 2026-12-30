@@ -9,6 +9,8 @@ interface DuplicatesPageProps {
   notify: (text: string, undo?: () => void) => void;
   onRefreshParent: () => void;
   onSelectTicketId: (id: string) => void;
+  /** Only groups with one of these complaints. Without it: all. */
+  only?: Set<string>;
 }
 
 export function DuplicatesPage({
@@ -17,8 +19,10 @@ export function DuplicatesPage({
   notify,
   onRefreshParent,
   onSelectTicketId,
+  only,
 }: DuplicatesPageProps) {
-  const [groups, setGroups] = useState<DuplicateGroup[] | null>(null);
+  const [all, setGroups] = useState<DuplicateGroup[] | null>(null);
+  const groups = useMemo(() => all && (only ? all.filter((g) => g.tickets.some((t) => only.has(t.grievance_id))) : all), [all, only]);
   const [failed, setFailed] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -38,7 +42,7 @@ export function DuplicatesPage({
   }, [load]);
 
   const decide = async (group: DuplicateGroup, status: "CONFIRMED" | "DISMISSED") => {
-    const before = groups;
+    const before = all;
     setBusyId(group.group_id);
     setGroups((all) => all?.map((g) => (g.group_id === group.group_id ? { ...g, status } : g)) ?? all);
     try {

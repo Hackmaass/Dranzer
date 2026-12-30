@@ -7,6 +7,7 @@ import { CaseExtensions, type CaseTab } from "../components/CaseExtensions";
 import { Disclosure, Journey, PageSkeleton, Part, priorityLabel, Stone } from "../components/ui";
 import { api, type Category, type Department, type FullTicketDossier, type Grievance, type May, type Officer } from "../lib/api";
 import { AI_LABEL, buildTeamDirectory, explainPolicyInPlainEnglish, formatAnswers, formatChannel, formatDelivery, formatLanguagePlain, formatStatusBadge, formatTimeLeft, isDone, lateAlert, maybeNoComplaint, moodOf, whyHeld, formatTime } from "../lib/plainEnglish";
+import { flowOf } from "../lib/workflow";
 
 interface CaseDetailPageProps {
   grievanceId: string;
@@ -344,7 +345,15 @@ export function CaseDetailPage({
                   </div>
                 </div>
               </div>
-              <Journey status={g.status} />
+              <Journey
+                status={g.status}
+                steps={flowOf(g, more.timeline, more.tasks)}
+                onStep={(step) => {
+                  setTab(step.tab);
+                  // The tab has to be there before its part can come into view.
+                  setTimeout(() => document.getElementById(step.part ?? `part-${step.tab}`)?.scrollIntoView({ block: "start", behavior: "smooth" }), 60);
+                }}
+              />
               <Segments role="tablist" aria-label="Parts of this complaint">
                 {TABS.map(({ id, label }) => {
                   const needs = more.needs.some((need) => need.tab === id);

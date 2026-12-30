@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { DepartmentNumbers } from "../components/DepartmentPicker";
 import { NextUp } from "../components/NextUp";
 import { useWide } from "../lib/wide";
 import { CaseRow, CaseRowsSkeleton } from "../components/ui";
@@ -14,7 +15,10 @@ interface DeskPageProps {
   categories: Category[];
   departments: Department[];
   onSelectTicket: (ticket: Grievance) => void;
-  onOpenFilteredQueue: (filter: { dept?: string; search?: string }) => void;
+  onOpenFilteredQueue: (filter: { dept?: string; search?: string; view?: string }) => void;
+  /** A supervisor looks at this one department. */
+  department?: Department;
+  onDelays?: () => void;
 }
 
 interface Pile {
@@ -88,25 +92,32 @@ export function DeskPage({
   departments,
   onSelectTicket,
   onOpenFilteredQueue,
+  department,
+  onDelays,
 }: DeskPageProps) {
   const catMap = useMemo(() => new Map(categories.map((c) => [c.category_id, c])), [categories]);
   const deptMap = useMemo(() => new Map(departments.map((d) => [d.department_id, d])), [departments]);
   const open = useMemo(() => queue.filter((g) => !isDone(g)), [queue]);
   const piles = useMemo(() => {
-    const all = (PILES[officer.role] ?? []).map((pile) => ({ ...pile, cases: [] as Grievance[] }));
+    const own = PILES[department ? "department_officer" : officer.role] ?? [];
+    const all = own.map((pile) => ({ ...pile, title: department ? pile.title.replace("for your", "for this").replace("Your field", "The field") : pile.title, cases: [] as Grievance[] }));
     for (const g of open) all.find((pile) => pile.test(g))?.cases.push(g);
     return all.filter((pile) => pile.cases.length > 0);
-  }, [open, officer.role]);
+  }, [open, officer.role, department]);
 
   const waiting = open.filter(needsOfficerDecision).length;
   const late = open.filter(isOverdue).length;
-  const place = officer.department_name || (officer.taluka && `${officer.taluka} taluka`) || "Sorting desk";
+  const place = department?.department_name || officer.department_name || (officer.taluka && `${officer.taluka} taluka`) || "Sorting desk";
   const wide = useWide();
-  const isDepartment = officer.role === "department_officer";
+  const isDepartment = !!department || officer.role === "department_officer";
+  const departmentId = department?.department_id ?? officer.department_id;
 
   const sideLists = () => (
     <>
-      {isDepartment && officer.department_id && <FieldTeam token={token} departmentId={officer.department_id} version={queue} />}
+      {department && (
+        <DepartmentNumbers token={token} department={department} queue={queue} onDelays={() => onDelays?.()} onDone={() => onOpenFilteredQueue({ view: "done" })} />
+      )}
+      {isDepartment && departmentId && <FieldTeam token={token} departmentId={departmentId} version={queue} title={department && "Field workers"} />}
       {!isDepartment && (
         <Counts
           title="Open cases by department"
@@ -248,7 +259,7 @@ function Counts({ title, rows }: { title: string; rows: Array<[string, number, (
   );
 }
 
-function FieldTeam({ token, departmentId, version }: { token: string; departmentId: string; version: unknown }) {
+function FieldTeam({ token, departmentId, version, title = "Your field workers" }: { token: string; departmentId: string; version: unknown; title?: string }) {
   const [team, setTeam] = useState<FieldWorker[] | null>(null);
   useEffect(() => {
     let active = true;
@@ -263,7 +274,7 @@ function FieldTeam({ token, departmentId, version }: { token: string; department
   if (!team) return null;
   return (
     <section className="panel board-part">
-      <h2 className="text-base font-bold">Your field workers</h2>
+      <h2 className="text-base font-bold">{title}</h2>
       {team.length === 0 ? (
         <p className="mt-2 text-sm text-slate-600">There are none yet. The head of the district can make a login for them.</p>
       ) : (

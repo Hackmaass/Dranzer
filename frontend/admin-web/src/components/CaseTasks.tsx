@@ -30,6 +30,8 @@ export function CaseTasks({
   officer,
   departments,
   hideIdentity,
+  appealed = false,
+  version,
   notify,
   onChanged,
 }: {
@@ -38,6 +40,10 @@ export function CaseTasks({
   officer: Officer;
   departments: Department[];
   hideIdentity: boolean;
+  /** The citizen said "No", so a finished task can go back to its office. */
+  appealed?: boolean;
+  /** Changes when the case was loaded again, so the work of another office shows here too. */
+  version?: unknown;
   notify: (text: string) => void;
   onChanged?: () => void;
 }) {
@@ -59,8 +65,10 @@ export function CaseTasks({
   }, [token, grievanceId]);
   useEffect(() => {
     void load();
+  }, [load, version]);
+  useEffect(() => {
     extensions.templates(token).then(setTemplates, () => {}); // Without them the proposal still works.
-  }, [load, token]);
+  }, [token]);
 
   const save = async (work: () => Promise<unknown>, done: string) => {
     setBusy(true);
@@ -91,6 +99,18 @@ export function CaseTasks({
 
   const titles = new Map([...plan.tasks, ...plan.waits_for].map((task) => [task.task_id, task.title ?? "a task of another office"]));
   const mayPlan = may("move") && plan.can_be_resolved !== null && (!plan.protected || may("supervise"));
+
+  /** The finished task stays in the story. Its office gets the same work once more, and the case waits for it. */
+  const again = (task: FullTask) => {
+    const base = task.task_id.replace(/-again-\d+$/, "").slice(0, 20);
+    const n = plan.tasks.filter((other) => other.task_id.startsWith(`${base}-again-`)).length + 1;
+    return save(
+      () => extensions.confirmTasks(token, grievanceId, { tasks: [{ task_id: `${base}-again-${n}`, title: task.title, department_id: task.department_id, days: 1 }] }),
+      `Sent back to ${task.department}.`
+    );
+  };
+  const goesBack = (task: FullTask) =>
+    appealed && mayPlan && may("supervise") && task.status === "done" && !plan.tasks.some((other) => other.title === task.title && other.status !== "done");
 
   const submit = (task: FullTask, step: Step) => (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -169,6 +189,11 @@ export function CaseTasks({
                     <li key={entry.at}>{formatTime(entry.at)}: {entry.note || "Photo added"}{entry.photo && entry.note ? " (with photo)" : ""}</li>
                   ))}
                 </ul>
+              )}
+              {goesBack(task) && (
+                <button type="button" className="btn mt-3" disabled={busy} onClick={() => void again(task)}>
+                  Send back to this office
+                </button>
               )}
               {(steps.length > 0 || (own && task.status === "ready")) && !step && (
                 <div className="mt-3 flex flex-wrap gap-2">

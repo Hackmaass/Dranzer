@@ -123,6 +123,7 @@ export interface SilentCitizens {
   summary: { urgent_unfinished_count: number };
 }
 interface Owner {
+  role?: string;
   title: string;
   department: string | null;
 }
@@ -135,6 +136,7 @@ export interface Escalated {
 export interface TimelineItem {
   at: string;
   kind: "filed" | "decision" | "proof" | "escalation" | "needs_person";
+  trigger?: string;
   reason?: string;
   text?: string;
   from?: Owner;
@@ -194,7 +196,7 @@ export const extensions = {
   templates: (token: string) => get<Record<string, PlannedTask[]>>(token, "/tasks/templates"),
   openTasks: (token: string) => get<OpenTask[]>(token, "/tasks"),
   tasks: (token: string, gid: string) => get<TaskPlan>(token, `/tasks/${id(gid)}`),
-  confirmTasks: (token: string, gid: string, plan: { accept_proposal: true } | { template: string }) =>
+  confirmTasks: (token: string, gid: string, plan: { accept_proposal: true } | { template: string } | { tasks: Array<{ task_id: string; title: string; department_id: string; days: number }> }) =>
     post<TaskPlan>(token, `/tasks/${id(gid)}`, plan),
   moveTask: (
     token: string,

@@ -16,6 +16,8 @@ interface SlaAlertsPageProps {
   notify: (text: string, undo?: () => void) => void;
   onRefreshParent?: () => void;
   onSelectTicket: (ticket: Grievance) => void;
+  /** One department and its complaints. Without it: the whole district. */
+  only?: { department: string; ids: Set<string> };
 }
 
 interface DelayData {
@@ -30,6 +32,22 @@ interface DelayData {
   tasks: OpenTask[] | null;
 }
 
+/** The same lists for one department. A task belongs to the office that does it, whoever has the complaint. */
+function onlyOf(all: DelayData, department: string, ids: Set<string>): DelayData {
+  const mine = (row: { grievance_id: string }) => ids.has(row.grievance_id);
+  const items = all.silent?.items.filter(mine) ?? [];
+  return {
+    ...all,
+    alerts: all.alerts.filter(mine),
+    workOrders: all.workOrders.filter((order) => order.department_id === department),
+    messages: all.messages.filter(mine),
+    supervisor: all.supervisor?.filter(mine) ?? null,
+    escalated: all.escalated?.filter(mine) ?? null,
+    silent: all.silent && { items, summary: { ...all.silent.summary, urgent_unfinished_count: 0 } },
+    tasks: all.tasks?.filter((task) => task.department_id === department) ?? null,
+  };
+}
+
 export function SlaAlertsPage({
   token,
   categories,
@@ -40,9 +58,11 @@ export function SlaAlertsPage({
   notify,
   onRefreshParent,
   onSelectTicket,
+  only,
 }: SlaAlertsPageProps) {
   const isSupervisor = officer.may.includes("supervise");
-  const [data, setData] = useState<DelayData | null>(null);
+  const [everything, setData] = useState<DelayData | null>(null);
+  const data = useMemo(() => (everything && only ? onlyOf(everything, only.department, only.ids) : everything), [everything, only]);
   const [failed, setFailed] = useState(false);
   const [checking, setChecking] = useState(false);
 
