@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 from typing import Any
 
 from app.config import Settings
 from app.db import DatabaseRepository
-from app.extensions import hooks
+from app.extensions import clock, hooks
 from app.services import ai_log
 from app.services.audit_service import record_audit_event, record_audit_events
 from app.services.event_bus import get_event_bus
@@ -106,7 +105,7 @@ def pass_claim(repo: DatabaseRepository, case: dict[str, Any], note: str, *, oth
             "status": "Resolved",
             "resolution_text": note,
             "resolution_actor": "HUMAN_OFFICER",
-            "resolved_at": datetime.now(timezone.utc),
+            "resolved_at": clock.now(repo),
         },
         only_if={"status": case["status"]},
     )
@@ -228,7 +227,7 @@ def confirm_fixed(
     with repo.transaction():
         updated = repo.update_grievance(
             grievance_id,
-            {"status": "Closed", "resolved_at": datetime.now(timezone.utc)},
+            {"status": "Closed", "resolved_at": clock.now(repo)},
             only_if={"status": case["status"]},
         )
         if not updated:

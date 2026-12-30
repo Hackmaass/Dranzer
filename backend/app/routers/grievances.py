@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 import hashlib
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 import hmac
 import logging
 from typing import Any, Literal
@@ -18,7 +18,7 @@ from app.agents.graph import run_grievance_pipeline
 from app.agents.nodes.action_explain import write_explanation
 from app.config import Settings, get_settings
 from app.db import DatabaseRepository, get_repo
-from app.extensions import hooks, join, policy, policy_link, security, tasks
+from app.extensions import clock, hooks, join, policy, policy_link, security, tasks
 from app.extensions.escalation import for_citizen
 from app.schemas import (
     AssignUpdateRequest,
@@ -976,7 +976,7 @@ def update_grievance_status(
     if body.status == "Resolved":
         updates["resolution_actor"] = "HUMAN_OFFICER"
         updates["ai_auto_closed"] = False
-        updates["resolved_at"] = datetime.now(timezone.utc)
+        updates["resolved_at"] = clock.now(repo)
 
     if body.after_image_url and (
         body.after_attachment_id or body.after_image_url != existing.get("after_image_url")

@@ -9,7 +9,7 @@ from typing import Any
 
 import httpx
 
-from app.services import ai_client, command_assistant, embedding_service, gemini_service, sarvam_service, tts_service
+from app.services import ai_client, command_assistant, embedding_service, gemini_service, sarvam_service, scheme_helper, tts_service
 from app.services.ai_client import reset_providers
 
 
@@ -58,6 +58,7 @@ def use_fake_gemini(
     monkeypatch.setattr(embedding_service, "gemini_client", lambda _settings: fake)
     monkeypatch.setattr(command_assistant, "GeminiClient", lambda _settings: fake)
     monkeypatch.setattr(tts_service, "gemini_client", lambda _settings: fake)
+    monkeypatch.setattr(scheme_helper, "gemini_client", lambda _settings: fake)
     # Anything that still builds its own client fails here instead of calling Google.
     monkeypatch.setattr(ai_client.genai, "Client", _refuse)
     reset_providers()

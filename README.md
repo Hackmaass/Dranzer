@@ -151,6 +151,19 @@ Both apps share one design:
 
 Colours, letters and rules: [DESIGN.md](DESIGN.md).
 
+## Government schemes
+
+The website and the Android app have a place for government schemes (सरकारी योजना): 21 schemes for farming, work, home, health, pensions and study.
+
+- **Facts** stand in [`data/schemes.json`](data/schemes.json) in Marathi, Hindi and English. Each names the official page it comes from (Nanded district,
+  Maharashtra Social Justice Department, PM-KISAN) and was checked on 31 December 2026.
+- **Fixed rules decide** what may fit. The answers of a person stay on the device and are not saved on the server.
+- **The helper** is an agent with four read-only tools. It is told how the schemes fit, never the answers of the person. An answer with a number that
+  is not in the facts, a promise or a link is refused; without a model the stored facts answer.
+- **The watcher** reads the official pages every 6 hours (`SCHEME_WATCH_HOURS`, 0 turns it off). A changed page puts a note on its scheme and a new scheme
+  appears with its official name and link. It never rewrites a fact: a person checks `data/schemes.json` and its `checked_on`.
+- **Limits.** myScheme refuses programs, so it is not read. The PM-KISAN page has counters that change all the time, so it is not watched.
+
 ## The problem and our approach
 
 Complaint portals are mostly forms: submit, then wait. That fails on both sides. Citizens do not know which office is
@@ -643,6 +656,7 @@ sign-in token as `Authorization: Bearer <token>`.
 | Proof on a copy | `GET /api/admin/proof`, `…/seal`, `POST …/tamper`, `…/rules` | Supervisor |
 | Drill, only on a computer for tests | `GET` and `POST /api/admin/drill` | Supervisor |
 | Records | `GET /api/audit-logs`, `GET /api/admin/work-orders`, `GET /api/admin/notifications` | Officer |
+| Schemes | `GET /api/schemes` for everyone, `POST /api/schemes/match`, `/api/schemes/ask` | Citizens |
 | Reference | `GET /api/categories`, `/api/departments`, `/api/district`, `/api/health` | Everyone |
 | Departments | `POST /api/webhooks/work-orders/{id}/complete` | Signed message |
 
@@ -686,6 +700,7 @@ starts its own server with made-up data, needs no key and contacts nobody:
 |---|---|
 | [`frontend/citizen-app/tests/journey.mjs`](frontend/citizen-app/tests/journey.mjs) | Citizens file, follow, dispute and close in three languages, also without internet |
 | [`frontend/citizen-app/tests/android-login.mjs`](frontend/citizen-app/tests/android-login.mjs) | Sign-in on small Android screens, with the keyboard open and with large letters |
+| [`frontend/citizen-app/tests/schemes.mjs`](frontend/citizen-app/tests/schemes.mjs) | Schemes, helper, profile and own data in three languages, on a phone and a wide screen |
 | [`frontend/admin-web/tests/journey.mjs`](frontend/admin-web/tests/journey.mjs) | Every role signs in and sees only its own work |
 | [`tests/demo_video.mjs`](tests/demo_video.mjs) | Records the demo: phone and dashboard side by side |
 

@@ -128,7 +128,7 @@ export function MyTicketsScreen({ active, language, categories, news, questions,
       }
     >
       <View style={[ui.page, styles.top, column ? styles.topColumn : undefined]}>
-      <Text accessibilityRole="header" style={[ui.h1, tall(48), light]}>
+      <Text accessibilityRole="header" style={[ui.h1, tall(40), light]}>
         {t.listTitle}
       </Text>
 
@@ -270,7 +270,7 @@ const styles = StyleSheet.create({
   /** The open one, on the black column. */
   chosen: { outlineColor: color.yellow, outlineWidth: 3, outlineStyle: "solid", outlineOffset: 3 },
   topColumn: { paddingHorizontal: 20 },
-  top: { padding: 12, paddingTop: 8, gap: 20 },
+  top: { padding: 16, paddingTop: 12, gap: 20 },
   tiles: { flexDirection: "row", gap: 8 },
   tile: { flex: 1, minHeight: 104, justifyContent: "space-between", borderRadius: round.card, padding: 14 },
   tileNumber: { fontFamily: bodyFont, ...tall(48), fontVariant: ["tabular-nums"] },

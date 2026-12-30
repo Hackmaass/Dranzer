@@ -221,14 +221,15 @@ export function ChatScreen({
             <View style={wide && [styles.helloWide, low && styles.helloLow]}>
             <View style={[styles.hello, wide && styles.fill]}>
             <Text style={styles.helloText}>
-              <Text accessibilityRole="header" maxFontSizeMultiplier={1.2} style={[styles.helloTitle, tall(wide ? (low ? 64 : 88) : 44)]}>{first.text.slice(0, title)}</Text>
+              <Text accessibilityRole="header" maxFontSizeMultiplier={1.2} style={[styles.helloTitle, tall(wide ? (low ? 64 : 88) : 36)]}>{first.text.slice(0, title)}</Text>
               {`\n${first.text.slice(title).trim()}`}
             </Text>
             <View style={styles.bigActions}>
               {actions(true)}
               {photoAction(true)}
+              {wide ? null : <Action big icon={reader.reading === first.id ? "stop" : "speaker"} label={reader.reading === first.id ? t.stopPlay : t.listen} disabled={busyMic} onPress={() => void reader.read(first.id, first.say || first.text)} />}
             </View>
-            <ListenButton on={reader.reading === first.id} onPress={() => void reader.read(first.id, first.say || first.text)} t={t} />
+            {wide ? <ListenButton on={reader.reading === first.id} onPress={() => void reader.read(first.id, first.say || first.text)} t={t} /> : null}
             </View>
             {wide ? <Image aria-hidden source={require("../../assets/district.webp")} resizeMode="contain" style={[styles.district, low && styles.districtLow]} /> : null}
             </View>
@@ -397,7 +398,8 @@ function Action({ icon, label, onPress, big, main = false, disabled }: { icon: I
       ]}
     >
       {main && big ? null : <Icon name={icon} size={24} tint={tint} />}
-      <Text maxFontSizeMultiplier={big ? 1.3 : 1.1} style={[styles.actionText, big && styles.actionTextBig, main && big && styles.mainText, { color: main && big ? color.onPaint : color.ink }]}>{label}</Text>
+      {/* Beside the text field a picture is enough. With words under them there was no room left to write. */}
+      {!big ? null : <Text maxFontSizeMultiplier={big ? 1.3 : 1.1} style={[styles.actionText, big && styles.actionTextBig, main && big && styles.mainText, { color: main && big ? color.onPaint : color.ink }]}>{label}</Text>}
       {main && big ? <View style={styles.sun}><Icon name={icon} size={40} tint={color.ink} /></View> : null}
     </Pressable>
   );
@@ -569,8 +571,8 @@ function Pending({
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  messages: { width: "100%", maxWidth: 720, alignSelf: "center", padding: 12, gap: 14 },
-  start: { paddingHorizontal: 12 },
+  messages: { width: "100%", maxWidth: 720, alignSelf: "center", paddingHorizontal: 16, paddingTop: 4, paddingBottom: 16, gap: 16 },
+  start: { paddingHorizontal: 16, paddingBottom: 16 },
   bubble: { maxWidth: "88%", borderRadius: round.card, paddingHorizontal: 16, paddingVertical: 12, gap: 8 },
   mine: { alignSelf: "flex-end", backgroundColor: color.paint, borderBottomRightRadius: 6 },
   onInk: { color: color.onPaint },
@@ -593,13 +595,13 @@ const styles = StyleSheet.create({
   startWide: { flexGrow: 1, justifyContent: "center", paddingTop: 24, paddingHorizontal: 24 },
   tileLow: { minHeight: 104, padding: 12 },
   tileWide: { flexBasis: "14%", minHeight: 136, padding: 16 },
-  under1: { paddingTop: 20, paddingBottom: 16 },
+  under1: { paddingTop: 24 },
   beside: { flexDirection: "row", alignItems: "center", gap: 14 },
   cardWords: { flex: 1, gap: 2 },
   common: { gap: 10 },
-  tiles: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
-  tile: { ...pane, flexGrow: 1, flexBasis: "30%", minWidth: 100, minHeight: 112, justifyContent: "space-between", gap: 10, padding: 12 },
-  tileText: { fontFamily: bodyFont, fontSize: 17, lineHeight: 23, fontWeight: "600", color: color.ink },
+  tiles: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  tile: { ...pane, flexGrow: 1, flexBasis: "30%", minWidth: 96, minHeight: 104, justifyContent: "space-between", gap: 8, padding: 12 },
+  tileText: { fontFamily: bodyFont, fontSize: 16, lineHeight: 22, fontWeight: "600", color: color.ink },
   pressed: { backgroundColor: color.amberTint, transform: [{ scale: 0.98 }] },
   pushed: { opacity: 0.9, transform: [{ scale: 0.98 }] },
   choices: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
@@ -616,16 +618,16 @@ const styles = StyleSheet.create({
   input: { flex: 1, minWidth: 0, borderRadius: 26, paddingHorizontal: 14, maxHeight: 120, fontSize: 18, lineHeight: 26, paddingVertical: 12, outlineColor: color.paint },
   send: { width: 52, height: 52, borderRadius: 26, backgroundColor: color.ink, alignItems: "center", justifyContent: "center" },
   bigActions: { flexDirection: "row", flexWrap: "wrap", gap: 10, marginTop: 8 },
-  action: { minWidth: 52, maxWidth: 76, minHeight: 56, alignItems: "center", justifyContent: "center", gap: 2, borderRadius: 24 },
-  actionBig: { flexGrow: 1, flexBasis: "40%", maxWidth: "100%", minHeight: 60, borderRadius: 30, flexDirection: "row", gap: 8, paddingHorizontal: 10 },
-  main: { minWidth: 68, paddingHorizontal: 6 },
-  mainBig: { flexBasis: "100%", minHeight: 92, borderRadius: 46, justifyContent: "space-between", paddingLeft: 32, paddingRight: 10 },
+  action: { width: 48, minHeight: 52, alignItems: "center", justifyContent: "center", gap: 2, borderRadius: 24 },
+  actionBig: { width: "auto", flexGrow: 1, flexBasis: 88, minHeight: 72, borderRadius: 24, gap: 4, paddingHorizontal: 6, paddingVertical: 8 },
+  main: { width: 52, borderRadius: 26 },
+  mainBig: { flexBasis: "100%", flexDirection: "row", minHeight: 80, borderRadius: 40, justifyContent: "space-between", paddingLeft: 28, paddingRight: 8 },
   black: { backgroundColor: color.ink },
-  sun: { width: 72, height: 72, borderRadius: 36, alignItems: "center", justifyContent: "center", backgroundColor: color.yellow },
+  sun: { width: 64, height: 64, borderRadius: 32, alignItems: "center", justifyContent: "center", backgroundColor: color.yellow },
   gold: { backgroundColor: color.yellow },
   outlined: { borderWidth: 1, borderColor: color.ink },
   actionText: { fontFamily: bodyFont, fontSize: 13, lineHeight: 17, fontWeight: "600", textAlign: "center" },
-  actionTextBig: { flexShrink: 1, fontSize: 17, lineHeight: 24 },
+  actionTextBig: { flexShrink: 1, fontSize: 15, lineHeight: 20 },
   mainText: { fontSize: 28, lineHeight: 38, fontWeight: "700" },
   recording: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 56, paddingHorizontal: 6 },
   shrink: { flexShrink: 1 },

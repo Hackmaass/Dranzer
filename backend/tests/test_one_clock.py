@@ -42,3 +42,12 @@ def test_every_role_sees_the_same_deadline(client, repo, login, citizen_headers,
     store.put(repo, "clock", "demo", {"hours": 99, "moves": []})
     monkeypatch.setattr(settings, "app_env", "production")  # A shift left in the database moves no real deadline.
     assert is_late(repo.get_grievance(gid), clock.now(repo)) is False
+
+
+def test_a_repair_after_the_clock_moved_is_not_older_than_its_report(client, citizen_headers, officer_headers, repo):
+    client.post("/api/extensions/clock", headers=officer_headers, json={"advance_hours": 24 * 12})
+    gid = submit(client, citizen_headers, "Large pothole on main road", "C001").json()["grievance_id"]
+    done = {"status": "Resolved", "resolution_text": "Hole filled"}
+    assert client.patch(f"/api/grievances/{gid}/status", headers=officer_headers, json=done).status_code == 200
+    case = repo.get_grievance(gid)
+    assert case["created_at"] <= case["resolved_at"] <= clock.now(repo)

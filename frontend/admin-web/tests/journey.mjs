@@ -427,7 +427,7 @@ try {
     await page.getByRole("heading", { name: "Did the repair last?" }).waitFor();
     await page.locator("section[aria-labelledby=lasting-title]").getByText("reported again").first().waitFor();
     const place = page.locator("section[aria-labelledby=recurring-title] details").first();
-    if (await place.count()) {
+    if (await place.waitFor().then(() => true, () => false)) {
       await place.locator("summary").click();
       await place.getByLabel("Reason for your decision").fill("Three repairs did not last.");
       await page.shot("6-recurring");

@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/demo", include_in_schema=False)
 
 _PASSED_ON = re.compile(
-    r"api/(auth/citizen|auth/officer/(demo|me|logout)|district|categories|departments|chat|tts|media/upload|grievances|field"
+    r"api/(auth/citizen|auth/officer/(demo|me|logout)|district|categories|departments|schemes|chat|tts|media/upload|grievances|field"
     r"|audit-logs|work-orders|admin|extensions/(escalation|evidence|hotspots|policy|security|silence|tasks))(/|$)"
 )
 # What would change the demo for everybody else, or belongs to a phone line.
