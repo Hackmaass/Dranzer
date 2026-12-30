@@ -672,6 +672,21 @@ export async function request<T>(
   return (res.status === 204 ? undefined : GUIDED ? JSON.parse(plainWords(await res.text())) : await res.json()) as T;
 }
 
+/** For an answer that grows: each line of JSON is handed on as soon as it is here. */
+export async function requestLines<T>(path: string, token: string, init: RequestInit, onLine: (line: T) => void): Promise<void> {
+  const res = await fetchWithAuthRetry(path, token, init);
+  if (!res.ok || !res.body) throw new Error(await parseErrorMessage(res));
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let rest = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    const lines = (rest + (value ?? "")).split("\n");
+    rest = done ? "" : lines.pop()!;
+    for (const line of lines) if (line.trim()) onLine(JSON.parse(line) as T);
+    if (done) return;
+  }
+}
+
 export const api = {
   // ---------------------------------------------------------------- the officer's own login
   signIn: (username: string, password: string) =>

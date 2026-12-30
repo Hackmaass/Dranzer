@@ -1,4 +1,4 @@
-import { request } from "./api";
+import { request, requestLines } from "./api";
 
 /** The seven extensions of the organisers. Every address is in docs/extensions/API.md. */
 export interface Fault {
@@ -175,6 +175,17 @@ export interface RecurringPlace {
   decision: { decision: "accept" | "refuse"; reason: string; at: string } | null;
 }
 
+/** One step of a demonstration, with what the server really answered. */
+export interface ShowStep {
+  title: string;
+  ok: boolean;
+  says: string;
+  rows?: Array<[string, string]>;
+  table?: { head: string[]; rows: string[][] };
+  photos?: Array<{ src: string; label: string }>;
+}
+export type ShowLine = { extension: number; step?: ShowStep; end?: boolean };
+
 const at = (path: string) => `/api/extensions${path}`;
 const get = <T,>(token: string, path: string) => request<T>(at(path), token);
 const post = <T,>(token: string, path: string, body?: unknown) =>
@@ -182,6 +193,12 @@ const post = <T,>(token: string, path: string, body?: unknown) =>
 const id = encodeURIComponent;
 
 export const extensions = {
+  /** The server loads the program for the demonstrations, so that the first click need not wait. */
+  getReady: (token: string) => request("/api/admin/extension-show", token),
+  /** Plays one extension, or with 0 all seven, on an empty server. The real cases are not touched. */
+  show: (token: string, extension: number, words: string, signal: AbortSignal, onLine: (line: ShowLine) => void) =>
+    requestLines<ShowLine>("/api/admin/extension-show", token, { method: "POST", body: JSON.stringify({ extension, words }), signal }, onLine),
+
   rules: (token: string) => get<PolicyOverview>(token, "/policy"),
   rulesLog: (token: string) => get<PolicyTry[]>(token, "/policy/log"),
   useRules: (token: string, version: string, bad_master?: string) =>
