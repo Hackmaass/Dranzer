@@ -639,3 +639,5 @@ The full list, with the test behind each finished item, is in [docs/BACKEND_STAT
 ## License
 
 [MIT](LICENSE). Made for HackFusion 4.0 by Team Dranzer: Atharv Chaskar, Prathamesh Patil and Nikhil Awadhwal.
+
+Live web app: [www.takraarsathi.in](https://www.takraarsathi.in) (officer dashboard at [`/officer/`](https://www.takraarsathi.in/officer/)).
