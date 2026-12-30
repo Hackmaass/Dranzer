@@ -31,14 +31,14 @@ The other files in `docs/` are records of earlier work. Where they disagree with
 
 | Part | Address |
 |---|---|
-| Android app (APK) | [Install page](https://expo.dev/accounts/atharvchaskar/projects/nivaran-citizen/builds/21b632b9-069a-4c83-adc5-5bec751408cf), QR code in the README |
+| Android app (APK) | [Install page](https://expo.dev/accounts/atharvchaskar333s-team/projects/nivaran-citizen/builds/42be6d4d-2178-4786-8b03-4c7a2e650074), QR code in the README |
 | Citizen app in a browser | https://nivaran-nanded.vercel.app |
 | Officer dashboard | https://nivaran-command-centre.vercel.app |
 | Server health | https://nivaran.3.105.246.159.sslip.io/api/health |
 | Code (private) | https://github.com/Atharvchaskar008/Takrarsathi |
 
 All work is on `main`; every other branch is merged into it. On 30 December the server had the new name, Takrarsathi, but both
-websites on Vercel and the APK were still earlier builds with the old name, Nivaran. Calls and work-order emails are in test mode
+websites on Vercel were still earlier builds with the old name, Nivaran. Calls and work-order emails are in test mode
 (`notification_mode: mock`).
 
 ## 3. What is done
