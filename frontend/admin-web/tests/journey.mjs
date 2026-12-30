@@ -315,7 +315,7 @@ try {
     await page.shot("2-fixed");
     const [mine] = await call("/api/grievances/my", { token: light.token });
     check(mine.status === "Resolved", `The citizen sees ${mine.status}`);
-    await page.getByText("Sunita Kale", { exact: true }).click();
+    await page.locator("summary.account").filter({ hasText: "Sunita Kale" }).click();
     await page.getByRole("button", { name: "Log out" }).click();
     await page.getByRole("heading", { name: "Officer sign in" }).waitFor();
     await page.done();

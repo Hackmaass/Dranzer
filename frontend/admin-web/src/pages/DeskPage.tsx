@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { NextUp } from "../components/NextUp";
 import { useWide } from "../lib/wide";
-import { CaseRow, CaseRowsSkeleton, Road } from "../components/ui";
+import { CaseRow, CaseRowsSkeleton } from "../components/ui";
+import { Deadlines, Strip } from "../components/Charts";
 import { api, type Category, type Department, type FieldWorker, type Grievance, type Officer, type Role } from "../lib/api";
-import { isDone, isLate, maybeNoComplaint, needsOfficerDecision } from "../lib/plainEnglish";
+import { isDone, isLate, isOverdue, maybeNoComplaint, needsOfficerDecision } from "../lib/plainEnglish";
 
 interface DeskPageProps {
   token: string;
@@ -21,11 +22,12 @@ interface Pile {
   help: string;
   test: (g: Grievance) => boolean;
   /** Without one the pile waits for this officer. */
-  state?: "late" | "working";
+  state?: "late" | "soon" | "working";
 }
 
 const has = (g: Grievance, ...rules: string[]) => rules.some((rule) => g.policy_gate_reason.includes(rule));
-const LATE: Pile = { state: "late", title: "Late, or soon late", help: "Ask what is holding the work up.", test: isLate };
+const LATE: Pile = { state: "late", title: "Late", help: "The promised day has passed. Ask what is holding the work up.", test: isOverdue };
+const SOON: Pile = { state: "soon", title: "May run late", help: "There is still time. Look at these before their day comes.", test: isLate };
 const AT_WORK: Pile = { state: "working", title: "Work is going on", help: "Nothing to do now.", test: (g) => g.status === "In Progress" };
 
 /** Every open case lies on the first pile that fits. */
@@ -54,10 +56,12 @@ const PILES: Partial<Record<Role, Pile[]>> = {
       test: (g) => needsOfficerDecision(g) && has(g, "DUPLICATE_CLUSTER_ALERT"),
     },
     LATE,
+    SOON,
     { title: "Other complaints that wait", help: "Check them and start the work.", test: (g) => needsOfficerDecision(g) && g.status !== "In Progress" },
   ],
   tahsildar: [
     LATE,
+    SOON,
     { title: "Nobody has started yet", help: "You can start the work or send somebody.", test: needsOfficerDecision },
     AT_WORK,
   ],
@@ -68,6 +72,7 @@ const PILES: Partial<Record<Role, Pile[]>> = {
       test: (g) => g.field?.state === "done",
     },
     LATE,
+    SOON,
     { title: "New for your department", help: "Start the work, or give it to a field worker.", test: needsOfficerDecision },
     AT_WORK,
   ],
@@ -94,7 +99,7 @@ export function DeskPage({
   }, [open, officer.role]);
 
   const waiting = open.filter(needsOfficerDecision).length;
-  const late = open.filter(isLate).length;
+  const late = open.filter(isOverdue).length;
   const place = officer.department_name || (officer.taluka && `${officer.taluka} taluka`) || "Sorting desk";
   const wide = useWide();
   const isDepartment = officer.role === "department_officer";
@@ -118,50 +123,65 @@ export function DeskPage({
       />
     </>
   );
-  const mine = piles.filter((pile) => !pile.state).flatMap((pile) => pile.cases);
+  const mine = piles.flatMap((pile) => pile.cases).filter(needsOfficerDecision);
 
   return (
-    <>
-      <div className="desk">
-        <div className="desk-side">
-          <h1 className="text-[2rem] font-bold leading-[1.15] tracking-[-0.03em]">{place}</h1>
-          <p className="mt-2 min-h-6 text-base">
-            {!loading && (
-              <>
-                {open.length} open {open.length === 1 ? "complaint" : "complaints"}
-                {waiting > 0 && `, ${waiting} waiting for an officer`}
-                {late > 0 && <strong className="font-bold text-rose-700">, {late} late or soon late</strong>}
-              </>
-            )}
-          </p>
-          {/* The piles of the desk. A press goes to the pile. */}
-          <ul className="mt-5">
-            {piles.map((pile, i) => (
-              <li key={pile.title}>
-                <button type="button" className="tally" onClick={() => document.getElementById(`pile-${i}`)?.scrollIntoView({ block: "start" })}>
-                  <span className="tally-paint" data-paint={pile.state ?? "waiting"} aria-hidden="true" />
-                  <span>{pile.title}</span>
-                  <b>{pile.cases.length}</b>
-                </button>
-              </li>
-            ))}
-          </ul>
-          {wide && <div className="mt-9 space-y-8">{sideLists()}</div>}
+    <div className="board">
+      <header>
+        <h1 className="board-title">{place}</h1>
+        <p className="mt-1 min-h-6 text-base text-slate-600">
+          {!loading && (
+            <>
+              {open.length} open {open.length === 1 ? "complaint" : "complaints"}
+              {waiting > 0 && `, ${waiting} waiting for an officer`}
+              {late > 0 && <strong className="font-bold text-rose-700">, {late} late</strong>}
+            </>
+          )}
+        </p>
+      </header>
+
+      {/* The piles of the desk. A press goes to the pile. */}
+      <Strip
+        label="Your piles"
+        parts={piles.map((pile, i) => ({
+          key: pile.title,
+          tone: pile.state ?? (i === 0 ? "waiting" : "plain"),
+          label: pile.title,
+          value: pile.cases.length,
+          foot: pile.help,
+          onOpen: () => document.getElementById(`pile-${i}`)?.scrollIntoView({ block: "start" }),
+        }))}
+      />
+
+      <div className="board-row board-row--desk" data-mine={loading || mine.length > 0 || undefined}>
+        <div className="space-y-4">
+          {/* What comes after it stands in the piles beside it. */}
+          {(loading || mine.length > 0) && <NextUp
+            alone
+            cases={mine}
+            loading={loading}
+            empty="New complaints appear here on their own, most urgent first."
+            categories={catMap}
+            departments={deptMap}
+            onOpen={onSelectTicket}
+            onAll={() => onOpenFilteredQueue({})}
+          />}
+          {wide && sideLists()}
         </div>
 
-        <div className="desk-piles">
+        <div className="@container min-w-0 space-y-4">
           {loading ? (
-            <CaseRowsSkeleton rows={5} />
+            <div className="panel"><CaseRowsSkeleton rows={5} /></div>
           ) : piles.length === 0 ? (
-            <p className="p-8 text-slate-600">Nothing is open. New complaints appear here on their own.</p>
+            <p className="panel board-part text-slate-600">Nothing is open. New complaints appear here on their own.</p>
           ) : (
             piles.map((pile, i) => (
-              <section key={pile.title} id={`pile-${i}`} className="scroll-mt-16 pb-6" aria-label={pile.title}>
-                <div className="flex flex-wrap items-baseline gap-x-3 border-b-2 border-slate-900 px-4 pb-2 pt-5">
+              <section key={pile.title} id={`pile-${i}`} className="panel scroll-mt-24 pb-2" aria-label={pile.title}>
+                <div className="flex flex-wrap items-baseline gap-x-3 px-5 pb-2 pt-4">
                   <h2 className="section-title">{pile.title}</h2>
                   <p className="text-sm text-slate-600">{pile.help}</p>
                 </div>
-                <div className="divide-y divide-slate-200">
+                <div className="divide-y divide-slate-200 border-t border-slate-200">
                   {pile.cases.slice(0, 5).map((g) => (
                     <CaseRow
                       key={g.grievance_id}
@@ -173,38 +193,26 @@ export function DeskPage({
                   ))}
                 </div>
                 {pile.cases.length > 5 && (
-                  <button type="button" className="btn btn-quiet ml-2 mt-1" onClick={() => onOpenFilteredQueue({})}>
+                  <button type="button" className="btn btn-quiet ml-3 mt-1" onClick={() => onOpenFilteredQueue({})}>
                     {pile.cases.length - 5} more in the list
                   </button>
                 )}
               </section>
             ))
           )}
+          {open.length > 0 && (
+            <Deadlines
+              cases={open}
+              nameOf={(g) => catMap.get(g.category_id)?.subcategory || g.category_id}
+              onOpen={onSelectTicket}
+              onMore={() => onOpenFilteredQueue({})}
+            />
+          )}
         </div>
-
-        <NextUp
-          cases={mine}
-          loading={loading}
-          empty="New complaints appear here on their own, most urgent first."
-          categories={catMap}
-          departments={deptMap}
-          onOpen={onSelectTicket}
-          onAll={() => onOpenFilteredQueue({})}
-        />
       </div>
 
-      <div className="sheet space-y-12 py-12">
-        {open.length > 0 && (
-          <Road
-            cases={open}
-            nameOf={(g) => catMap.get(g.category_id)?.subcategory || g.category_id}
-            onOpen={onSelectTicket}
-            onMore={() => onOpenFilteredQueue({})}
-          />
-        )}
-        {!wide && <div className="space-y-8">{sideLists()}</div>}
-      </div>
-    </>
+      {!wide && sideLists()}
+    </div>
   );
 }
 
@@ -216,7 +224,7 @@ function count(cases: Grievance[], key: (g: Grievance) => string): Array<[string
 
 function Counts({ title, rows }: { title: string; rows: Array<[string, number, () => void]> }) {
   return (
-    <section>
+    <section className="panel board-part">
       <h2 className="text-base font-bold">{title}</h2>
       {rows.length === 0 ? (
         <p className="mt-2 text-sm text-slate-600">No open cases.</p>
@@ -254,7 +262,7 @@ function FieldTeam({ token, departmentId, version }: { token: string; department
   }, [token, departmentId, version]);
   if (!team) return null;
   return (
-    <section>
+    <section className="panel board-part">
       <h2 className="text-base font-bold">Your field workers</h2>
       {team.length === 0 ? (
         <p className="mt-2 text-sm text-slate-600">There are none yet. The head of the district can make a login for them.</p>

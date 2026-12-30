@@ -269,6 +269,12 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
     window.scrollTo({ top: top.current });
   }, [route]);
 
+  const findComplaint = useCallback(() => {
+    byKey.current = readRoute().tab !== "queue" || !!readRoute().ticketId;
+    goTo("queue");
+    setTimeout(() => document.getElementById("queue-search")?.focus(), 60);
+  }, [goTo]);
+
   useEffect(() => {
     if (!token) return;
     const onKey = (event: KeyboardEvent) => {
@@ -279,9 +285,7 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
       if (key === "?") setShowShortcuts(true);
       else if (key === "/") {
         event.preventDefault();
-        byKey.current = readRoute().tab !== "queue" || !!readRoute().ticketId;
-        goTo("queue");
-        setTimeout(() => document.getElementById("queue-search")?.focus(), 60);
+        findComplaint();
       } else if (key === "j" || key === "k") {
         const step = key === "j" ? 1 : -1;
         const { ticketId } = readRoute();
@@ -311,7 +315,7 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [token, goTo, openCase]);
+  }, [token, goTo, openCase, findComplaint]);
 
   /** The case before or after this one, in the list as it is filtered now. */
   const neighbour = useRef((_id: string, _step: number): string | undefined => undefined);
@@ -366,6 +370,7 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
       liveStatus={liveStatus}
       onRefresh={() => void loadCore(false)}
       onRunDemo={() => void handleRunDemo()}
+      onSearch={findComplaint}
       onShowShortcuts={() => setShowShortcuts(true)}
       onChangePassword={onChangePassword}
       onExportCsv={() => exportQueueBriefCsv(queue, catMap, deptMap)}
@@ -404,7 +409,7 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
       ) : (
         <>
           {working && loaded && !firstId && (
-            <p className="grid h-full place-content-center p-10 text-center text-lg text-slate-600">
+            <p className="panel grid h-full place-content-center p-10 text-center text-lg text-slate-600">
               {shownIds.length ? "These complaints are private. Open one when nobody else can see your screen." : "Choose a complaint from the list."}
             </p>
           )}
@@ -436,6 +441,8 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
               onSelectTicket={(g) => openCase(g.grievance_id)}
               onNavigateTab={handleSelectTab}
               onOpenFilteredQueue={handleOpenFilteredQueue}
+              runningDemo={runningDemo}
+              onRunDemo={() => void handleRunDemo()}
             />
           )}
           {activeTab === "assistant" && (
@@ -490,7 +497,7 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
             />
           )}
           {activeTab === "map" && <HotspotMapPage token={token} officer={officer} categories={categories} notify={notify} />}
-          {activeTab === "rules" && <RulesPage token={token} onActivated={() => void loadCore(false)} />}
+          {activeTab === "rules" && <RulesPage token={token} categories={categories} onActivated={() => void loadCore(false)} />}
           {activeTab === "history" && (
             <HistoryDatasetPage
               token={token}

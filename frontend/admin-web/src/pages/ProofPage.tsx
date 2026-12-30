@@ -66,7 +66,7 @@ export function ProofPage({ token, categories }: ProofPageProps) {
 function Verdict({ good, title, children }: { good: boolean; title: string; children?: ReactNode }) {
   const Icon = good ? CheckCircle2 : ShieldAlert;
   return (
-    <div role="status" className={`flex gap-3 rounded border p-4 text-sm ${good ? "border-emerald-600 bg-emerald-50 text-emerald-700" : "border-rose-300 bg-rose-50 text-rose-900"}`}>
+    <div role="status" className={`flex gap-3 rounded-2xl p-4 text-sm font-semibold ${good ? "bg-emerald-600 text-white" : "bg-rose-600 text-white"}`}>
       <Icon className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
       <div>
         <p className="font-semibold">{title}</p>
@@ -181,7 +181,7 @@ function Tamper({ token, proof, older, onOlder }: { token: string; proof: Proof;
             );
           })}
         </ol>
-        <form onSubmit={(event) => void go(event)} className="panel space-y-4 p-5 xl:sticky xl:top-6">
+        <form onSubmit={(event) => void go(event)} className="panel space-y-4 p-5 xl:sticky xl:top-24">
           <fieldset className="space-y-2 text-sm">
             <legend className="label">What an attacker does{picked ? ` with line ${picked.id}` : ""}</legend>
             {HOW.map((item) => (

@@ -1,4 +1,5 @@
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { ChevronDown, ChevronUp, TriangleAlert } from "lucide-react";
+import { Segments } from "../components/Segments";
 import { useCallback, useEffect, useMemo, useRef, useState, ViewTransition, type ChangeEvent, type ReactNode } from "react";
 import { AuthenticatedMediaImage } from "../components/AuthenticatedMediaImage";
 import { AgentTalk, ContactCitizen, FieldWork, InShort, WriteOutside } from "../components/CaseParts";
@@ -336,7 +337,7 @@ export function CaseDetailPage({
                   </p>
                   {/* Only what is out of the ordinary. The state itself stands in the four steps below. */}
                   <div className="mt-1.5 flex flex-wrap gap-2 empty:hidden">
-                    {critical && <span className="tag bg-rose-600 text-white">{priorityLabel(g.priority)}</span>}
+                    {critical && <span className="tag gap-1 bg-rose-600 text-white"><TriangleAlert className="size-3.5" aria-hidden="true" />{priorityLabel(g.priority)}</span>}
                     {["Disputed", "Escalated"].includes(g.status) && <span className={`tag ${badge.className}`}>{badge.label}</span>}
                     {late && time.state === "ok" && <span className={`tag ${late.className}`}>{late.label}</span>}
                     {isProtected && <span className="tag bg-slate-800 text-white">Identity and exact place hidden</span>}
@@ -344,7 +345,7 @@ export function CaseDetailPage({
                 </div>
               </div>
               <Journey status={g.status} />
-              <div className="segments" role="tablist" aria-label="Parts of this complaint">
+              <Segments role="tablist" aria-label="Parts of this complaint">
                 {TABS.map(({ id, label }) => {
                   const needs = more.needs.some((need) => need.tab === id);
                   return (
@@ -371,7 +372,7 @@ export function CaseDetailPage({
                     </button>
                   );
                 })}
-              </div>
+              </Segments>
             </header>
 
             <Tab id="complaint" now={tab}>
@@ -648,7 +649,7 @@ export function CaseDetailPage({
           <div className="case-side">
             <section className="act on-plate" aria-label="Your decision">
               <div className="mb-3 flex items-center justify-between max-xl:hidden">
-                <span className="text-sm text-[#d5e8dd]">{step ? "Your decision" : "Nothing to decide"}</span>
+                <span className="text-sm text-[#d8d5c6]">{step ? "Your decision" : "Nothing to decide"}</span>
                 <span className="flex gap-1">
                   <button type="button" className="step" title="Key K" aria-label="Previous" disabled={!previousId} onClick={() => previousId && onSelectTicketId(previousId)}>
                     <ChevronUp className="size-5" aria-hidden="true" />
@@ -660,7 +661,7 @@ export function CaseDetailPage({
               </div>
               <p className="act-says">{situation}</p>
               {step && !isDone(g) && brief?.first_step && (
-                <p className="mt-2 text-sm text-[#d5e8dd] max-xl:hidden">
+                <p className="mt-2 text-sm text-[#d8d5c6] max-xl:hidden">
                   <strong className="font-semibold text-amber-400">First step: </strong>
                   {brief.first_step}
                   <span className="mt-1 block text-xs">{brief.by === "fixed rules" ? "Written by fixed rules" : AI_LABEL}</span>

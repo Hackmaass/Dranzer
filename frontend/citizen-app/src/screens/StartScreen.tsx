@@ -9,7 +9,7 @@ import { useKeyboardOpen } from "../components/useKeyboardOpen";
 import { useCitizenAuth } from "../context/CitizenAuthContext";
 import { errorText, TRANSLATIONS, type AppLanguage } from "../i18n/translations";
 import { Landing } from "../vishnupuri/Landing";
-import { color, ui } from "../theme";
+import { Inside, color, ui } from "../theme";
 
 const web = Platform.OS === "web";
 
@@ -76,9 +76,10 @@ export function StartScreen({
   };
 
   return (
-    <SafeAreaView style={styles.frame}>
-      <StatusBar style="light" />
+    <SafeAreaView edges={web ? undefined : ["top", "left", "right"]} style={styles.frame}>
+      <StatusBar style={web ? "light" : "dark"} />
       <Landing language={language} onChangeLanguage={onChangeLanguage} categories={categories} typingAt={places[field]}>
+        <Inside.Provider value>
         <View style={styles.form}>
           {web ? null : <LanguageSelector value={language} onChange={onChangeLanguage} />}
           {offline ? <Notice tone="attention">{t.offlineBanner}</Notice> : null}
@@ -97,7 +98,7 @@ export function StartScreen({
                 onChangeText={setCode}
                 onFocus={() => setField("code")}
                 onSubmitEditing={submit}
-                style={[ui.input, styles.code]}
+                style={[ui.input, styles.input, styles.code]}
               />
               <View style={styles.links}>
                 <Button kind="quiet" label={t.changeNumber} disabled={auth.loading} onPress={changeNumber} />
@@ -126,7 +127,7 @@ export function StartScreen({
                   submitBehavior="submit"
                   onSubmitEditing={() => phoneField.current?.focus()}
                   maxLength={80}
-                  style={ui.input}
+                  style={[ui.input, styles.input]}
                 />
               </View>
               <View onLayout={stands("phone")}>
@@ -142,7 +143,7 @@ export function StartScreen({
                   onSubmitEditing={submit}
                   placeholder="98765 43210"
                   placeholderTextColor={color.muted}
-                  style={ui.input}
+                  style={[ui.input, styles.input]}
                 />
                 {typing ? null : <Text style={[ui.small, styles.hint]}>{t.startHint}</Text>}
               </View>
@@ -154,7 +155,7 @@ export function StartScreen({
             <Button label={t.anonymous} disabled={auth.loading} onPress={() => void auth.signInAnonymous()} />
             {typing ? null : <Text style={ui.small}>{web ? `${t.anonymousNote} ${t.anonymousNoteComputer}` : t.anonymousNote}</Text>}
           </View>
-          {__DEV__ ? (
+          {__DEV__ && !web ? (
             <View>
               <Text style={ui.small}>{t.serverAddress}</Text>
               <TextInput
@@ -163,19 +164,21 @@ export function StartScreen({
                 autoCorrect={false}
                 value={auth.baseUrl}
                 onChangeText={auth.setBaseUrl}
-                style={ui.input}
+                style={[ui.input, styles.input]}
               />
             </View>
           ) : null}
         </View>
+        </Inside.Provider>
       </Landing>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  frame: { flex: 1, backgroundColor: color.room },
-  form: { width: "100%", maxWidth: 512, alignSelf: "center", padding: web ? 20 : 16, paddingTop: web ? 20 : 12, gap: web ? 18 : 10 },
+  frame: { flex: 1, backgroundColor: web ? color.room : color.yellow },
+  form: { width: "100%", maxWidth: 512, alignSelf: "center", padding: web ? 20 : 16, paddingTop: web ? 20 : 12, gap: web ? 18 : 8 },
+  input: { borderRadius: 26, paddingHorizontal: 20 },
   label: { marginBottom: web ? 6 : 2 },
   hint: { marginTop: web ? 8 : 4 },
   code: { fontSize: 20, letterSpacing: 4 },

@@ -1,4 +1,5 @@
 import { useDistrict } from "../lib/district";
+import { Segments } from "../components/Segments";
 import { Search } from "lucide-react";
 import { LoadFailed, priorityLabel } from "../components/ui";
 import { formatDay } from "../lib/plainEnglish";
@@ -72,14 +73,14 @@ export function HistoryDatasetPage({
           </p>
         </div>
 
-        <div className="segments">
+        <Segments>
           <button type="button" className="choice" aria-pressed={subTab === "history"} onClick={() => setSubTab("history")}>
             Past cases
           </button>
           <button type="button" className="choice" aria-pressed={subTab === "policies"} onClick={() => setSubTab("policies")}>
             Category rules
           </button>
-        </div>
+        </Segments>
       </div>
 
       {subTab === "history" ? (

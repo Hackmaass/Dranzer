@@ -1,13 +1,13 @@
 import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useEffect, useState } from "react";
-import { BackHandler, Modal, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import { BackHandler, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View, type LayoutChangeEvent } from "react-native";
+import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { citizenApi, watchConnection, type CategoryItem, type OpenQuestion } from "./src/api/client";
 import { useChat } from "./src/chat/useChat";
 import { Brand } from "./src/components/Brand";
 import { Icon } from "./src/components/Icon";
 import { LanguageSelector } from "./src/components/LanguageSelector";
-import { Arrive } from "./src/components/motion";
+import { Arrive, Slide } from "./src/components/motion";
 import { Button, Notice } from "./src/components/ui";
 import { CitizenAuthProvider, useCitizenAuth } from "./src/context/CitizenAuthContext";
 import { readLanguage, writeLanguage } from "./src/context/sessionStore";
@@ -15,7 +15,8 @@ import { deviceLanguage, districtName, setDistrict, TRANSLATIONS, type AppLangua
 import { ChatScreen } from "./src/screens/ChatScreen";
 import { MyTicketsScreen } from "./src/screens/MyTicketsScreen";
 import { StartScreen } from "./src/screens/StartScreen";
-import { bodyFont, color, floating, ui } from "./src/theme";
+import { useLetters } from "./src/letters";
+import { bodyFont, color, floating, Inside, pane, round, ui, WIDE } from "./src/theme";
 
 function CitizenShell() {
   const { ready, baseUrl, token, sessionId } = useCitizenAuth();
@@ -63,7 +64,7 @@ function CitizenShell() {
     return () => clearInterval(timer);
   }, [offline, categories.length, connect]);
 
-  if (!ready || !languageReady) return <View style={styles.app} />;
+  if (!ready || !languageReady) return <View style={styles.wait} />;
   const shared = { language, onChangeLanguage: chooseLanguage, offline, categories };
   return token ? (
     <Home key={sessionId} {...shared} />
@@ -89,9 +90,10 @@ function Home({
   const [list, setList] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [menu, setMenu] = useState(false);
+  const [top, setTop] = useState(0); // How far below the top of the screen the chat begins. The keyboard is measured from there.
   const { width } = useWindowDimensions();
-  const wide = width >= 1000; // The list stands beside the chat.
-  const chatOpen = wide || !list;
+  const wide = width >= WIDE; // The list stands beside the chat, and an open complaint in the place of the chat.
+  const chatOpen = wide ? !selected : !list;
   const chat = useChat(language, chatOpen, offline);
   // Work that is done waits for the person's yes. The newest card of each complaint knows it.
   const stages = new Map(chat.messages?.flatMap((m) => (m.case ? [[m.case.grievance_id, m.case.stage] as const] : [])));
@@ -114,6 +116,12 @@ function Home({
     ...questions.filter((q) => q.question !== "fixed").map((q) => q.grievance_id),
   ]).size;
 
+  const menuButton = (
+    <Pressable accessibilityRole="button" accessibilityLabel={t.more} onPress={() => setMenu(true)} style={styles.menuButton}>
+      <Icon name="menu" tint={color.ink} />
+    </Pressable>
+  );
+
   useEffect(() => {
     if (!list || selected) return;
     const back = BackHandler.addEventListener("hardwareBackPress", () => {
@@ -124,43 +132,38 @@ function Home({
   }, [list, selected]);
 
   return (
+    <Inside.Provider value>
     <SafeAreaView style={styles.app}>
-      <StatusBar style="light" />
-      <View>
-        <View style={styles.plate}>
+      <StatusBar style="dark" />
+        {wide ? null : <View style={styles.plate}>
           {/* The chat has no title of its own, so the name is the title. */}
-          <View style={styles.name} {...(!list && !wide ? { role: "heading" as const, "aria-level": 1 } : null)}>
-            <Brand onDark language={language} place={districtName(language)} small={width < 640} />
+          <View style={styles.name} {...(!list ? { role: "heading" as const, "aria-level": 1 } : null)}>
+            <Brand language={language} place={districtName(language)} small={width < 640} />
           </View>
-          {wide ? null : (
-            <View role="navigation" style={styles.tabs}>
-              <HeaderTab on={!list} label={t.chatTab} spoken={list ? t.backToChat : undefined} onPress={() => setList(false)} />
-              <HeaderTab
-                on={list}
-                label={t.listTab}
-                count={turns}
-                countSays={t.yourTurn}
-                onPress={() => {
-                  setSelected(null);
-                  setList(true);
-                }}
-              />
-            </View>
-          )}
-          <View style={styles.headerRight}>
-            <Pressable accessibilityRole="button" accessibilityLabel={t.more} onPress={() => setMenu(true)} style={styles.menuButton}>
-              <Icon name="menu" tint={color.onPaint} />
-            </Pressable>
-          </View>
-        </View>
-      </View>
-      <View role="main" style={styles.canvas}>
+          <HeaderTabs
+              open={list ? 1 : 0}
+              tabs={[
+                { label: t.chatTab, spoken: list ? t.backToChat : undefined, onPress: () => setList(false) },
+                {
+                  label: t.listTab,
+                  count: turns,
+                  countSays: t.yourTurn,
+                  onPress: () => {
+                    setSelected(null);
+                    setList(true);
+                  },
+                },
+              ]}
+            />
+          {menuButton}
+        </View>}
+      <View role="main" style={styles.canvas} onLayout={(event) => setTop(event.nativeEvent.layout.y)}>
         {offline ? (
           <View style={styles.banner}>
             <Notice tone="attention">{t.offlineBanner}</Notice>
           </View>
         ) : null}
-        <View style={[styles.fill, wide && styles.beside]}>
+        <KeyboardAvoidingView behavior={Platform.OS === "web" ? undefined : "padding"} keyboardVerticalOffset={top} style={[styles.fill, wide && styles.beside]}>
           <View style={[styles.fill, !chatOpen && styles.hidden]}>
             <ChatScreen
               chat={chat}
@@ -169,12 +172,12 @@ function Home({
               categories={categories}
               onOpenCase={(id) => {
                 setSelected(id);
-                setList(true);
+                setList(!wide);
               }}
             />
           </View>
           {wide || list ? (
-            <Arrive on={!wide} x={28} style={wide ? styles.side : styles.fill}>
+            <Arrive key={wide ? "wide" : "phone"} on={!wide} x={28} style={wide ? [styles.both, selected && styles.fill] : styles.fill}>
               <MyTicketsScreen
                 active
                 language={language}
@@ -184,29 +187,70 @@ function Home({
                 selected={selected}
                 onSelect={setSelected}
                 onNew={wide ? undefined : () => setList(false)}
+                column={
+                  wide ? (
+                    <View style={styles.sideHead}>
+                      <Brand onDark language={language} place={districtName(language)} />
+                      {menuButton}
+                    </View>
+                  ) : undefined
+                }
               />
             </Arrive>
           ) : null}
-        </View>
+        </KeyboardAvoidingView>
       </View>
       {menu ? (
         <Menu language={language} onChangeLanguage={onChangeLanguage} onErase={chat.erase} unsent={chat.outgoing.length > 0} onClose={() => setMenu(false)} />
       ) : null}
     </SafeAreaView>
+    </Inside.Provider>
   );
 }
 
-/** One of the two places of the app. A white line stands under the open one. */
-function HeaderTab({ on, label, spoken, count = 0, countSays, onPress }: { on: boolean; label: string; spoken?: string; count?: number; countSays?: string; onPress: () => void }) {
+type HeaderTab = { label: string; spoken?: string; count?: number; countSays?: string; onPress: () => void };
+
+/** The two places of the app in one black pill. The gold one glides to the open place. */
+function HeaderTabs({ open, tabs }: { open: number; tabs: HeaderTab[] }) {
+  const [places, setPlaces] = useState<Array<{ x: number; width: number }>>([]);
+  const stands = (i: number) => (event: LayoutChangeEvent) => {
+    const { x, width } = event.nativeEvent.layout;
+    setPlaces((all) => {
+      const next = [...all];
+      next[i] = { x, width };
+      return next;
+    });
+  };
+  const at = places[open];
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={spoken} {...({ "aria-current": on ? "page" : undefined } as object)} onPress={onPress} style={[styles.tab, on && styles.tabOn]}>
-      <Text numberOfLines={1} style={[styles.tabText, on && styles.tabTextOn]}>{label}</Text>
-      {count ? (
-        <Text accessibilityLabel={`${count}, ${countSays}`} style={styles.turns}>
-          {count}
-        </Text>
-      ) : null}
-    </Pressable>
+    <View style={styles.middle}>
+      <View role="navigation" style={styles.tabs}>
+        {tabs.map(({ label, spoken, count, countSays, onPress }, i) => (
+          <Pressable
+            key={i}
+            accessibilityRole="button"
+            accessibilityLabel={spoken}
+            {...({ "aria-current": i === open ? "page" : undefined } as object)}
+            onLayout={stands(i)}
+            onPress={onPress}
+            style={styles.tab}
+          >
+            <Text numberOfLines={1} maxFontSizeMultiplier={1.05} style={styles.tabText}>{label}</Text>
+            {count ? <Text maxFontSizeMultiplier={1.05} accessibilityLabel={`${count}, ${countSays}`} style={styles.turns}>{count}</Text> : null}
+          </Pressable>
+        ))}
+        {at ? (
+          <Slide x={at.x} width={at.width} style={styles.gold}>
+            {tabs.map(({ label, count }, i) => (
+              <View key={i} style={[styles.tab, places[i] && { position: "absolute", left: places[i].x }]}>
+                <Text numberOfLines={1} maxFontSizeMultiplier={1.05} style={[styles.tabText, styles.tabTextOn]}>{label}</Text>
+                {count ? <Text maxFontSizeMultiplier={1.05} style={[styles.turns, styles.turnsOn]}>{count}</Text> : null}
+              </View>
+            ))}
+          </Slide>
+        ) : null}
+      </View>
+    </View>
   );
 }
 
@@ -226,6 +270,7 @@ function Menu({
 }) {
   const { signOut, authMode } = useCitizenAuth();
   const t = TRANSLATIONS[language];
+  const { bottom } = useSafeAreaInsets();
   const [asking, setAsking] = useState<"erase" | "logOut" | null>(null);
 
   const logOut = () => (authMode === "registered" && !unsent ? signOut() : setAsking("logOut"));
@@ -235,9 +280,9 @@ function Menu({
   };
 
   return (
-    <Modal transparent animationType="fade" onRequestClose={onClose}>
+    <Modal transparent statusBarTranslucent navigationBarTranslucent animationType="fade" onRequestClose={onClose}>
       <Pressable accessibilityLabel={t.cancel} onPress={onClose} style={styles.shade} />
-      <Arrive y={320} style={styles.sheet}>
+      <Arrive y={320} style={[styles.sheet, { paddingBottom: 20 + bottom }]}>
         {asking ? (
           <>
             <Text style={ui.body}>{asking === "erase" ? t.eraseNote : [unsent && t.logOutUnsent, authMode !== "registered" && t.logOutNote].filter(Boolean).join(" ")}</Text>
@@ -256,54 +301,39 @@ function Menu({
   );
 }
 
-const WEB_FONTS: Array<[file: string, range: string]> = [
-  ["anek-latin.woff2", "U+0020-007E, U+00A0-00B6, U+00B8-00FF, U+2010-2026, U+2212"],
-  ["anek-devanagari.woff2", "U+0900-097F, U+200C-200D, U+20B9, U+25CC"],
-];
-
 export default function App() {
-  useEffect(() => {
-    if (Platform.OS !== "web" || typeof FontFace === "undefined") return;
-    for (const [file, unicodeRange] of WEB_FONTS) {
-      const face = new FontFace("Anek", `url(/fonts/${file})`, {
-        weight: "400 800",
-        unicodeRange,
-        // Its own metrics leave far more room below than above, so words sat too high in every button.
-        ascentOverride: "100%",
-        descentOverride: "36%",
-      });
-      document.fonts.add(face);
-      void face.load().catch(() => {});
-    }
-  }, []);
+  const letters = useLetters();
 
   return (
     <SafeAreaProvider>
       <CitizenAuthProvider>
-        <CitizenShell />
+        {letters ? <CitizenShell /> : <View style={styles.wait} />}
       </CitizenAuthProvider>
     </SafeAreaProvider>
   );
 }
 
 const styles = StyleSheet.create({
-  app: { flex: 1, backgroundColor: color.room },
+  wait: { flex: 1, backgroundColor: Platform.OS === "web" ? color.room : color.yellow },
+  app: { flex: 1, backgroundColor: color.tint },
   beside: { flexDirection: "row-reverse" },
-  side: { backgroundColor: color.tint, width: "38%", maxWidth: 560, borderRightWidth: 1, borderRightColor: color.line },
-  canvas: { flex: 1, overflow: "hidden", backgroundColor: color.canvas },
+  both: { flexDirection: "row-reverse" },
+  sideHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, padding: 20, paddingBottom: 12 },
+  canvas: { flex: 1, overflow: "hidden" },
   fill: { flex: 1 },
   hidden: { display: "none" },
-  plate: { flexDirection: "row", alignItems: "stretch", justifyContent: "space-between", gap: 10, minHeight: 60, paddingLeft: 16, paddingRight: 6 },
+  plate: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6, minHeight: 68, paddingHorizontal: 12 },
   name: { justifyContent: "center" },
-  headerRight: { flexDirection: "row", alignItems: "center" },
-  tabs: { flex: 1, flexDirection: "row", justifyContent: "center", },
-  tab: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 60, paddingHorizontal: 12, borderTopWidth: 4, borderBottomWidth: 4, borderColor: "transparent" },
-  tabOn: { borderBottomColor: color.onPaint },
-  tabText: { fontFamily: bodyFont, fontSize: 17, lineHeight: 26, fontWeight: "600", color: color.onRoom },
-  tabTextOn: { color: color.onPaint, fontWeight: "700" },
-  turns: { minWidth: 24, borderRadius: 4, overflow: "hidden", textAlign: "center", backgroundColor: color.yellow, fontFamily: bodyFont, fontSize: 15, lineHeight: 24, fontWeight: "700", color: color.ink },
-  menuButton: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
-  banner: { width: "100%", maxWidth: 720, alignSelf: "center", paddingHorizontal: 16, paddingTop: 16 },
+  middle: { flex: 1, alignItems: "center" },
+  tabs: { flexDirection: "row", maxWidth: "100%", padding: 4, borderRadius: 28, backgroundColor: color.ink },
+  gold: { position: "absolute", top: 4, bottom: 4, left: 0, borderRadius: 24, backgroundColor: color.yellow },
+  tab: { flexShrink: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, minHeight: 48, paddingHorizontal: 9, borderRadius: 24 },
+  tabText: { flexShrink: 1, fontFamily: bodyFont, fontSize: 16, lineHeight: 26, fontWeight: "700", color: color.onPaint },
+  tabTextOn: { color: color.ink },
+  turnsOn: { backgroundColor: color.ink, color: color.onPaint },
+  turns: { minWidth: 24, borderRadius: 12, overflow: "hidden", textAlign: "center", backgroundColor: color.yellow, fontFamily: bodyFont, fontSize: 15, lineHeight: 24, fontWeight: "700", color: color.ink },
+  menuButton: { ...pane, width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center" },
+  banner: { width: "100%", maxWidth: 720, alignSelf: "center", paddingHorizontal: 12, paddingBottom: 8 },
   shade: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(8, 32, 24, 0.6)" },
-  sheet: { position: "absolute", left: 0, right: 0, bottom: 0, maxWidth: 480, marginHorizontal: "auto", backgroundColor: color.surface, borderTopLeftRadius: 6, borderTopRightRadius: 6, boxShadow: floating, padding: 20, gap: 12 },
+  sheet: { position: "absolute", left: 0, right: 0, bottom: 0, maxWidth: 480, marginHorizontal: "auto", backgroundColor: color.surface, borderTopLeftRadius: round.pane, borderTopRightRadius: round.pane, boxShadow: floating, padding: 20, paddingTop: 24, gap: 12 },
 });

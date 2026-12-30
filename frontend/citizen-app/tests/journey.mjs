@@ -198,6 +198,9 @@ async function start(page, language, way) {
   await page.getByLabel(words.phone).fill("9876543210");
   await person.fits("The start screen");
   await person.shot("1-start");
+  // The style sheet of the front page once wiped the paint off this button.
+  const paint = await page.getByRole("button", { name: words.go, exact: true }).evaluate((button) => getComputedStyle(button).backgroundColor);
+  check(paint === "rgb(17, 31, 25)", `The button of the form is painted ${paint}`);
   await page.getByRole("button", { name: words.go, exact: true }).click();
   await page.getByText("Asha").first().waitFor();
   await page.waitForTimeout(400);

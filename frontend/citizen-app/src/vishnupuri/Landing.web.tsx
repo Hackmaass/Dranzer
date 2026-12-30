@@ -18,7 +18,7 @@ type Props = {
   children: React.ReactNode;
 };
 
-const OFFICERS = "/officer/"; // The dashboard is part of the same website: frontend/vercel.json.
+const OFFICERS = __DEV__ ? `http://${location.hostname}:5173/` : "/officer/"; // The dashboard is part of the same website: frontend/vercel.json.
 const LANGUAGES: Array<[AppLanguage, string]> = [["mr", "मराठी"], ["hi", "हिन्दी"], ["en", "English"]];
 const STATES: State[] = ["waiting", "fixing", "late", "fixed"];
 const LAST = YEARS.length - 1;
@@ -141,7 +141,10 @@ export function Landing({ language, onChangeLanguage, categories, children }: Pr
           <button key={id} type="button" lang={id} aria-pressed={id === language} onClick={() => onChangeLanguage(id)}>{name}</button>
         ))}
       </div>
-      <button type="button" className="vp-corner vp-report" onClick={() => raise(form)}>{w.report}</button>
+      <div className="vp-corner vp-doors">
+        <a href={OFFICERS}>{old.officers}</a>
+        <button type="button" className="vp-report" onClick={() => raise(form)}>{w.report}</button>
+      </div>
 
       {phase === "greet" ? (
         <main className="vp-greet">

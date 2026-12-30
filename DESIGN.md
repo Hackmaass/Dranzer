@@ -1,31 +1,36 @@
 # Design
 
 Takrarsathi looks like the things a district already trusts: the stone beside the road and the hills of Nanded.
-Flat paint, one bottle green, white pages, one typeface. There is no blue, except the water on the map. It is formal, but not pale: the colours that mean something are
+Flat paint: paper, ink and one warm gold, with a green for links and marks. There is no blue, except the water on the map. It is formal, but not pale: the colours that mean something are
 at full strength, and nothing else has a colour. The front page has the district itself as a relief model, and the model always
 says something: where complaints are, where one of them is now, what is fixed. The tokens live in `frontend/citizen-app/src/theme.ts`;
 change them there, not in a screen.
 
 The officer dashboard uses the same tokens (`frontend/admin-web/src/index.css`).
 
+## Behind the login
+
+The work screens are made of the front page: its pale paper (`#E3EFE7`), its ink (`#111F19`), its gold and its tall letters. A change here must not
+change the front page. The parts that both use (buttons, notices, the language) are round only below `Inside` in `theme.ts`; the sign-in form in a
+browser stands below it too.
+
+- **One black column at the side** on a wide screen, in both apps: the places of the officer, the complaints of the citizen. Everything else belongs to the work.
+- **Gold (`#F0B429`, ink on it) says "your turn", or "you are here":** the next complaint of an officer, the greeting and "Speak" of a citizen, what
+  waits for an answer, the chosen place. One large piece of it on a screen. "Nothing to do" is never gold.
+- **The main button is "Enter" of the front page:** a black pill with the sun at its end. On ink it is gold.
+- **Tall letters** (`.tall`, `tall()`; League Gothic and Teko): the name of a page, of the next complaint, and large counts. Never a label, a button or a sentence.
+- **Ink pane:** the decision (`.act`), and the head of a complaint that is going on (`Band`). When the citizen has to answer, that head is gold.
+- **Nothing for nothing:** without complaints there are no tiles with zeros, no empty panes. A line says what will come, and the past records follow.
+- **The larger the thing, the rounder its corner:** a pane 28 px, a card 22 px, a part of it 16 px (`round`). What is pressed is a pill.
+- **A shadow is soft and falls down.** Panes have a faint one, what floats (dock, sheet, menu) a deeper one.
+
 ## Not here
 
-These make an interface look generated, and they were taken out on purpose. Do not bring them back.
-
-- Gradients and washes behind a page, shadows under things that do not float, glass.
-- Pills and very round corners. Everything has one corner of 6 px, a tag 4 px.
-- Rows of equal number cards, ring charts and gauges. A number stands in a sentence or in a bar that shows its share.
-- A picture in a coloured tile, and a different colour for each kind of work.
-- Bars that float above the page. Every bar is attached to an edge.
+- Gradients behind a page, glass, a stripe down one side of a box, a box inside a box.
+- Pale tags that nobody sees. A state is painted at full strength; a zero has no colour.
+- A chart that only decorates. A small chart in a number tile shows what the number is made of, has its words, and leads to the list.
+- A different colour for each kind of work.
 - Small facts strung together with dots. They stand apart, or a comma joins them.
-
-## The green frame
-
-Green is where somebody acts, white is what has to be read, pale green (`#DCEBE1`, `ground`) is what is chosen from.
-
-- Dashboard: the bar at the top and the column at the right (`.act`) with the decision are flat `#0B4A36`. On that green the one
-  thing to press is gold. The head of a page (`.room`) is plain ink on white.
-- Citizen app: the bar with the two tabs, and `Band` with the hills of Mahur below it. "Speak" is the gold button.
 
 ## The logo
 
@@ -46,28 +51,26 @@ in the officer's list and on the case page.
 | Red | The day has passed |
 | Green | The citizen said yes |
 
-On green the stone has a white rim, or a black cap is lost. The cap shows the deadline only. Danger is a separate red "Critical" tag, always with a word and a sign, never colour alone.
+On ink and on gold the stone has a white rim, or a black cap is lost. The cap shows the deadline only. Danger is a separate red "Critical" tag, always with a word and a sign, never colour alone.
 
 ## Colour
 
 | Use | Value |
 |---|---|
-| Green: the main button, the person's own words, steps that are done, focus | `#0F6247` (`paint`), pressed `#0B4A36` |
-| Frame: the bar on top, the column with the decision, the head of a screen in the citizen app | `#0B4A36` (`room`), quiet words on it `#D5E8DD` |
-| Ink: text | `#111F19`, quiet text `#3A4840` |
-| Page, thin lines, a quiet fill | `#FFFFFF`, `#D9E1DA`, `#E3EFE7` |
-| Gold: something waits for you, a near day | `#F0B429` |
+| Green: the person's own words, steps that are done, focus, the main button on the front page | `#0F6247` (`paint`), pressed `#0B4A36` |
+| Bottle green: the frame of the front page | `#0B4A36` (`room`), quiet words on it `#D5E8DD` |
+| Ink: text, black pills, the column at the side, the decision | `#111F19`, quiet text `#3A4840` |
+| Pane, thin lines, the paper below the panes | `#FFFFFF`, `#D9E1DA`, `#E3EFE7` |
+| Gold: what is chosen, something waits for you, a near day | `#F0B429` |
 | Late, done | `#B3201E`, `#2A8038` |
-| The four states: waiting, going on, late, fixed | `#F0B429` with ink text; `#22302A`, `#B3201E`, `#2A8038` with white text. On the frame "going on" is white with ink text |
+| The four states: waiting, going on, late, fixed | `#F0B429` with ink text; `#22302A`, `#B3201E`, `#2A8038` with white text. |
 
-- Red and the leaf green of "fixed" are states, never a button. A button on white is the darker bottle green. Gold means "your turn": a state on
-  white, and on the green frame the one button to press. A state has one colour everywhere: its part of the line on the
+- Red means that the promised day has passed. "May run late" is amber, with ink words: there is still time.
+- Red and the leaf green of "fixed" are states, never a button. A button on white or gold is a black pill, on ink a gold one. A state has one colour everywhere: its part of the line on the
   overview, the head of its part in a list, its stone.
-- The picture of a kind of work (water, light, roads) has no colour of its own: green on white, white on the frame. The words always
+- The picture of a kind of work (water, light, roads) has no colour of its own: green on white. The words always
   stand beside it. The table is `src/kinds.ts` in the citizen app and `src/lib/kinds.ts` in the dashboard; keep the two the same.
-- The page is white. A list lies on it without a box; a form or a group of rows may have one thin line round it. Only what opens
-  above the page has a shadow. No box stands inside a box.
-- Charts are straight bars. Red is late, green is in time. How complaints stand uses `#0F6247`, `#7FB79B` and `#D99A00`, which also
+- Charts are bars, a ring for shares of a whole, and a gauge for what is in time. Red is late, green is in time. How complaints stand uses `#1B7F45`, `#22302A` and `#F0B429`, which also
   differ in lightness. The name and the number stand beside every part.
 
 Text has a contrast of at least 4.5 to 1. Text on gold is ink, never white.
@@ -75,15 +78,18 @@ Text has a contrast of at least 4.5 to 1. Text on gold is ink, never white.
 ## Type
 
 Anek Devanagari (its Latin letters included) for Marathi, Hindi and English, so all three languages carry the same weight.
-Headings and the numbers on the stones are its bold. English headings are set a little tighter; Marathi and Hindi never are.
+Headings inside a page and the numbers on the stones are its bold; the title of a page has the tall letters (see "Behind the login"). English headings are set a little tighter; Marathi and Hindi never are.
 The font rules correct the font's own height with `ascent-override` and `descent-override`; without that the words sit too high in
-buttons. The Android app uses the phone's own letters.
+buttons. The installed app has the tall letters in one file
+(`frontend/citizen-app/scripts/tall_font.py`) and uses the phone's own letters for the rest. It opens gold with the question, and the form on a white sheet.
 
 ## Movement
 
-- One curve, `cubic-bezier(0.23, 1, 0.32, 1)`. Work screens stay under 300 ms, a stone that grows into a case takes 360 ms.
+- Two close curves, `cubic-bezier(0.23, 1, 0.32, 1)` and `cubic-bezier(0.22, 1, 0.36, 1)`. Work screens stay under 300 ms (a chart that draws itself once, 480 ms), a stone that grows into a case takes 360 ms.
 - Movement shows where something came from: the stone in the row becomes the stone of the case, a new complaint slides into
   the officer's list, the four steps fill, the bars show the person's own voice.
+- The gold pill glides to what was chosen. In the citizen app each letter changes colour exactly at its edge (`Slide`).
+- What is pressed answers at once. Hover styles are only for a mouse, or a tap would leave them stuck.
 - Keys move nothing on the screen. An officer who presses J forty times waits for nothing.
 - The front page opens and ends on bottle green; the steps between stand on a light page, and the ground changes softly.
 - The front page has one scene (three.js): the map. Scrolling flies the camera: the whole district, a street light in Kinwat, the
@@ -98,7 +104,8 @@ buttons. The Android app uses the phone's own letters.
 `frontend/citizen-app/src/vishnupuri/`, modelled on coloniazacamil.com: a greeting, how to move, then a village that comes out of the ink.
 It replaced the relief map of the district in the browser. That page still stands in `src/landing/`; the import in `StartScreen.tsx` chooses.
 
-- Only here: dark pills that float over the picture, and tall letters (League Gothic for Latin, Teko for Devanagari). The work screens keep the rules above.
+- Beside "Report a problem" stands "Officer sign in", the door to the dashboard.
+- Only here: dark pills that float over the picture, and tall letters (League Gothic for Latin, Teko for Devanagari). The work screens take its paper, pills, gold and tall letters.
 - Pins have the colours of the states. A white diamond is a real place, not a complaint.
 - Everything that stands in the village comes from `scripts/landing/vishnupuri.py`: buildings, heights, years, trees, roads, water and power
   lines. Colours, traffic, people and street lights are drawn, and the page says so. Do not add a building by hand.
@@ -122,24 +129,25 @@ Buttons say what happens. The front page says that this is a prototype with samp
 
 ## How a page is built
 
-- The title stands at the top, with the search and the one button that belongs to it beside it. Then the filters as
-  words with a line under the chosen one. Then, on white, the list.
+- The title stands at the top, with the search and the one button that belongs to it beside it. Then the filters in
+  one row (`Segments`) with the gold pill under the chosen one. Then, on a white pane, the list.
 - A row in a list always has the same order: the stone, the picture of the work, its name, the place, then how it stands.
 - The state of a part of a list is said once, in a small tag above it that stays in sight, not on every row.
 - Facts stand in ruled rows: the name of the fact on the left, the fact on the right (`Fact` in the citizen app).
 
 ## The officer dashboard
 
-- Five places in the bar at the top: Today, Complaints, District, Office, Assistant. The pages of a place are tabs below the bar. On a phone
-  four places stand at the bottom and the assistant in the bar.
-- **Today** fits on one screen: how many wait, where they are, and the next complaint with its button (`NextUp`). A complaint that is
-  pointed at lights its taluka; a taluka that is chosen filters the complaints. The deadlines as a road come below. The other roles have the same
-  three parts, with their piles in the middle.
+- One black menu at the side. From 1536 px it is wide and the pages of the open place stand in it; from 1024 px it is narrow, with those pages as a row
+  of pills above the page. On a phone the places are a black dock under the thumb. Renew, export and keys are in the menu of the person.
+- **Today**: how many wait, one bar of all complaints whose parts are as long as their share (`Strip`; each part opens its list), the next complaint on gold
+  (`NextUp`) beside the district map on the bare paper, the deadlines, the past records. The other roles have the same parts with their own piles; without a
+  next complaint their lists are the subject.
 - **Complaints** is one screen with three parts: the list, the case, the decision. Each scrolls by itself. The first complaint opens by
   itself, but never a private one. Below 1280 px the list and the case are two pages, and the decision stays at the bottom.
 - A case has four tabs: Complaint, Work, Citizen, Why and history. Nothing in them is folded. A gold dot marks a tab that needs somebody, and the
   decision names it as well.
 - After a decision the gold button is the next complaint, or the column says that nothing else waits.
+- The district map page is the same relief; streets take its place when somebody zooms in. A phone names only the talukas with new complaints.
 - What is compared stands side by side (similar reports). What is chosen from stands beside what it opens (teams, map, delays).
 - Logs and old cases are rows with three parts (`.record`): which case, what happened, who and how it ended. On a narrow panel
   the parts stand below each other. No table that has to be pushed sideways.
@@ -147,10 +155,11 @@ Buttons say what happens. The front page says that this is a prototype with samp
 
 ## The citizen app
 
-- Two tabs: the chat and "My complaints", with the number of answers that are missing. From 1000 px both stand side by side.
+- Two tabs in one black pill: the chat and "My complaints", with the number of answers that are missing. From 1000 px "My complaints" is the black
+  column at the side, and the chat or the open complaint fills the rest.
 - The first screen has one large thing to press, "Speak". "Talk with me" and the photo stand below it, then six common problems. In a
   conversation the same three stand in one row with the text field, and make room as soon as somebody types.
-- "My complaints" starts with those that need the person's answer.
+- "My complaints" starts with those that need the person's answer, on full gold. From four complaints on, three numbers above lead to the parts.
 - A complaint is a way from top to bottom (`Steps`). What there is to know or to answer stands at the step where it is now.
 
 ## For everybody

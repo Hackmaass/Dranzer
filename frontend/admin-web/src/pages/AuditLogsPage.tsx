@@ -81,12 +81,12 @@ export function AuditLogsPage({ token }: AuditLogsPageProps) {
           {chainValid === null ? (
             <span className="px-2.5 py-1 text-slate-600">{failed ? "Not checked" : "Checking"}</span>
           ) : chainValid ? (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-brand-50 text-brand-800 font-semibold">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-600 text-white font-semibold">
               <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
               No entry has been changed
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-rose-100 text-rose-800 font-semibold">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-600 text-white font-semibold">
               <ShieldAlert className="size-4 shrink-0" aria-hidden="true" />
               An entry was changed after it was recorded
             </span>

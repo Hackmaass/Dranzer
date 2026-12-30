@@ -4,7 +4,7 @@ import { useDistrict } from "../lib/district";
 import { needsOfficerDecision } from "../lib/plainEnglish";
 
 /** What public/district.webp shows (citizen-app/scripts/landing/rooms.py). Another district gets the places alone. */
-const PICTURE = { of: "Nanded", west: 76.8282, east: 78.4718, south: 18.1598, north: 20.0302 };
+export const PICTURE = { of: "Nanded", west: 76.8282, east: 78.4718, south: 18.1598, north: 20.0302 };
 
 /** About the size of the map on the screen, in pixels. Only for finding names that would lie on each other. */
 const [WIDE, HIGH] = [500, 602];

@@ -19,6 +19,6 @@ export function ListenButton({ on, onPress, t, tint = color.ink }: { on: boolean
 }
 
 const styles = StyleSheet.create({
-  button: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: 6, minHeight: 48, paddingHorizontal: 8, marginLeft: -8, borderRadius: 6 },
+  button: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: 6, minHeight: 48, paddingHorizontal: 8, marginLeft: -8, borderRadius: 24 },
   text: { fontWeight: "600" },
 });

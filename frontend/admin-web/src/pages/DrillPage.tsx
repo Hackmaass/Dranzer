@@ -197,7 +197,7 @@ function Tile({ item, current, onPick }: { item: DrillCase; current: boolean; on
 function Story({ item, onOpen }: { item: DrillCase; onOpen: (id: string) => void }) {
   const end = item.outcome && ENDS[item.outcome];
   return (
-    <section aria-label={`Case ${item.number}`} className="panel space-y-4 p-5 text-sm xl:sticky xl:top-6">
+    <section aria-label={`Case ${item.number}`} className="panel space-y-4 p-5 text-sm xl:sticky xl:top-24">
       <div>
         <h2 className="section-title">{item.number}. {item.problem}</h2>
         <p className="text-slate-600">{item.place}</p>

@@ -3,7 +3,6 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Image,
-  KeyboardAvoidingView,
   Linking,
   Platform,
   Pressable,
@@ -11,6 +10,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
   type LayoutChangeEvent,
   type TextStyle,
@@ -23,11 +23,11 @@ import { Icon, type IconName } from "../components/Icon";
 import { ListenButton } from "../components/ListenButton";
 import { Stone, Way } from "../components/Milestone";
 import { Arrive, Voice } from "../components/motion";
-import { Band, KindIcon } from "../components/Plate";
+import { Band, KindRound } from "../components/Plate";
 import { Button, Fact, Notice } from "../components/ui";
 import { errorText, PROBLEMS, stageText, TRANSLATIONS, type AppLanguage, type ProblemName, type Strings } from "../i18n/translations";
-import { kindNamed } from "../kinds";
-import { bodyFont, color, ui } from "../theme";
+import { kindNamed, nameNow } from "../kinds";
+import { bodyFont, color, floating, pane, round, tall, ui, WIDE } from "../theme";
 
 const LONGEST_SECONDS = 60;
 // In a browser the text box grows with the words. The Android app does that by itself.
@@ -164,6 +164,11 @@ export function ChatScreen({
   const first = messages?.length === 1 && !outgoing.length && messages[0].from === "helper" && !messages[0].buttons.length ? messages[0] : null;
   const title = first ? first.text.lastIndexOf("?") + 1 || first.text.length : 0;
 
+  const { width, height } = useWindowDimensions();
+  const wide = width >= WIDE;
+  const low = height < 950; // On a laptop the common problems still have to stand above the text field.
+  const column = { maxWidth: !wide ? 720 : first ? 1160 : 860 };
+
   const busyMic = talking || seconds !== null;
   const actions = (big: boolean) => (
     <>
@@ -188,11 +193,11 @@ export function ChatScreen({
   const problem = note ?? (talk.problem ? t[talk.problem] : reader.silent ? t.noVoice : null);
 
   return (
-    <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === "web" ? undefined : "padding"}>
+    <View style={styles.fill}>
       <ScrollView
         ref={scroll}
         style={styles.fill}
-        contentContainerStyle={first ? undefined : styles.messages}
+        contentContainerStyle={first ? [styles.start, wide && styles.startWide] : [styles.messages, column]}
         keyboardShouldPersistTaps="handled"
         accessibilityLiveRegion="polite"
         onLayout={(event) => follow({ view: event.nativeEvent.layout.height })}
@@ -200,16 +205,21 @@ export function ChatScreen({
       >
         {!messages ? <ActivityIndicator accessibilityLabel={t.updating} color={color.ink} size="large" /> : null}
         {first ? (
-          <Band width={720}>
+          <Band turn width={column.maxWidth}>
+            <View style={wide && [styles.helloWide, low && styles.helloLow]}>
+            <View style={[styles.hello, wide && styles.fill]}>
             <Text style={styles.helloText}>
-              <Text accessibilityRole="header" style={styles.helloTitle}>{first.text.slice(0, title)}</Text>
+              <Text accessibilityRole="header" maxFontSizeMultiplier={1.2} style={[styles.helloTitle, tall(wide ? (low ? 64 : 88) : 44)]}>{first.text.slice(0, title)}</Text>
               {`\n${first.text.slice(title).trim()}`}
             </Text>
             <View style={styles.bigActions}>
               {actions(true)}
               {photoAction(true)}
             </View>
-            <ListenButton on={reader.reading === first.id} onPress={() => void reader.read(first.id, first.say || first.text)} t={t} tint={color.onPaint} />
+            <ListenButton on={reader.reading === first.id} onPress={() => void reader.read(first.id, first.say || first.text)} t={t} />
+            </View>
+            {wide ? <Image aria-hidden source={require("../../assets/district.webp")} resizeMode="contain" style={[styles.district, low && styles.districtLow]} /> : null}
+            </View>
           </Band>
         ) : null}
         {(first ? [] : messages)?.map((message, index) => (
@@ -233,7 +243,7 @@ export function ChatScreen({
           </View>
         ))}
         {messages && !outgoing.length && !messages.some((message) => message.from === "me") ? (
-          <View style={[styles.common, first && [styles.middle, styles.under1]]}>
+          <View style={[styles.common, first && [styles.middle, styles.under1, column]]}>
             <Text style={ui.h2}>{t.common}</Text>
             <View style={styles.tiles}>
               {(Object.keys(PROBLEMS) as ProblemName[]).map((name) => {
@@ -244,9 +254,9 @@ export function ChatScreen({
                     accessibilityRole="button"
                     accessibilityLabel={label}
                     onPress={() => say({ text: sentence })}
-                    style={({ pressed }) => [styles.tile, pressed && styles.pressed]}
+                    style={({ pressed }) => [styles.tile, wide && styles.tileWide, wide && low && styles.tileLow, pressed && styles.pressed]}
                   >
-                    <KindIcon icon={name} size={36} />
+                    <KindRound icon={name} />
                     <Text style={styles.tileText}>{label}</Text>
                   </Pressable>
                 );
@@ -268,13 +278,13 @@ export function ChatScreen({
       </ScrollView>
 
       <View style={styles.dock}>
-        <View style={styles.bottom}>
+        <View style={[styles.bottom, column]}>
           {problem ? <Notice tone="attention">{problem}</Notice> : null}
           {talking ? (
             <>
               <View style={styles.talkRow}>
                 <View style={styles.round}>
-                  <Icon name={talk.state === "speaking" ? "speaker" : "mic"} size={32} tint={color.onPaint} />
+                  <Icon name={talk.state === "speaking" ? "speaker" : "mic"} size={30} tint={color.ink} />
                 </View>
                 <Text accessibilityLiveRegion="polite" style={styles.talkState}>
                   {talk.state === "off" ? "" : t[talk.state]}
@@ -304,7 +314,7 @@ export function ChatScreen({
             </View>
           ) : (
             <>
-              <View style={styles.row}>
+              <View style={[styles.row, styles.tools]}>
                 {first || text.trim() ? null : photoAction(false)}
                 <TextInput
                   accessibilityLabel={t.typeHere}
@@ -317,6 +327,13 @@ export function ChatScreen({
                   maxLength={2000}
                   submitBehavior="submit"
                   onSubmitEditing={sendText}
+                  onKeyPress={(event) => {
+                    // A browser would begin a new line. While a word is still being put together, Enter belongs to that word.
+                    const key = event.nativeEvent as unknown as KeyboardEvent;
+                    if (Platform.OS !== "web" || key.key !== "Enter" || key.shiftKey || key.isComposing) return;
+                    event.preventDefault();
+                    sendText();
+                  }}
                   style={[ui.input, styles.input, GROWS]}
                 />
                 {text.trim() ? (
@@ -331,13 +348,13 @@ export function ChatScreen({
           )}
         </View>
       </View>
-    </KeyboardAvoidingView>
+    </View>
   );
 }
 
-/** Large on the green of the first screen, small beside the text field later. */
+/** Large on the gold of the first screen, small beside the text field later. */
 function Action({ icon, label, onPress, big, main = false, disabled }: { icon: IconName; label: string; onPress: () => void; big: boolean; main?: boolean; disabled: boolean }) {
-  const tint = main ? color.ink : big ? color.onPaint : color.paint;
+  const tint = main || big ? color.ink : color.paint;
   return (
     <Pressable
       accessibilityRole="button"
@@ -348,15 +365,25 @@ function Action({ icon, label, onPress, big, main = false, disabled }: { icon: I
         styles.action,
         big && styles.actionBig,
         main && (big ? styles.mainBig : styles.main),
-        main ? styles.gold : big && styles.outlined,
+        main ? (big ? styles.black : styles.gold) : big && styles.outlined,
         pressed && styles.pushed,
       ]}
     >
-      <Icon name={icon} size={big ? (main ? 48 : 28) : 24} tint={tint} />
-      <Text style={[styles.actionText, big && styles.actionTextBig, main && big && styles.mainText, { color: main ? color.ink : big ? color.onPaint : color.ink }]}>{label}</Text>
+      {main && big ? null : <Icon name={icon} size={24} tint={tint} />}
+      <Text maxFontSizeMultiplier={big ? 1.3 : 1.1} style={[styles.actionText, big && styles.actionTextBig, main && big && styles.mainText, { color: main && big ? color.onPaint : color.ink }]}>{label}</Text>
+      {main && big ? <View style={styles.sun}><Icon name={icon} size={40} tint={color.ink} /></View> : null}
     </Pressable>
   );
 }
+
+/** The question whether it is fixed can wait for days, so its answers follow the language that is chosen now. The words are those of data/chat_words.json. */
+const ANSWERS: Record<string, Record<AppLanguage, string>> = {
+  fixed: { mr: "हो, झालं", hi: "हाँ, हो गया", en: "Yes, it is fixed" },
+  not_fixed: { mr: "नाही, अजून तसंच आहे", hi: "नहीं, अभी भी वैसा ही है", en: "No, not fixed" },
+  helped: { mr: "हो, उपयोग झाला", hi: "हाँ, मदद मिली", en: "Yes, it helped" },
+  not_helped: { mr: "नाही, अधिकाऱ्यांना विचारा", hi: "नहीं, अधिकारी से पूछिए", en: "No, ask an officer" },
+};
+const labelNow = (button: { id: string; label: string }, language: AppLanguage) => ANSWERS[button.id.split(":")[0]]?.[language] ?? button.label;
 
 function Bubble({
   isNew,
@@ -415,14 +442,14 @@ function Bubble({
       {draft ? (
         <View style={styles.card}>
           <View style={styles.beside}>
-            {draft.kind ? <KindIcon icon={kindNamed(draft.kind, language, categories)} /> : null}
+            {draft.kind ? <KindRound icon={kindNamed(draft.kind, categories)} /> : null}
             <View style={styles.cardWords}>
               <Text style={ui.small}>{t.cardWhat}</Text>
               <Text style={ui.h2}>{draft.what}</Text>
             </View>
           </View>
           <View>
-            <Fact label={t.cardKind} value={draft.kind ?? ""} />
+            <Fact label={t.cardKind} value={draft.kind ? nameNow(draft.kind, language, categories) : ""} />
             <Fact label={t.cardPlace} value={[draft.place, draft.taluka].filter(Boolean).join(", ")} />
             <Fact label={t.cardSince} value={draft.since} />
             <Fact label={t.cardUrgency} value={draft.urgency ? t[`urgency${draft.urgency}`] : ""} />
@@ -437,10 +464,10 @@ function Bubble({
           <View style={styles.beside}>
             {item.due_at ? <Stone stage={item.stage} due={item.due_at} t={t} /> : null}
             <View style={styles.cardWords}>
-              <Text style={ui.h2}>{item.service}</Text>
+              <Text style={ui.h2}>{nameNow(item.service, language, categories)}</Text>
               <Text style={ui.small}>{item.grievance_id}</Text>
             </View>
-            <KindIcon icon={kindNamed(item.service, language, categories)} />
+            <KindRound icon={kindNamed(item.service, categories)} size={44} />
           </View>
           <Way stage={item.stage} t={t} named />
           {item.stage === "closed" || item.stage === "fixed" ? null : <Fact label={t.targetDate} value={item.due} />}
@@ -453,8 +480,8 @@ function Bubble({
             <Button
               key={button.id}
               kind={/^(yes$|fixed:|helped:)/.test(button.id) ? "primary" : "plain"}
-              label={button.label}
-              onPress={() => onButton(button.id, button.label)}
+              label={labelNow(button, language)}
+              onPress={() => onButton(button.id, labelNow(button, language))}
             />
           ))}
         </View>
@@ -506,52 +533,65 @@ function Pending({
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  messages: { width: "100%", maxWidth: 720, alignSelf: "center", padding: 16, gap: 16 },
-  bubble: { maxWidth: "88%", borderRadius: 6, paddingHorizontal: 16, paddingVertical: 12, gap: 8 },
-  mine: { alignSelf: "flex-end", backgroundColor: color.paint },
+  messages: { width: "100%", maxWidth: 720, alignSelf: "center", padding: 12, gap: 14 },
+  start: { paddingHorizontal: 12 },
+  bubble: { maxWidth: "88%", borderRadius: round.card, paddingHorizontal: 16, paddingVertical: 12, gap: 8 },
+  mine: { alignSelf: "flex-end", backgroundColor: color.paint, borderBottomRightRadius: 6 },
   onInk: { color: color.onPaint },
-  theirs: { alignSelf: "flex-start", backgroundColor: color.tint, paddingBottom: 0 },
+  theirs: { ...pane, alignSelf: "flex-start", borderBottomLeftRadius: 6, paddingBottom: 0 },
   helper: { gap: 12 },
   under: { flexDirection: "row", alignItems: "center", gap: 16 },
   words: { fontFamily: bodyFont, fontSize: 18, lineHeight: 29, color: color.ink },
-  photo: { width: 200, height: 150, borderRadius: 4, backgroundColor: color.line },
-  card: { borderRadius: 6, borderWidth: 1, borderColor: color.line, backgroundColor: color.surface, padding: 18, gap: 14 },
-  middle: { width: "100%", maxWidth: 720, alignSelf: "center", paddingHorizontal: 16 },
-  helloText: { fontFamily: bodyFont, fontSize: 18, lineHeight: 29, color: color.onRoom },
-  helloTitle: { fontSize: 34, lineHeight: 44, fontWeight: "700", color: color.onPaint },
-  under1: { paddingTop: 20, paddingBottom: 20 },
+  photo: { width: 200, height: 150, borderRadius: 14, backgroundColor: color.line },
+  card: { ...pane, padding: 18, gap: 14 },
+  middle: { width: "100%", maxWidth: 720, alignSelf: "center" },
+  helloText: { fontFamily: bodyFont, fontSize: 18, lineHeight: 29, color: color.ink },
+  helloTitle: { color: color.ink },
+  hello: { gap: 12 },
+  helloWide: { flexDirection: "row", alignItems: "center", gap: 40, paddingLeft: 26, paddingVertical: 18 },
+  district: { width: 380, height: 457 },
+  districtLow: { width: 290, height: 349 },
+  helloLow: { paddingVertical: 0 },
+  startWide: { flexGrow: 1, justifyContent: "center", paddingTop: 24, paddingHorizontal: 24 },
+  tileLow: { minHeight: 104, padding: 12 },
+  tileWide: { flexBasis: "14%", minHeight: 136, padding: 16 },
+  under1: { paddingTop: 20, paddingBottom: 16 },
   beside: { flexDirection: "row", alignItems: "center", gap: 14 },
   cardWords: { flex: 1, gap: 2 },
   common: { gap: 10 },
   tiles: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
-  tile: { flexGrow: 1, flexBasis: "30%", minWidth: 104, minHeight: 104, justifyContent: "space-between", gap: 8, padding: 12, borderRadius: 6, backgroundColor: color.tint },
+  tile: { ...pane, flexGrow: 1, flexBasis: "30%", minWidth: 100, minHeight: 112, justifyContent: "space-between", gap: 10, padding: 12 },
   tileText: { fontFamily: bodyFont, fontSize: 17, lineHeight: 23, fontWeight: "600", color: color.ink },
-  pressed: { backgroundColor: color.line },
-  pushed: { opacity: 0.8 },
+  pressed: { backgroundColor: color.amberTint, transform: [{ scale: 0.98 }] },
+  pushed: { opacity: 0.9, transform: [{ scale: 0.98 }] },
   choices: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  help: { minHeight: 56, borderRadius: 6, backgroundColor: color.red, justifyContent: "center", alignItems: "center", paddingHorizontal: 16, paddingVertical: 8 },
+  help: { minHeight: 56, borderRadius: round.pill, backgroundColor: color.red, justifyContent: "center", alignItems: "center", paddingHorizontal: 16, paddingVertical: 8 },
   helpText: { fontFamily: bodyFont, fontSize: 18, lineHeight: 28, fontWeight: "600", color: color.surface, textAlign: "center" },
   pending: { gap: 16 },
   waiting: { flexDirection: "row", alignItems: "center", gap: 8 },
   failed: { gap: 8 },
-  dock: { backgroundColor: color.surface, borderTopWidth: 1, borderTopColor: color.line },
-  bottom: { width: "100%", maxWidth: 720, alignSelf: "center", paddingHorizontal: 16, paddingVertical: 10, gap: 10 },
+  dock: { paddingHorizontal: 8, paddingBottom: 8 },
+  bottom: { width: "100%", maxWidth: 720, alignSelf: "center", borderRadius: round.pane + 4, backgroundColor: color.surface, boxShadow: floating, padding: 8, gap: 10 },
   row: { flexDirection: "row", alignItems: "center", gap: 8 },
-  input: { flex: 1, minWidth: 0, paddingHorizontal: 12, maxHeight: 120, fontSize: 18, lineHeight: 26, paddingVertical: 12, outlineColor: color.paint },
-  send: { width: 52, height: 52, borderRadius: 6, backgroundColor: color.paint, alignItems: "center", justifyContent: "center" },
+  /** On a narrow phone the hint in the text field still has to stand on one line. */
+  tools: { gap: 4 },
+  input: { flex: 1, minWidth: 0, borderRadius: 26, paddingHorizontal: 14, maxHeight: 120, fontSize: 18, lineHeight: 26, paddingVertical: 12, outlineColor: color.paint },
+  send: { width: 52, height: 52, borderRadius: 26, backgroundColor: color.ink, alignItems: "center", justifyContent: "center" },
   bigActions: { flexDirection: "row", flexWrap: "wrap", gap: 10, marginTop: 8 },
-  action: { minWidth: 52, maxWidth: 76, minHeight: 56, alignItems: "center", justifyContent: "center", gap: 2, borderRadius: 6 },
-  actionBig: { flexGrow: 1, flexBasis: "40%", maxWidth: "100%", minHeight: 60, flexDirection: "row", gap: 12, paddingHorizontal: 12 },
+  action: { minWidth: 52, maxWidth: 76, minHeight: 56, alignItems: "center", justifyContent: "center", gap: 2, borderRadius: 24 },
+  actionBig: { flexGrow: 1, flexBasis: "40%", maxWidth: "100%", minHeight: 60, borderRadius: 30, flexDirection: "row", gap: 8, paddingHorizontal: 10 },
   main: { minWidth: 68, paddingHorizontal: 6 },
-  mainBig: { flexBasis: "100%", minHeight: 100, gap: 18 },
+  mainBig: { flexBasis: "100%", minHeight: 92, borderRadius: 46, justifyContent: "space-between", paddingLeft: 32, paddingRight: 10 },
+  black: { backgroundColor: color.ink },
+  sun: { width: 72, height: 72, borderRadius: 36, alignItems: "center", justifyContent: "center", backgroundColor: color.yellow },
   gold: { backgroundColor: color.yellow },
-  outlined: { borderWidth: 1, borderColor: "rgba(255, 255, 255, 0.6)", backgroundColor: color.room },
+  outlined: { borderWidth: 1, borderColor: color.ink },
   actionText: { fontFamily: bodyFont, fontSize: 13, lineHeight: 17, fontWeight: "600", textAlign: "center" },
   actionTextBig: { flexShrink: 1, fontSize: 17, lineHeight: 24 },
   mainText: { fontSize: 28, lineHeight: 38, fontWeight: "700" },
   recording: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 56, paddingHorizontal: 6 },
   shrink: { flexShrink: 1 },
-  round: { width: 56, height: 56, borderRadius: 28, alignItems: "center", justifyContent: "center", backgroundColor: color.paint },
+  round: { width: 56, height: 56, borderRadius: 28, alignItems: "center", justifyContent: "center", backgroundColor: color.yellow },
   dot: { width: 14, height: 14, borderRadius: 7, backgroundColor: color.red },
   time: { marginLeft: "auto", fontFamily: bodyFont, fontSize: 28, lineHeight: 36, fontWeight: "700", color: color.ink, fontVariant: ["tabular-nums"] },
   tall: { minHeight: 64 },

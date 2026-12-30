@@ -23,83 +23,15 @@ export function KindIcon({ department, category, className = "" }: { department?
   return <Icon className={`kind ${className}`} strokeWidth={2} aria-hidden="true" />;
 }
 
-const DAY = 86_400_000;
-const CAPS = { ok: "var(--color-slate-800)", near: "var(--color-amber-400)", late: "var(--color-rose-600)", done: "" };
-const ON_ROAD = 6;
-
-/** Every open case stands on the road at the day when its promise ends. A pile of stones is a day that needs people. */
-export function Road({
-  cases,
-  nameOf,
-  onOpen,
-  onMore,
-}: {
-  cases: Grievance[];
-  nameOf: (g: Grievance) => string;
-  onOpen: (g: Grievance) => void;
-  onMore: () => void;
-}) {
-  const midnight = new Date().setHours(0, 0, 0, 0);
-  const days = Array.from({ length: 9 }, () => [] as Grievance[]); // late, today and the next six days, later
-  for (const g of cases) {
-    const due = new Date(g.due_at).getTime();
-    days[due < Date.now() ? 0 : Math.min(8, 1 + Math.max(0, Math.floor((due - midnight) / DAY)))].push(g);
-  }
-  const label = (i: number) =>
-    i === 0 ? "Late" : i === 1 ? "Today" : i === 8 ? "Later" : new Date(midnight + (i - 1) * DAY + DAY / 2).toLocaleDateString("en-IN", { weekday: "short" });
-  return (
-    <section aria-labelledby="road-title">
-      <header className="flex flex-wrap items-baseline justify-between gap-x-4">
-        <h2 id="road-title" className="section-title">
-          Deadlines, day by day
-        </h2>
-        <p className="text-sm text-slate-600">{cases.length} open, each stone is one complaint</p>
-      </header>
-      <ol className="mt-4 grid grid-cols-9">
-        {days.map((day, i) => {
-          const late = i === 0 && day.length > 0;
-          return (
-            <li key={i} className="flex min-w-0 flex-col justify-end">
-              <div className="road-day">
-                {day.slice(0, day.length > ON_ROAD ? ON_ROAD - 1 : ON_ROAD).map((g) => {
-                  const time = formatTimeLeft(g);
-                  const text = `${nameOf(g)}, ${g.broad_location_locality}: ${time.text}`;
-                  return (
-                    <button key={g.grievance_id} type="button" className="road-stone" style={{ "--cap": CAPS[time.state] } as CSSProperties} aria-label={text} onClick={() => onOpen(g)}>
-                      <span className={`tip ${i < 3 ? "left-0" : i > 5 ? "right-0" : ""}`} aria-hidden="true">
-                        {text}
-                      </span>
-                    </button>
-                  );
-                })}
-                {day.length > ON_ROAD && (
-                  <button type="button" className="h-7 min-w-6 text-xs font-semibold underline underline-offset-2" aria-label={`+${day.length - ON_ROAD + 1} more`} onClick={onMore}>
-                    +{day.length - ON_ROAD + 1}
-                  </button>
-                )}
-              </div>
-              <div className="road-way" aria-hidden="true" />
-              <p className="mt-2 text-center text-xs text-slate-600">
-                <span className={i === 1 ? "font-bold text-slate-900 sm:rounded-sm sm:bg-slate-800 sm:px-1.5 sm:py-0.5 sm:text-white" : ""}>{label(i)}</span>
-                <span className={`mt-0.5 block text-lg font-bold tabular-nums ${late ? "text-rose-700" : day.length ? "text-slate-900" : "font-normal text-slate-500"}`}>{day.length}</span>
-              </p>
-            </li>
-          );
-        })}
-      </ol>
-    </section>
-  );
-}
-
-/** The four steps of every case. */
+/** The four steps of every case. The line grows to the step where it is now. */
 export function Journey({ status }: { status: string }) {
   const at = journeyStep(status);
   return (
-    <ol className="grid grid-cols-4 gap-1.5" aria-label="How far the case is">
+    <ol className="journey" data-done={at === 3 || undefined} aria-label="How far the case is" style={{ "--way": at / 3 } as CSSProperties}>
       {JOURNEY.map((name, i) => (
-        <li key={name} aria-current={i === at ? "step" : undefined} className="min-w-0 text-xs">
-          <span className={`block h-1.5 ${i > at ? "bg-slate-200" : i === 3 ? "bg-emerald-600" : "bg-brand-600"}`} />
-          <span className={`mt-1 block ${i === at ? "font-bold" : "text-slate-600"}`}>{name}</span>
+        <li key={name} aria-current={i === at ? "step" : undefined} data-past={i <= at || undefined}>
+          <span aria-hidden="true">{i < at || at === 3 ? <Check className="size-3.5" strokeWidth={3} /> : i + 1}</span>
+          {name}
         </li>
       ))}
     </ol>
@@ -152,7 +84,7 @@ export function CaseRow({
   const hidden = ticket.identity_hiding || ticket.sensitive;
   const name = category?.subcategory || ticket.category_id;
   const critical = time.open && ticket.priority === "CRITICAL" && (
-    <span className="tag gap-1 bg-rose-50 font-semibold text-rose-700">
+    <span className="tag gap-1 bg-rose-600 font-semibold text-white">
       <TriangleAlert className="size-3.5" aria-hidden="true" />
       Critical
     </span>
@@ -201,7 +133,7 @@ export function CaseRow({
           <KindIcon department={ticket.department_id} category={ticket.category_id} />
           <span className="max-w-[calc(100%-2.25rem)] font-bold leading-6 text-slate-900 max-sm:w-[calc(100%-2.25rem)]">{name}</span>
           {critical}
-          {maybeNoComplaint(ticket) && <span className="tag bg-amber-50 text-amber-700">Not a complaint?</span>}
+          {maybeNoComplaint(ticket) && <span className="tag bg-amber-400 text-slate-900">Not a complaint?</span>}
           <span className="text-sm leading-5 text-slate-600">{place}</span>
           {time.big && <span className={`text-sm font-semibold leading-5 @xl:hidden ${time.className}`}>{time.text}</span>}
         </span>
@@ -311,7 +243,7 @@ export function Toast({ toast, onClose }: { toast: ToastState | null; onClose: (
       {toast && (
         <div
           key={toast.id}
-          className="page-in pointer-events-auto flex max-w-xl items-center gap-4 rounded-lg bg-slate-900 py-2.5 pl-5 pr-3 text-sm text-white shadow-(--shadow-float)"
+          className="page-in pointer-events-auto flex max-w-xl items-center gap-4 rounded-3xl bg-slate-900 py-2.5 pl-5 pr-3 text-sm text-white shadow-(--shadow-float)"
         >
           <span>{toast.text}</span>
           {toast.undo && (

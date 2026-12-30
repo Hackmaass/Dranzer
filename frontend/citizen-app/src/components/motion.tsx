@@ -20,6 +20,27 @@ export function Arrive({ on = true, x = 0, y = 0, style, children }: { on?: bool
   return <Animated.View style={[style, { opacity: way, transform: [{ translateX: from(x) }, { translateY: from(y) }] }]}>{children}</Animated.View>;
 }
 
+/**
+ * A pill over a row of words. It glides to the word that is chosen now. Its children are the same row in the colour for
+ * the pill, and stay where they are, so each letter changes colour exactly at the edge.
+ */
+export function Slide({ x, width, style, children }: { x: number; width: number; style: StyleProp<ViewStyle>; children: React.ReactNode }) {
+  const left = useRef(new Animated.Value(x)).current;
+  const wide = useRef(new Animated.Value(width)).current;
+  useEffect(() => {
+    // The width cannot be moved by the phone's own driver.
+    const to = (value: Animated.Value, toValue: number) => Animated.timing(value, { toValue, duration: still ? 0 : 240, easing: OUT, useNativeDriver: false });
+    const move = Animated.parallel([to(left, x), to(wide, width)]);
+    move.start();
+    return () => move.stop();
+  }, [x, width, left, wide]);
+  return (
+    <Animated.View aria-hidden importantForAccessibility="no-hide-descendants" style={[style, { overflow: "hidden", pointerEvents: "none", width: wide, transform: [{ translateX: left }] }]}>
+      <Animated.View style={{ position: "absolute", top: 0, left: 0, width: 2000, transform: [{ translateX: Animated.multiply(left, -1) }] }}>{children}</Animated.View>
+    </Animated.View>
+  );
+}
+
 /** A bar that fills from the left up to its end. */
 export function Fill({ on, delay, style }: { on: boolean; delay: number; style: StyleProp<ViewStyle> }) {
   const way = useRef(new Animated.Value(0)).current;
