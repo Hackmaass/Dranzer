@@ -6,6 +6,7 @@
 
 <p align="center">
   Report a public problem in Marathi, Hindi or English, by voice, text or photo.<br />
+  In the Android app, on the website, or in WhatsApp, with a phone call if talking is easier.<br />
   AI reads it. Fixed rules and people decide. Only the citizen closes the case.
 </p>
 
@@ -18,11 +19,13 @@
 <p align="center">
   <a href="https://www.takraarsathi.in"><b>Citizen website</b></a> ·
   <a href="https://www.takraarsathi.in/officer/"><b>Officer dashboard</b></a> ·
-  <a href="https://expo.dev/accounts/atharvchaskar333s-team/projects/nivaran-citizen/builds/027d9433-aa74-4fde-a82a-48d17ca44418"><b>Android app</b></a> ·
+  <a href="https://expo.dev/accounts/atharvchaskar333s-team/projects/nivaran-citizen/builds/28ef5866-3ca4-48ff-95f1-d2fa5127e456"><b>Android app</b></a> ·
   <a href="#public-decision-traces"><b>Public Langfuse traces</b></a>
 </p>
 
 <p align="center">
+  <a href="#ways-to-complain">Ways to complain</a> ·
+  <a href="#the-interface">Interface</a> ·
   <a href="#the-problem-and-our-approach">Approach</a> ·
   <a href="#architecture">Architecture</a> ·
   <a href="#safety-and-privacy">Safety</a> ·
@@ -38,6 +41,10 @@
 Takrarsathi is a complaint system for Nanded district in Maharashtra. It finds the responsible department, shows the citizen
 what it understood before anything is filed, warns officers early, and records the reason for every decision.
 
+<p align="center">
+  <img src="docs/images/home-greeting.webp" alt="The front page: the words Fly to Nanded around a window onto the 3D map, and the button Enter" width="820" />
+</p>
+
 It was built for HackFusion 4.0 (*Agentic AI for Intelligent Grievance Redressal*). It is a working prototype that uses
 the organisers' made-up data: 30 kinds of problems, 20 departments and 16 talukas. It is not an official government service.
 
@@ -47,35 +54,102 @@ the organisers' made-up data: 30 kinds of problems, 20 departments and 16 taluka
 |---|---|---|
 | Citizen website | [www.takraarsathi.in](https://www.takraarsathi.in) | A phone code, or **Continue without a number** |
 | Officer dashboard | [www.takraarsathi.in/officer/](https://www.takraarsathi.in/officer/) | An own name and password. The team gives them to judges |
-| Android app | [Install page](https://expo.dev/accounts/atharvchaskar333s-team/projects/nivaran-citizen/builds/027d9433-aa74-4fde-a82a-48d17ca44418) · [APK file](https://expo.dev/artifacts/eas/3PL3u-X5bxNknkfoqAKc2T_uOI3xUsx5fjtlQzHpicc.apk) · [QR code](#android-app) | Same as the website |
+| Android app | [Install page](https://expo.dev/accounts/atharvchaskar333s-team/projects/nivaran-citizen/builds/28ef5866-3ca4-48ff-95f1-d2fa5127e456) · [APK file](https://expo.dev/artifacts/eas/R3XGxBSl_XFyGngndh4BBjSpkHKCKR2BakuVsz-xAXU.apk) · [QR code](#android-app) | Same as the website |
 | Decision traces | [Five public traces](#public-decision-traces) · [Langfuse project](https://cloud.langfuse.com/project/cmx6itp0h01tcad0j9ua78vqt/traces) | The five open without a login. The project is for its members |
 | Server health | [/api/health](https://www.takraarsathi.in/api/health) | Open |
 
-The website, the dashboard and the Android app use **one server and one database**. A new complaint
+The website, the dashboard, the Android app and every other way in use **one server and one database**. A new complaint
 appears on a dashboard that is already open, without a reload. "The work is done" goes back to the citizen the same way.
 
 | For | What they get |
 |---|---|
-| **Citizens**, Android and web | One chat. Speak, type or send a photo, with or without a phone number. Check the summary, follow the case, then accept the repair or reopen it |
+| **Citizens**, Android, web and WhatsApp | One chat. Speak, type or send a photo, with or without a phone number. Check the summary, follow the case, then accept the repair or reopen it |
 | **Officers**, web dashboard | Their own complaints by urgency, the time left, the reason for every decision, similar reports and past cases. Five roles: district head, grievance officer, tahsildar, department officer, field worker |
 | **District head**, web dashboard | Every department, alerts for late cases, a district map, and a decision log that shows if an entry was changed |
 
+## Ways to complain
+
+Every way in leads to the same chat. The same questions are asked, the same rules decide, and nothing is filed without a
+clear yes. Where there are no buttons, the choices become a numbered list.
+
+| Way in | How it works | Who it answers |
+|---|---|---|
+| **Android app** and **website** | Speak, type, send a photo or share the place | Everyone |
+| **WhatsApp** | Write to the linked number. Text, voice messages, photos and locations are read | The people whom the team lists |
+| **"Call me" on WhatsApp** | Write `कॉल` or `call`. The phone rings, and the voice goes on with the same complaint. The number of the complaint also comes on WhatsApp | The team's own numbers |
+| **SMS** | The same chat by SMS, through [textbee](https://github.com/textbee/textbee) (an own Android phone and its SIM) or Twilio | The team's own numbers, once a key is set |
+| **Phone call to our number** | A voice asks, the citizen speaks or presses keys | Needs a Twilio number |
+| **Email** | Write to the address, get the questions back as answers | Once an address is set |
+
+```mermaid
+flowchart LR
+    app["Android app<br/>and website"] --> chat
+    wa["WhatsApp"] --> chat["One chat<br/>asks what is missing"]
+    wa -->|"writes: call"| ring["We ring back<br/>the same complaint by voice"]
+    ring --> chat
+    sms["SMS"] --> chat
+    mail["Email"] --> chat
+    chat --> yes{"The citizen<br/>says yes?"}
+    yes -->|no| chat
+    yes -->|yes| filed["Filed: number and deadline<br/>officers see it at once"]
+    filed --> news["News goes back the way<br/>the citizen last wrote"]
+```
+
+- WhatsApp, SMS and "Call me" use the account of the phone number, the same as in the app. A person who calls our number, or writes
+  an email, is treated as not checked, because a caller's number and a sender can be faked.
+- News of a private case is never sent by itself.
+- WhatsApp is connected through [Baileys](https://github.com/WhiskeySockets/Baileys), a small program in [`whatsapp/`](whatsapp) that runs on one
+  computer. **It is not an official WhatsApp service**, and it answers only the people on its list.
+
+Setup of each way, limits and prices: [CHANNELS.md](docs/CHANNELS.md).
+
+## The interface
+
+**The front page is a place, not a form.** In a browser it opens with "Fly to Nanded" and lands in a 3D Vishnupuri, around the SGGS campus
+where Takrarsathi was built. Buildings, their heights and years, trees, roads, water and power lines come from open satellite and map data.
+Colours, vehicles and people are drawn, and the complaints on it are samples.
+
+| Look around, and open a pin | Every complaint shows where it stands |
+|---|---|
+| ![The 3D map of Vishnupuri with the SGGS college and pins for complaints](docs/images/home-map.webp) | ![A sample complaint about a street light: two days left, being fixed, and the department](docs/images/home-complaint.webp) |
+
+Visitors can follow one complaint from the first word to the last yes, go through the years 2016 to 2023, and change between day and night.
+A browser without 3D graphics says so, and complaints can still be sent. The Android app has a simpler start page.
+
+**Citizens: one question at a time, large letters, and "Speak" first.**
+
 <table>
   <tr>
-    <th>1. Say it</th>
-    <th>2. Check it before it is sent</th>
-    <th>3. Confirm the repair, or reopen</th>
+    <th>1. Start</th>
+    <th>2. Say it</th>
+    <th>3. Check it before it is sent</th>
+    <th>4. Confirm the repair, or reopen</th>
   </tr>
   <tr>
-    <td><img src="docs/images/app-tell.png" alt="Citizen app in Marathi: the citizen writes that the street lights near the school are off, and the app asks whether the problem is here" width="260" /></td>
-    <td><img src="docs/images/app-check.png" alt="Citizen app: the summary with type, place, since when and urgency, and the buttons to file or change it" width="260" /></td>
-    <td><img src="docs/images/app-confirm.png" alt="Citizen app: the department says the work is done; buttons for yes and no" width="260" /></td>
+    <td><img src="docs/images/app-start.png" alt="Citizen app in Marathi: a gold card greets the citizen and offers to speak, talk or send a photo; common problems below" width="200" /></td>
+    <td><img src="docs/images/app-tell.png" alt="Citizen app: the citizen writes that the street lights near the school are off, and the app asks whether the problem is here" width="200" /></td>
+    <td><img src="docs/images/app-check.png" alt="Citizen app: the summary with type, place, since when and urgency, and the buttons to file or change it" width="200" /></td>
+    <td><img src="docs/images/app-confirm.png" alt="Citizen app: the department says the work is done; buttons for yes and no" width="200" /></td>
   </tr>
 </table>
 
-| Officers see the most urgent cases first | Every case explains its priority, its deadline and each AI step |
+**Officers: the next decision first.** "Today" opens with the one complaint that needs them most, beside the district map.
+
+![Officer dashboard, Today: three complaints waiting, the most urgent one on a gold card, and the relief map of the district](docs/images/officer-today.png)
+
+| The list, one open case and the decision it needs | Every case explains its priority, its deadline and each AI step |
 |---|---|
 | ![Officer dashboard: complaints by urgency beside one open case and the decision it needs](docs/images/officer-queue.png) | ![Officer dashboard: why this priority and deadline, and how the AI agents worked](docs/images/officer-case.png) |
+
+Both apps share one design:
+
+| Sign | Meaning |
+|---|---|
+| **Gold** | It is your turn, or you are here |
+| **Kilometre stone** | One complaint. Its number is the time left. Black cap: on time. Yellow: the day is near, or the citizen is asked. Red: late. Green: the citizen said yes |
+| **Red "Critical" tag** | Danger, always with a word and a sign, never by colour alone |
+
+Colours, letters and rules: [DESIGN.md](DESIGN.md).
 
 ## The problem and our approach
 
@@ -85,7 +159,7 @@ the same problem many times, and see a missed deadline too late.
 
 | What goes wrong today | What Takrarsathi does |
 |---|---|
-| English forms and unknown department names | One chat in Marathi, Hindi or English, by voice, text or photo. The organisers' list decides the department |
+| English forms and unknown department names | One chat in Marathi, Hindi or English, by voice, text or photo, in the app or on WhatsApp. The organisers' list decides the department |
 | The system understood something else | A summary first. Nothing is filed without a clear yes |
 | AI that decides alone can hide a serious case | AI suggests, fixed rules decide. Sensitive or uncertain cases always wait for a person |
 | Ten reports of one broken pipe | Similar reports are linked, never merged. Everyone keeps their own number and updates |
@@ -104,6 +178,7 @@ up. Where each one is on the screen: [FOR_THE_UI.md](docs/extensions/FOR_THE_UI.
 ```mermaid
 flowchart LR
     citizen(["Citizen"]) --> app["Citizen app<br/>Android and web"]
+    citizen --> ways["WhatsApp, SMS,<br/>phone call, email"]
     officer(["Officer"]) --> dash["Officer dashboard<br/>web, /officer/"]
 
     subgraph server["Backend: AWS EC2, Docker Compose"]
@@ -123,12 +198,13 @@ flowchart LR
     subgraph outside["Outside services, each optional"]
         direction TB
         gemini["Gemini<br/>reads, compares"] ~~~ langfuse["Langfuse<br/>decision traces"]
-        langfuse ~~~ whatsapp["WhatsApp<br/>messages"]
+        langfuse ~~~ mail["Gmail<br/>email"]
         speech["Sarvam, ElevenLabs<br/>speech"] ~~~ dept["Departments<br/>signed webhooks"]
-        dept ~~~ twilio["Twilio<br/>login codes, SMS, calls"]
+        dept ~~~ twilio["Twilio, textbee<br/>login codes, calls, SMS"]
     end
 
     app -->|HTTPS| server
+    ways -->|the same chat| server
     dash -->|HTTPS, live updates| server
     server --> data
     server --> outside
@@ -138,6 +214,8 @@ flowchart LR
 |---|---|---|
 | Citizen app, [`frontend/citizen-app/`](frontend/citizen-app) | Expo 58, React Native, TypeScript | Three languages, voice, photo, location, following a case |
 | Officer dashboard, [`frontend/admin-web/`](frontend/admin-web) | React 19, Vite, Tailwind CSS, Leaflet | Complaints, decisions, delays, map and decision log, updated live |
+| Front page in 3D, [`src/vishnupuri/`](frontend/citizen-app/src/vishnupuri) | three.js, open satellite and map data | Shows visitors what happens to a complaint |
+| WhatsApp gateway, [`whatsapp/`](whatsapp) | Node, Baileys | Carries messages between one linked number and the server |
 | Backend, [`backend/`](backend) | Python 3.12, FastAPI, LangGraph | Login, rules, the five-step pipeline, all APIs |
 | Database, [`database/`](database) | PostgreSQL with pgvector | Cases, contact details, decision log and text vectors in one place |
 | Website | Vercel, one build from [`vercel.json`](vercel.json) | Citizens at `/`, officers at `/officer/`. Passes `/api` on to the backend |
@@ -307,6 +385,7 @@ simulated, because the departments are made up. A new public case gets its own l
 | Personal details in the text | Phone numbers, emails, ID numbers and stated names are removed from the text before Gemini reads it, and before it is compared or traced | `security.py` |
 | Place | Private and anonymous reports keep only the centre of the taluka, not the exact point | `services/geo_service.py` |
 | Photos | Saved again without hidden location data, in private storage | `services/media_service.py` |
+| Other ways in | WhatsApp needs a shared secret; calls, SMS and textbee are checked by signature. SMS of unknown numbers is dropped and not stored | `extensions/channels/` |
 | Messages | None for private cases, because someone else may see the phone | `services/notification_service.py` |
 | Decision log | Every entry contains the SHA-256 hash of the one before it, so a changed entry shows | `services/audit_service.py` |
 | Tricks against the AI | Citizens' text is marked as data. The officers' assistant never reads it | `services/gemini_service.py`, `services/command_assistant.py` |
@@ -335,7 +414,10 @@ GitHub also scans the whole history for secrets before every deploy.
 | Phone login | Twilio Verify keys are set | People continue without a number |
 | Department work orders | `WORK_ORDER_WEBHOOK_URL` and its secret are set | Recorded as `SIMULATED_SENT` |
 | Updates to citizens by WhatsApp, else SMS, and by email | `NOTIFICATION_MODE=live` and the Twilio or Gmail keys. WhatsApp also needs `TWILIO_WHATSAPP_FROM` | Shown in the chat; the message is recorded as simulated |
-| Complaints by WhatsApp, SMS, phone call and email | See [CHANNELS.md](docs/CHANNELS.md) | The app |
+| Complaints by WhatsApp | `WHATSAPP_GATEWAY_SECRET` is set and the gateway runs | The app and the website |
+| "Call me", complaints by call | `NOTIFICATION_MODE=live` and the Twilio call keys | The chat says that a call is not possible, and goes on in writing |
+| SMS in and out | `TEXTBEE_API_KEY` and `TEXTBEE_WEBHOOK_SECRET`, else the Twilio keys | The app and the website |
+| Complaints by email | `EMAIL_INTAKE_TO` and the Gmail keys | The app and the website |
 | "Send on WhatsApp", "Open in Gmail" | Always: the officer sees the prepared message and sends it | |
 | Update calls (Twilio + Sarvam) | `NOTIFICATION_MODE=live` and the Twilio call keys | Recorded as `SIMULATED_SENT` |
 | Alerts to supervisors | `NOTIFICATION_MODE=live`, `SUPERVISOR_PHONES`, `SUPERVISOR_EMAILS` | Shown on the dashboard |
@@ -491,8 +573,8 @@ The citizen app is built with **Expo SDK 58**, **React Native**, and **TypeScrip
   <tr>
     <td><img src="docs/images/android-qr.png" alt="QR code to install the Takrarsathi Android app" width="160" /></td>
     <td>
-      Scan the code, or open <a href="https://expo.dev/accounts/atharvchaskar333s-team/projects/nivaran-citizen/builds/027d9433-aa74-4fde-a82a-48d17ca44418"><b>the install page</b></a> on the phone. The <a href="https://expo.dev/artifacts/eas/3PL3u-X5bxNknkfoqAKc2T_uOI3xUsx5fjtlQzHpicc.apk">APK file</a> itself is 70 MB.<br /><br />
-      Version 2.0.0, built on 30 December 2026 from commit <code>4b010fc</code>. The link works until 13 January 2027; newer builds are on the <a href="https://expo.dev/accounts/atharvchaskar333s-team/projects/nivaran-citizen/builds">builds page</a>.<br /><br />
+      Scan the code, or open <a href="https://expo.dev/accounts/atharvchaskar333s-team/projects/nivaran-citizen/builds/28ef5866-3ca4-48ff-95f1-d2fa5127e456"><b>the install page</b></a> on the phone. The <a href="https://expo.dev/artifacts/eas/R3XGxBSl_XFyGngndh4BBjSpkHKCKR2BakuVsz-xAXU.apk">APK file</a> itself is 70 MB.<br /><br />
+      Version 2.0.0 with the new look, built on 30 December 2026 from commit <code>8138da3</code>. Expo keeps a build for about two weeks; newer ones are on the <a href="https://expo.dev/accounts/atharvchaskar333s-team/projects/nivaran-citizen/builds">builds page</a> (Expo login).<br /><br />
       <b>An older Takrarsathi or Nivaran app must be removed first</b>: it was signed with another key.<br /><br />
       If Android warns about an unknown app: <b>Settings</b>, allow this source, go back, <b>Install</b>.
     </td>
@@ -552,6 +634,7 @@ sign-in token as `Authorization: Bearer <token>`.
 | Citizen chat | `POST /api/chat` (primary text/voice/photo/location chat + confirmations) | Citizen |
 | Report (compatibility) | `POST /api/media/upload`, `POST /api/grievances/intake-draft`, `POST /api/grievances` | Citizen |
 | Follow | `GET /api/grievances/my`, `GET /api/grievances/{id}`, `POST /api/grievances/{id}/dispute` (confirm or reopen; max 5 disputes), `POST /api/tts` | Citizen |
+| WhatsApp, SMS and calls | `POST /api/extensions/channels/whatsapp`, `…/sms`, `…/textbee`, `…/call` | The gateway, Twilio and textbee (secret or signature) |
 | Update calls | `GET /api/calls/sounds/{name}.mp3`, `POST /api/calls/{id}/answer`, `POST /api/calls/{id}/ended` | Twilio (signed) |
 | Work on a case | `GET /api/admin/queue`, `PATCH /api/grievances/{id}/status`, `…/assign`, `…/category`, `…/field-worker`, `POST …/notify` | Officer |
 | Work in the field | `GET /api/field/cases`, `POST /api/field/cases/{id}/start`, `…/done` | Field worker |
@@ -587,6 +670,7 @@ cd backend && uv run pytest -q                              # no network or keys
 cd backend && uv run python evals/eval_suite.py --strict    # updates evals/baseline_report.json
 cd frontend/admin-web && npm run build
 cd frontend/citizen-app && npx tsc --noEmit
+cd whatsapp && npm ci --ignore-scripts && npm test
 ```
 
 The same backend tests also run on a real, empty PostgreSQL on your own computer. Never point them at the live database:
@@ -609,7 +693,9 @@ Results of 30 December 2026, unless another day is named:
 
 | Check | Result |
 |---|---|
-| Backend tests | **1,898 passed, 7 skipped** |
+| Backend tests | **1,911 passed, 7 skipped** |
+| WhatsApp gateway tests | 4 of 4 |
+| WhatsApp, then a call, and SMS: filed from start to end on a local server | Passed, with Twilio and textbee played by the test |
 | Backend tests on a real PostgreSQL | 442 passed |
 | A complaint filed on the website appears on an open dashboard (local server) | Passed, within a second |
 | Citizen journeys in the browser | 12 of 12 |
@@ -662,11 +748,13 @@ change in `frontend/` the fork must be brought up to date. Server and Android ap
 frontend/        One website: citizens at /, officers at /officer/
   admin-web/     Officer dashboard: sign-in for officers, the supervisor and field workers
   citizen-app/   Citizen app for Android and web
+whatsapp/        The gateway between one WhatsApp number and the server
 backend/
   app/
     routers/     API endpoints
     agents/      The five-step pipeline
     services/    Rules, AI, speech, messages, decision log
+    extensions/  Later parts, such as channels/ (WhatsApp, SMS, calls, email)
     db.py        Every read and write, for PostgreSQL and memory
   tests/         Backend tests
   evals/         Safety and routing measurements
@@ -690,10 +778,13 @@ tests/           Shared browser tools and the demo recorder
 
 - Departments are made up, so work orders on the live server are recorded as simulated. No real department receives them.
 - Real calls and messages are limited to the team's own numbers (`TEST_CONTACTS`).
+- WhatsApp and "Call me" are built into the live server, but not switched on there yet. WhatsApp was tried with real messages on a test server.
+  "Call me" and SMS through textbee were tested without a real phone so far.
+- WhatsApp works only while the gateway runs on the team's computer, and WhatsApp can block a number that uses an unofficial program.
 - Speech was tested with computer-made voices, not yet with real people. The Android app was tested on an emulator; voice, photo and
   location still need a check on real phones.
-- In the Android build linked above, the keyboard covers the text box of the chat. Speaking, photos and the buttons are not affected, and
-  the website is not either. A repair is being tested.
+- The Android build linked above contains a repair for the keyboard, which used to cover the text box of the chat. It still has to be
+  checked on a real phone.
 - Personal details are removed from text only. A voice recording or photo reaches the AI services with everything that
   can be heard or seen in it, and the name of a third person in free text is not always redacted.
 - A citizen can say "not fixed" at most five times for one case.
@@ -706,6 +797,8 @@ The full list, with the test behind each finished item, is in [docs/BACKEND_STAT
 | Read this | To |
 |---|---|
 | [HANDOFF.md](HANDOFF.md) | **Start here** to take over: status, access, keys, next tasks |
+| [CHANNELS.md](docs/CHANNELS.md) | Set up complaints by WhatsApp, "Call me", SMS, phone and email |
+| [DESIGN.md](DESIGN.md) | See the rules of the interface: colours, letters, the kilometre stone |
 | [FOR_THE_UI.md](docs/extensions/FOR_THE_UI.md) | Find the seven extensions on the screen |
 | [DEMO_SCRIPT.md](docs/harness/DEMO_SCRIPT.md) | Follow the 4-minute demo script (routine, sensitive, duplicate) |
 | [REQUIREMENTS.md](docs/harness/REQUIREMENTS.md) | Check every organizer requirement with proof |
