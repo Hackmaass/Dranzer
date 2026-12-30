@@ -28,7 +28,8 @@ _LANGUAGES = {"mr": "mr-IN", "hi": "hi-IN", "en": "en-IN"}
 # https://docs.sarvam.ai/api/api-guides-tutorials/text-to-speech/voices
 VOICE_MODEL = "bulbul:v4-flash"
 LISTENER, WRITER = "saaras:v4", "sarvam-105b"
-VOICES = {"mr": "ishita_mr_conversational", "hi": "aparna_hi_customer", "en": "aparna_en_companion"}
+# Soham and Shubh are men, Aparna is a woman: the words of chat_words.json and chat_writer.py fit to them.
+VOICES = {"mr": "soham_mr_narration", "hi": "shubh_hi_customer", "en": "aparna_en_companion"}
 _EXTENSIONS = {
     "audio/mp4": "m4a",
     "audio/webm": "webm",

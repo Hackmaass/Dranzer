@@ -19,6 +19,7 @@ import type { CategoryItem, ChatMessage } from "../api/client";
 import { MicrophoneDenied, startRecording, type Recording } from "../chat/recorder";
 import type { Chat, Outgoing, Saying } from "../chat/useChat";
 import { useReader, useTalk } from "../chat/useTalk";
+import { useBack } from "../components/Back";
 import { Icon, type IconName } from "../components/Icon";
 import { ListenButton } from "../components/ListenButton";
 import { Stone, Way } from "../components/Milestone";
@@ -115,6 +116,11 @@ export function ChatScreen({
   };
 
   const isRecording = seconds !== null;
+  useBack(active && (choosingPhoto || isRecording || talking), () => {
+    if (choosingPhoto) setChoosingPhoto(false);
+    else if (isRecording) dropRecording();
+    else stopTalking();
+  });
   useEffect(() => {
     if (!isRecording) return;
     const timer = setInterval(() => {

@@ -30,6 +30,7 @@ const ICONS = {
   siren: require("../../assets/icons/siren.png"),
   check: require("../../assets/icons/check.png"),
   next: require("../../assets/icons/next.png"),
+  back: require("../../assets/icons/back.png"),
 } satisfies Record<string, ImageSourcePropType>;
 
 export type IconName = keyof typeof ICONS;

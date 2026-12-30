@@ -57,8 +57,8 @@ _REMINDER_TEXT = {
 # In the conversation of the app the question itself stands below this sentence, with its buttons. No word of a case is in it.
 CHAT_TEXT = {
     "fixed": {
-        "mr": "मी अजून तुमच्या उत्तराची वाट बघते आहे. तुम्ही सांगितल्याशिवाय ही तक्रार बंद होणार नाही.",
-        "hi": "मैं अब भी आपके जवाब का इंतज़ार कर रही हूँ। आपके बताए बिना यह शिकायत बंद नहीं होगी।",
+        "mr": "मी अजून तुमच्या उत्तराची वाट बघतो आहे. तुम्ही सांगितल्याशिवाय ही तक्रार बंद होणार नाही.",
+        "hi": "मैं अब भी आपके जवाब का इंतज़ार कर रहा हूँ। आपके बताए बिना यह शिकायत बंद नहीं होगी।",
         "en": "I am still waiting for your answer. This complaint is not closed until you say so.",
     },
     "missing_detail": {
