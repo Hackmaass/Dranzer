@@ -3,7 +3,7 @@ import { Platform } from "react-native";
 import { GUIDED } from "../guided";
 import { photoPart } from "./photoPart";
 
-export const PRODUCTION_COMMAND_CENTRE_URL = "https://nivaran.3.105.246.159.sslip.io";
+export const PRODUCTION_COMMAND_CENTRE_URL = "https://www.takraarsathi.in";
 
 export function getDefaultApiBaseUrl(): string {
   const envUrl = process.env.EXPO_PUBLIC_API_URL?.trim();
