@@ -139,6 +139,11 @@ class Settings(BaseSettings):
     # Empty: nobody. The word "everyone" opens it for every number that was checked with a code.
     test_contacts: str = ""
 
+    # Messages that come in (``extensions/channels``). The WhatsApp gateway proves with this secret who it is.
+    whatsapp_gateway_secret: str = ""
+    # Mail to this address of the Gmail account becomes a complaint, for example name+takrar@gmail.com. Empty: no mail is read.
+    email_intake_to: str = ""
+
     # Links in messages.
     citizen_app_url: str = "https://nivaran-nanded.vercel.app"
     dashboard_url: str = "https://nivaran-command-centre.vercel.app"
@@ -228,6 +233,11 @@ class Settings(BaseSettings):
     @property
     def has_gmail(self) -> bool:
         return all(value.strip() for value in (self.gmail_address, self.gmail_app_password, self.work_order_email_to))
+
+    @property
+    def reads_mail(self) -> bool:
+        """Reading makes sense only when we may also answer."""
+        return self.is_live and all(value.strip() for value in (self.gmail_address, self.gmail_app_password, self.email_intake_to))
 
     @property
     def has_work_order_email(self) -> bool:

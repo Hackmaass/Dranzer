@@ -76,10 +76,12 @@ def _twilio(cfg: Settings, channel: str, phone: str, text: str) -> str:
     return SENT if answer.is_success else f"LIVE_FALLBACK_{answer.status_code}" if answer.is_client_error else UNKNOWN
 
 
-def _mail(cfg: Settings, to: str, subject: str, text: str, key: str) -> str:
+def _mail(cfg: Settings, to: str, subject: str, text: str, key: str, headers: dict[str, str] | None = None) -> str:
     mail = EmailMessage()
     mail["From"], mail["To"], mail["Subject"] = cfg.gmail_address.strip(), to, subject
     mail["Message-ID"] = f"<{re.sub(r'[^A-Za-z0-9.-]', '-', key)}@takrarsathi>"
+    for name, value in (headers or {}).items():
+        mail[name] = value
     mail.set_content(text)
     outcome = FAILED
     try:
@@ -134,6 +136,8 @@ def tell_citizen(repo: DatabaseRepository, cfg: Settings, case: dict[str, Any]) 
     category, department = repo.get_category(case["category_id"]), repo.get_department(case["department_id"])
     if not vault or not category or not department:
         return 0
+    if store.get(repo, "channel", str(vault["auth_user_id"])):
+        return 0  # They write to us on WhatsApp, by SMS or by email: ``channels`` tells the news there.
     text = update_text(cfg, case, category, department)
     key = f"{case['grievance_id']}:SEND:{case['status']}:{int(case.get('dispute_count') or 0)}"
     count = 0

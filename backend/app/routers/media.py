@@ -21,6 +21,7 @@ from app.security import (
 )
 from app.extensions.join import keep_details
 from app.services.media_service import (
+    ProcessedImage,
     decode_audio_payload,
     fingerprint_of,
     generate_object_key,
@@ -33,39 +34,11 @@ from app.services.tts_service import SpeechUnavailable, TTSService
 router = APIRouter(prefix="/api", tags=["media"])
 
 
-@router.post("/media/upload")
-async def upload_media(
-    request: Request,
-    file: UploadFile = File(...),
-    hide_identity: bool = Form(default=False),
-    user: AuthenticatedUser = Depends(get_current_user),
-    cfg: Settings = Depends(get_settings),
-    repo: DatabaseRepository = Depends(get_repo),
-) -> dict:
-    """Validate uploaded photo with bounded reads, strip metadata, and enforce quota/ownership."""
-    del hide_identity  # All uploaded images are stripped unconditionally; EXIF GPS is never returned.
+def keep_photo(
+    repo: DatabaseRepository, cfg: Settings, user: AuthenticatedUser, raw: bytes, content_type: str | None
+) -> tuple[str, ProcessedImage]:
+    """Check and clean a photo and save it for its owner. Also used for photos that come by WhatsApp or email."""
     uploader_uuid = to_auth_uuid(user.user_id)
-    ip_limiter: OfficerLoginRateLimiter | None = getattr(
-        request.app.state, "media_upload_ip_limiter", None
-    )
-    user_limiter: OfficerLoginRateLimiter | None = getattr(
-        request.app.state, "media_upload_user_limiter", None
-    )
-    if ip_limiter is not None and user_limiter is not None:
-        client_ip = extract_client_ip(request, cfg)
-        allowed, retry_after = OfficerLoginRateLimiter.check_and_record_pair(
-            ip_limiter,
-            f"media:{client_ip}",
-            user_limiter,
-            f"media:{uploader_uuid}",
-        )
-        if not allowed:
-            raise HTTPException(
-                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail="Too many media upload requests. Please wait before retrying.",
-                headers={"Retry-After": str(retry_after)},
-            )
-
     max_unattached = max(1, int(cfg.max_unattached_attachments_per_user))
     if repo.count_unattached_media_attachments(uploader_uuid) >= max_unattached:
         raise HTTPException(
@@ -73,8 +46,7 @@ async def upload_media(
             detail=f"Unattached media quota exceeded ({max_unattached}). Submit existing drafts before uploading more.",
         )
 
-    raw = await read_bounded_upload(file)
-    processed = process_uploaded_image(raw, file.content_type)
+    processed = process_uploaded_image(raw, content_type)
     attachment_id = str(uuid.uuid4())
     object_key = generate_object_key(processed.extension)
 
@@ -113,7 +85,44 @@ async def upload_media(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to persist attachment metadata.",
         ) from exc
+    return attachment_id, processed
 
+
+@router.post("/media/upload")
+async def upload_media(
+    request: Request,
+    file: UploadFile = File(...),
+    hide_identity: bool = Form(default=False),
+    user: AuthenticatedUser = Depends(get_current_user),
+    cfg: Settings = Depends(get_settings),
+    repo: DatabaseRepository = Depends(get_repo),
+) -> dict:
+    """Validate uploaded photo with bounded reads, strip metadata, and enforce quota/ownership."""
+    del hide_identity  # All uploaded images are stripped unconditionally; EXIF GPS is never returned.
+    uploader_uuid = to_auth_uuid(user.user_id)
+    ip_limiter: OfficerLoginRateLimiter | None = getattr(
+        request.app.state, "media_upload_ip_limiter", None
+    )
+    user_limiter: OfficerLoginRateLimiter | None = getattr(
+        request.app.state, "media_upload_user_limiter", None
+    )
+    if ip_limiter is not None and user_limiter is not None:
+        client_ip = extract_client_ip(request, cfg)
+        allowed, retry_after = OfficerLoginRateLimiter.check_and_record_pair(
+            ip_limiter,
+            f"media:{client_ip}",
+            user_limiter,
+            f"media:{uploader_uuid}",
+        )
+        if not allowed:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many media upload requests. Please wait before retrying.",
+                headers={"Retry-After": str(retry_after)},
+            )
+
+    raw = await read_bounded_upload(file)
+    attachment_id, processed = keep_photo(repo, cfg, user, raw, file.content_type)
     if user.role == "officer":  # Only for a photo of a repair. Nothing is kept from a citizen's photo.
         keep_details(repo, attachment_id, with_capture_details(processed, raw))
     return {

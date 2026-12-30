@@ -192,21 +192,23 @@ def _sound_of(settings: Settings, text: str, language: str) -> str | None:
     return name
 
 
+def spoken(settings: Settings, text: str, language: str) -> str:
+    """One sentence as TwiML: Sarvam's voice, or Twilio's own when Sarvam has none ready."""
+    name = _sound_of(settings, text, language)
+    if name:
+        return f"<Play>{settings.public_base_url.strip().rstrip('/')}/api/calls/sounds/{name}.mp3</Play>"
+    return f'<Say language="{language}-IN" voice="{_TWILIO_VOICES[language]}">{escape(chat_words.aloud(text))}</Say>'
+
+
 def _twiml(settings: Settings, call_id: str, lines: list[str], ask: str, language: str, *, turn: int) -> str:
     base = settings.public_base_url.strip().rstrip("/")
-    spoken = ""
-    for text in lines:
-        name = _sound_of(settings, text, language)
-        spoken += (
-            f"<Play>{base}/api/calls/sounds/{name}.mp3</Play>" if name
-            else f'<Say language="{language}-IN" voice="{_TWILIO_VOICES[language]}">{escape(chat_words.aloud(text))}</Say>'
-        )
+    said = "".join(spoken(settings, text, language) for text in lines)
     if not ask:
-        return f"<Response>{spoken}</Response>"
+        return f"<Response>{said}</Response>"
     action = quoteattr(f"{base}/api/calls/{call_id}/answer?ask={ask}&language={language}&turn={turn}")
     return (
         f'<Response><Gather input="{"dtmf speech" if ask == "fixed" else "speech"}" language="{language}-IN" numDigits="1" '
-        f'timeout="7" speechTimeout="auto" actionOnEmptyResult="true" method="POST" action={action}>{spoken}</Gather></Response>'
+        f'timeout="7" speechTimeout="auto" actionOnEmptyResult="true" method="POST" action={action}>{said}</Gather></Response>'
     )
 
 
