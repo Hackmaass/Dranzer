@@ -34,6 +34,8 @@ FROM_GITHUB = [
     "SUPERVISOR_EMAILS",
     "WHATSAPP_GATEWAY_SECRET",
     "EMAIL_INTAKE_TO",
+    "TEXTBEE_API_KEY",
+    "TEXTBEE_WEBHOOK_SECRET",
 ]
 # Some values are told apart by how they begin.
 MADE_UP = {

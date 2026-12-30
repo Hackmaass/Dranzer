@@ -48,7 +48,7 @@ def can_whatsapp(cfg: Settings) -> bool:
 
 
 def can_sms(cfg: Settings) -> bool:
-    return bool(cfg.twilio_account_sid and cfg.twilio_auth_token and cfg.twilio_from_number)
+    return bool(cfg.textbee_api_key.strip()) or bool(cfg.twilio_account_sid and cfg.twilio_auth_token and cfg.twilio_from_number)
 
 
 def can_mail(cfg: Settings) -> bool:
@@ -74,6 +74,24 @@ def _twilio(cfg: Settings, channel: str, phone: str, text: str) -> str:
     except httpx.HTTPError:
         return UNKNOWN
     return SENT if answer.is_success else f"LIVE_FALLBACK_{answer.status_code}" if answer.is_client_error else UNKNOWN
+
+
+def _textbee(cfg: Settings, phone: str, text: str) -> str:
+    """An own Android phone sends it with its SIM (https://textbee.dev/docs/sending-sms). Success means: the phone was told."""
+    try:
+        answer = httpx.post(
+            "https://api.textbee.dev/api/v1/gateway/send-sms", headers={"x-api-key": cfg.textbee_api_key.strip()},
+            json={"recipients": [normalize_e164_phone(phone)], "message": text}, timeout=10.0,
+        )
+    except (httpx.ConnectError, httpx.ConnectTimeout):
+        return FAILED
+    except httpx.HTTPError:
+        return UNKNOWN
+    return SENT if answer.is_success else f"LIVE_FALLBACK_{answer.status_code}" if answer.is_client_error else UNKNOWN
+
+
+def _sms(cfg: Settings, phone: str, text: str) -> str:
+    return _textbee(cfg, phone, text) if cfg.textbee_api_key.strip() else _twilio(cfg, SMS, phone, text)
 
 
 def _mail(cfg: Settings, to: str, subject: str, text: str, key: str, headers: dict[str, str] | None = None) -> str:
@@ -116,9 +134,10 @@ def _send(
 
 def _deliver(repo: DatabaseRepository, cfg: Settings, row_id: str, channel: str, to: str, subject: str, text: str, key: str) -> None:
     try:
-        outcome = _mail(cfg, to, subject, text, key) if channel == MAIL else _twilio(cfg, channel, to, text)
+        outcome = (
+            _mail(cfg, to, subject, text, key) if channel == MAIL else _sms(cfg, to, text) if channel == SMS else _twilio(cfg, channel, to, text))
         if channel == WHATSAPP and outcome.startswith("LIVE_FALLBACK_4") and can_sms(cfg):
-            outcome = _twilio(cfg, SMS, to, text)  # WhatsApp said no, so nothing arrived there.
+            outcome = _sms(cfg, to, text)  # WhatsApp said no, so nothing arrived there.
     except Exception as exc:
         logger.error("A message could not be sent (%s)", type(exc).__name__)
         outcome = UNKNOWN

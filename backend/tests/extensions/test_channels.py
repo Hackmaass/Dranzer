@@ -4,15 +4,20 @@ from __future__ import annotations
 
 import base64
 from email.message import EmailMessage
+import hashlib
+import hmac
 import io
+import json
 import re
 import threading
+import time
 
+import httpx
 from PIL import Image
 import pytest
 
 from app.extensions import channels, messages, store
-from app.extensions.channels import mail, router
+from app.extensions.channels import calls, mail, router
 from app.security import OfficerLoginRateLimiter, twilio_signature
 from tests.extensions.test_escalation import resolve
 
@@ -180,6 +185,50 @@ def test_an_sms_is_answered_by_sms(client, live):
     assert [(s[0], s[1]) for s in live] == [(messages.SMS, PHONE)]
 
 
+def textbee(client, sender=PHONE, text=PROBLEM, id="sms-1", secret="s" * 24, age=0, event="MESSAGE_RECEIVED"):
+    body = json.dumps({"webhookEvent": event, "smsId": id, "sender": sender, "message": text, "deviceId": "d"})
+    at = str(int(time.time()) - age)
+    signed = hmac.new(secret.encode(), f"{at}.{body}".encode(), hashlib.sha256).hexdigest()
+    answer = client.post(f"{BASE}/textbee", content=body, headers={"X-Textbee-Signature": f"t={at},v1={signed}"})
+    channels.finish()
+    return answer.status_code
+
+
+@pytest.fixture()
+def bee(settings, live, monkeypatch):
+    settings.textbee_api_key, settings.textbee_webhook_secret = "key", "s" * 24
+    sent = []
+    monkeypatch.setattr(messages.httpx, "post", lambda url, **request: sent.append((url, request)) or httpx.Response(201))
+    return sent
+
+
+def test_an_sms_on_our_own_phone_is_answered_from_there(client, bee, live):
+    assert textbee(client) == 200 == textbee(client)
+    assert len(bee) == 1 and live == [], "once, and not through Twilio"
+    url, request = bee[0]
+    assert url.startswith("https://api.textbee.dev/") and request["headers"] == {"x-api-key": "key"}
+    assert request["json"]["recipients"] == [PHONE] and request["json"]["message"].startswith(channels.WELCOME)
+
+
+def test_a_long_list_stays_out_of_an_sms():
+    raw = {"text": "Which taluka?", "buttons": [{"id": str(n), "label": f"T{n}"} for n in range(16)]}
+    assert channels.written(raw, "en", "sms") == "Which taluka?" and "16. T15" in channels.written(raw, "en", "whatsapp")
+
+
+def test_private_sms_on_our_phone_are_left_alone(client, repo, bee):
+    for n, sender in enumerate(("AD-HDFCBK", "+919800000009", "56161", "")):
+        assert textbee(client, sender=sender, id=f"p{n}") == 200
+    assert textbee(client, event="MESSAGE_SENT") == 200
+    assert bee == [] and store.find(repo, router.TEXTBEE) == [] and store.find(repo, channels.PERSON) == []
+
+
+def test_only_textbee_gets_in(client, settings, bee):
+    assert textbee(client, secret="w" * 24) == 401 and textbee(client, age=400) == 401
+    assert client.post(f"{BASE}/textbee", content=b"{}").status_code == 401
+    settings.textbee_webhook_secret = ""
+    assert textbee(client, secret="") == 401 and bee == []
+
+
 def test_only_the_agreed_numbers_get_messages(client, repo, settings, officer_headers, live):
     settings.test_contacts = "+919800000009"
     twilio(client, "/sms", From=PHONE, Body=PROBLEM, MessageSid="SM123")
@@ -223,11 +272,79 @@ def test_a_slow_answer_keeps_the_caller_on_the_line(client, live, monkeypatch):
     go = threading.Event()
     monkeypatch.setattr(router, "_PATIENCE", 0.05)
     monkeypatch.setattr(router, "receive", lambda *_: go.wait(5) and channels.Reply("Here it is", "en"))
+
     xml = twilio(client, "/call/turn?language=en&turn=1", CallSid="CA999", From=PHONE, SpeechResult="water").text
     assert "<Redirect" in xml and "wait=1" in xml
     go.set()
     monkeypatch.setattr(router, "_PATIENCE", 5)
     assert "Here it is" in twilio(client, "/call/turn?language=en&turn=1&wait=1", CallSid="CA999", From=PHONE).text
+
+
+@pytest.fixture()
+def rings(monkeypatch):
+    """Twilio takes every call, unless ``answer`` says otherwise."""
+    class Twilio:
+        calls, answer = [], httpx.Response(201, json={"sid": "CA1"})
+
+        def post(self, url, data, **_):
+            self.calls.append(data)
+            return self.answer
+
+    twilio_api = Twilio()
+    twilio_api.calls = []
+    monkeypatch.setattr(calls.httpx, "post", twilio_api.post)
+    monkeypatch.setattr(calls, "_often", OfficerLoginRateLimiter(max_attempts=2))
+    return twilio_api
+
+
+def pick_up(client, rings, sid="CA777"):
+    path = rings.calls[-1]["Url"].split(BASE)[1]
+    return twilio(client, path, CallSid=sid, From="+15550001111").text
+
+
+def test_whatsapp_asks_for_a_call_and_the_complaint_is_finished_there(client, repo, live, rings):
+    assert calls.HINT["en"] in write(client, 1, PROBLEM)
+    assert write(client, 2, "Call me!") == calls.RINGING["en"] == write(client, 2, "Call me!")
+    assert len(rings.calls) == 1 and rings.calls[0]["To"] == PHONE, "the same message never rings twice"
+    xml = pick_up(client, rings)
+    assert calls.START["en"] not in xml and "go on with your complaint" in xml, "it does not begin anew"
+    for _ in range(7):
+        if "Yes, register it: press 1" in xml:
+            break
+        path = re.search(r'action="([^"]+)"', xml)[1].replace("&amp;", "&").split(BASE)[1]
+        xml = twilio(client, path, CallSid="CA777", From="+15550001111", SpeechResult="I don't know").text
+    path = re.search(r'action="([^"]+)"', xml)[1].replace("&amp;", "&").split(BASE)[1]
+    xml = twilio(client, path, CallSid="CA777", From="+15550001111", Digits="1").text
+    assert "G R V" in xml
+    case = next(iter(repo.list_grievances()))
+    assert repo.get_citizen_vault(str(case["vault_id"]))["phone"] == PHONE, "the person's own account, not a caller's"
+    waiting = outbox(client)
+    assert [m["phone"] for m in waiting] == [PHONE] and case["grievance_id"] in waiting[0]["text"]
+
+
+def test_a_call_without_a_complaint_begins_with_the_question(client, live, rings):
+    write(client, 1, "मराठी")
+    assert write(client, 2, "कॉल करा") == calls.RINGING["mr"]
+    assert "काय अडचण आहे" in pick_up(client, rings)
+
+
+def test_nobody_is_told_that_it_rings_when_it_does_not(client, settings, live, rings):
+    write(client, 1, "English")
+    rings.answer = httpx.Response(400, json={"code": 21219})
+    assert write(client, 2, "call") == calls.NO_CALL["en"]
+    settings.test_contacts = "+919800000009"
+    assert write(client, 3, "call") == calls.NO_CALL["en"] and calls.HINT["en"] not in write(client, 4, "hello")
+    settings.test_contacts, settings.notification_mode = PHONE, "mock"
+    assert write(client, 5, "call") == calls.NO_CALL["en"] and len(rings.calls) == 1
+
+
+def test_calls_are_limited_and_only_a_plain_wish_counts(client, live, rings):
+    write(client, 0, "English")
+    assert [write(client, n, "call") for n in (1, 2, 3)] == [calls.RINGING["en"]] * 2 + [calls.NO_CALL["en"]]
+    for text in ("call", "Please call me", "कॉल", "मला फोन करा", "मुझे कॉल करो"):
+        assert calls.is_asked(text), text
+    for text in ("the call centre does not answer", "फोन लागत नाही", "phone lines are cut in our village"):
+        assert not calls.is_asked(text), text
 
 
 # ------------------------------------------------------------------ mail

@@ -141,6 +141,9 @@ class Settings(BaseSettings):
 
     # Messages that come in (``extensions/channels``). The WhatsApp gateway proves with this secret who it is.
     whatsapp_gateway_secret: str = ""
+    # SMS through an own Android phone (textbee.dev). With the key, SMS goes out there and not through Twilio.
+    textbee_api_key: str = ""
+    textbee_webhook_secret: str = ""
     # Mail to this address of the Gmail account becomes a complaint, for example name+takrar@gmail.com. Empty: no mail is read.
     email_intake_to: str = ""
 
