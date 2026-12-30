@@ -524,6 +524,32 @@
     padding-bottom: 0.25rem;
   }
 
+  /* The guided demo: one thin line above the dashboard, and the dashboard begins below it. */
+  .switch {
+    --line: 3rem;
+    position: relative;
+    z-index: 1060;
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    height: var(--line);
+    padding-inline: 0.75rem;
+    border-bottom: 1px solid rgb(8 32 24 / 0.12);
+    background: var(--color-white);
+    font-size: 0.9375rem;
+  }
+  .switch p { margin-right: auto; }
+  .switch .btn { min-height: 2.25rem; padding-block: 0.25rem; white-space: nowrap; }
+  .switch .btn[data-turn] { border-color: var(--color-amber-400); background: var(--color-amber-400); }
+  @media (pointer: coarse) {
+    .switch .btn { min-height: 2.75rem; }
+  }
+  @media (width >= 64rem) {
+    .switch { position: fixed; inset: 0 0 auto; padding-inline: 1.25rem; }
+    .switched .shell { --bar: 4.25rem; }
+    .switched .shell .bar { top: 3rem; }
+  }
+
   /* The first page: what stands how, what comes next, where it is, and when it is due. */
   .board {
     display: grid;

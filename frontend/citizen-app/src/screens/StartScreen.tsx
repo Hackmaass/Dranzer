@@ -8,10 +8,13 @@ import { Button, Notice } from "../components/ui";
 import { useKeyboardOpen } from "../components/useKeyboardOpen";
 import { useCitizenAuth } from "../context/CitizenAuthContext";
 import { errorText, TRANSLATIONS, type AppLanguage } from "../i18n/translations";
-import { Landing } from "../vishnupuri/Landing";
+import { FILLED, GUIDED } from "../guided";
+import { Plain } from "../landing/Plain";
+import { Landing as FrontPage } from "../vishnupuri/Landing";
 import { Inside, color, ui } from "../theme";
 
-const web = Platform.OS === "web";
+const web = Platform.OS === "web" && !GUIDED;
+const Landing = GUIDED ? Plain : FrontPage;
 
 /** Language, name and number, or no number at all. A code is asked only when the server has sent one. */
 export function StartScreen({
@@ -27,9 +30,9 @@ export function StartScreen({
 }) {
   const auth = useCitizenAuth();
   const t = TRANSLATIONS[language];
-  const [phone, setPhone] = useState("");
-  const [name, setName] = useState("");
-  const [code, setCode] = useState("");
+  const [phone, setPhone] = useState(FILLED.phone);
+  const [name, setName] = useState(FILLED.name);
+  const [code, setCode] = useState(FILLED.code);
   const pending = auth.otpPendingPhone;
   const typing = useKeyboardOpen(); // Then the hints make room for the fields and both buttons.
   const { error, clearError, resetOtpFlow } = auth;
@@ -151,10 +154,13 @@ export function StartScreen({
           )}
           {error ? <Notice tone="attention">{errorText(error, language)}</Notice> : null}
           <Button kind="primary" label={auth.loading ? t.wait : t.go} busy={auth.loading} disabled={!ready} onPress={submit} />
-          <View style={styles.or}>
-            <Button label={t.anonymous} disabled={auth.loading} onPress={() => void auth.signInAnonymous()} />
-            {typing ? null : <Text style={ui.small}>{web ? `${t.anonymousNote} ${t.anonymousNoteComputer}` : t.anonymousNote}</Text>}
-          </View>
+          {/* A complaint without a number is protected, and then one office works on it alone. */}
+          {GUIDED ? null : (
+            <View style={styles.or}>
+              <Button label={t.anonymous} disabled={auth.loading} onPress={() => void auth.signInAnonymous()} />
+              {typing ? null : <Text style={ui.small}>{web ? `${t.anonymousNote} ${t.anonymousNoteComputer}` : t.anonymousNote}</Text>}
+            </View>
+          )}
           {__DEV__ && !web ? (
             <View>
               <Text style={ui.small}>{t.serverAddress}</Text>

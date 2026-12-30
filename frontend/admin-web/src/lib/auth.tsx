@@ -9,8 +9,11 @@ import {
   type ReactNode,
 } from "react";
 import { api, registerUnauthorizedHandler, type Officer, type RoleChoice } from "./api";
+import { GUIDED } from "./guided";
 
-const STORAGE_KEY = "takrarsathi_officer_session";
+const STORAGE_KEY = GUIDED ? "takrarsathi_guided_session" : "takrarsathi_officer_session";
+/** The guided demo lasts as long as its tab. */
+const STORE = GUIDED ? sessionStorage : localStorage;
 
 interface Session {
   /** A random number. Who it belongs to and what they may do is known only to the server. */
@@ -20,7 +23,7 @@ interface Session {
 
 function readSession(): Session | null {
   try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null") as Session | null;
+    const saved = JSON.parse(STORE.getItem(STORAGE_KEY) ?? "null") as Session | null;
     return saved?.token && Array.isArray(saved.officer?.may) ? saved : null;
   } catch {
     return null;
@@ -29,8 +32,8 @@ function readSession(): Session | null {
 
 function keepSession(session: Session | null) {
   localStorage.removeItem("nivaran_officer_token"); // The old sign-in with one passcode for everybody.
-  if (session) localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
-  else localStorage.removeItem(STORAGE_KEY);
+  if (session) STORE.setItem(STORAGE_KEY, JSON.stringify(session));
+  else STORE.removeItem(STORAGE_KEY);
 }
 
 interface AuthState {

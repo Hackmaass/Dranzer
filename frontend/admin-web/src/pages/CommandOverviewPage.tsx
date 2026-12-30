@@ -4,6 +4,7 @@ import { DistrictCharts } from "../components/DistrictCharts";
 import { DistrictMap } from "../components/DistrictMap";
 import { NextUp } from "../components/NextUp";
 import { api, type Category, type CommandAnalytics, type Department, type Grievance } from "../lib/api";
+import { GUIDED } from "../lib/guided";
 import type { AdminTab } from "../lib/pages";
 import { isAutoRouted, isDone, isLate, isOverdue, needsOfficerDecision } from "../lib/plainEnglish";
 
@@ -110,9 +111,11 @@ export function CommandOverviewPage({
       {!loading && queue.length === 0 && (
         <section className="first-run">
           <p>When a citizen files a complaint, it appears here straight away. Until then the numbers below are the past records.</p>
-          <button type="button" className="btn btn-primary min-h-12" disabled={runningDemo} onClick={onRunDemo}>
-            {runningDemo ? "Creating demo cases" : "Create demo cases"}
-          </button>
+          {!GUIDED && (
+            <button type="button" className="btn btn-primary min-h-12" disabled={runningDemo} onClick={onRunDemo}>
+              {runningDemo ? "Creating demo cases" : "Create demo cases"}
+            </button>
+          )}
         </section>
       )}
 

@@ -94,6 +94,10 @@ export function SlaAlertsPage({
     await load();
   };
 
+  // "#/sla/GRV-2026-0001" opens the tasks of this case at once.
+  const wanted = window.location.hash.split("/")[2];
+  const showWanted = useCallback((row: HTMLLIElement | null) => row?.scrollIntoView({ block: "center" }), []);
+
   if (!data && !failed) return <PageSkeleton />;
   if (!data) return <LoadFailed title="Delays" what="The delays" onRetry={() => void load()} />;
 
@@ -162,8 +166,8 @@ export function SlaAlertsPage({
               {taskCases.map((id) => {
                 const mine = data.tasks!.filter((task) => task.grievance_id === id);
                 return (
-                  <li key={id} className="py-3 first:pt-0">
-                    <details>
+                  <li key={id} className="py-3 first:pt-0" ref={id === wanted ? showWanted : undefined}>
+                    <details open={id === wanted || undefined}>
                       <summary className="flex min-h-11 cursor-pointer flex-wrap items-center gap-x-4">
                         <span className="font-semibold underline underline-offset-4">{id}</span>
                         <span>{mine.map((task) => `${task.title ?? "Protected task"} (${task.late ? "late" : taskWord[task.status].toLowerCase()}, due ${formatDay(task.due_at)})`).join("; ")}</span>

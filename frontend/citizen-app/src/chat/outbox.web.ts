@@ -1,12 +1,13 @@
 import { blobToBase64 } from "../api/client";
 import { browserStore } from "../context/sessionStore";
+import { GUIDED } from "../guided";
 import type { Unsent } from "./outbox";
 
 /**
  * Unsent messages in a browser. IndexedDB has room for photos and voices, but it stays after the page is closed. So they are
  * encrypted, and the key lives where the session lives: on a phone it stays, on a computer it is gone with the tab.
  */
-const KEY = "takrarsathi.outbox";
+const KEY = GUIDED ? "takrarsathi.guided.outbox" : "takrarsathi.outbox";
 const STORE = "unsent";
 const DAY = 86_400_000;
 

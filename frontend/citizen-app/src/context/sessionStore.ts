@@ -1,5 +1,6 @@
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
+import { GUIDED } from "../guided";
 
 export interface SavedSession {
   baseUrl: string;
@@ -9,7 +10,7 @@ export interface SavedSession {
   phone: string;
 }
 
-const KEY = "takrarsathi.session";
+const KEY = GUIDED ? "takrarsathi.guided.session" : "takrarsathi.session";
 
 /** In a phone's browser the session stays. On a computer it lasts for this tab only, so a shared computer forgets it. */
 export const browserStore = () => (window.matchMedia("(pointer: coarse)").matches ? window.localStorage : window.sessionStorage);

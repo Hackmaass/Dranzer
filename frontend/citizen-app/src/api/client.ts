@@ -1,5 +1,6 @@
 import type { District } from "../i18n/translations";
 import { Platform } from "react-native";
+import { GUIDED } from "../guided";
 import { photoPart } from "./photoPart";
 
 export const PRODUCTION_COMMAND_CENTRE_URL = "https://nivaran.3.105.246.159.sslip.io";
@@ -7,8 +8,9 @@ export const PRODUCTION_COMMAND_CENTRE_URL = "https://nivaran.3.105.246.159.ssli
 export function getDefaultApiBaseUrl(): string {
   const envUrl = process.env.EXPO_PUBLIC_API_URL?.trim();
   // The website passes /api on to the server itself, so the browser needs no other address.
-  if (envUrl === "same-origin") return window.location.origin;
-  if (envUrl) return envUrl;
+  const guided = GUIDED ? "/api/demo" : "";
+  if (envUrl === "same-origin") return `${window.location.origin}${guided}`;
+  if (envUrl) return `${envUrl}${guided}`;
   return PRODUCTION_COMMAND_CENTRE_URL;
 }
 

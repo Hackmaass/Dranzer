@@ -13,6 +13,7 @@ import {
   type Officer,
 } from "./lib/api";
 import { AuthProvider, useAuth } from "./lib/auth";
+import { GUIDED } from "./lib/guided";
 import { pagesOf, TAB_TITLES, type AdminTab } from "./lib/pages";
 import { useWide } from "./lib/wide";
 import { exportQueueBriefCsv, isLate, needsOfficerDecision } from "./lib/plainEnglish";
@@ -42,6 +43,8 @@ const OutreachHubPage = lazy(() => import("./pages/OutreachHubPage").then((m) =>
 const ProofPage = lazy(() => import("./pages/ProofPage").then((m) => ({ default: m.ProofPage })));
 const RulesPage = lazy(() => import("./pages/RulesPage").then((m) => ({ default: m.RulesPage })));
 const SlaAlertsPage = lazy(() => import("./pages/SlaAlertsPage").then((m) => ({ default: m.SlaAlertsPage })));
+
+const Guided = lazy(() => import("./pages/GuidedPage").then((m) => ({ default: m.Guided })));
 
 /** Every page and case has an address, so refresh, Back and shared links work. */
 function readRoute(): { tab: AdminTab; ticketId: string | null } {
@@ -559,7 +562,7 @@ function Entrance() {
 export default function App() {
   return (
     <AuthProvider>
-      <Entrance />
+      {GUIDED ? <Guided><Entrance /></Guided> : <Entrance />}
     </AuthProvider>
   );
 }

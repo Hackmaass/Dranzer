@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, citizenApi, type ChatBody, type ChatMessage, type ChatTurn, type ErrorKind } from "../api/client";
 import { useCitizenAuth } from "../context/CitizenAuthContext";
 import type { AppLanguage } from "../i18n/translations";
+import { GUIDED } from "../guided";
 import { dropUnsent, forgetUnsent, readUnsent, saveUnsent } from "./outbox";
 import type { VoiceClip } from "./recorder";
 
@@ -29,7 +30,7 @@ export interface Outgoing extends Saying {
 }
 
 const newId = () => `m-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
-const REFRESH_MS = 20_000;
+const REFRESH_MS = GUIDED ? 2_000 : 20_000; // With the office on a screen beside the phone, nobody wants to wait.
 
 async function whereAmI(): Promise<Partial<ChatBody>> {
   try {
