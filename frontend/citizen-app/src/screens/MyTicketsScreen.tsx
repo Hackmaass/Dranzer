@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { BackHandler, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { citizenApi, type CategoryItem, type CitizenGrievance, type OpenQuestion } from "../api/client";
 import { Icon } from "../components/Icon";
 import { Stone } from "../components/Milestone";
@@ -28,7 +28,8 @@ interface MyTicketsScreenProps {
   questions: OpenQuestion[];
   /** The number of the complaint that is open. */
   selected: string | null;
-  onSelect: (id: string | null) => void;
+  onSelect: (id: string) => void;
+  onBack: () => void;
   /** Absent when the chat stands beside the list. */
   onNew?: () => void;
   /** On a wide screen: the head of the black column in which the list then stands. An open complaint stands beside it. */
@@ -55,7 +56,7 @@ function StageTag({ stage, label }: { stage: Stage; label: string }) {
   );
 }
 
-export function MyTicketsScreen({ active, language, categories, news, questions, selected, onSelect, onNew, column }: MyTicketsScreenProps) {
+export function MyTicketsScreen({ active, language, categories, news, questions, selected, onSelect, onBack, onNew, column }: MyTicketsScreenProps) {
   const { baseUrl, getSessionId, isSessionCurrent, getActiveToken } = useCitizenAuth();
   const t = TRANSLATIONS[language];
   const [tickets, setTickets] = useState<CitizenGrievance[] | null>(null);
@@ -85,15 +86,6 @@ export function MyTicketsScreen({ active, language, categories, news, questions,
     return () => clearInterval(timer);
   }, [active, load, news]);
 
-  useEffect(() => {
-    if (!active || !selected) return;
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-      onSelect(null);
-      return true;
-    });
-    return () => sub.remove();
-  }, [active, selected, onSelect]);
-
   /** The two lists load at different moments. A question about a complaint that has moved on is not shown. */
   const questionOf = (item: CitizenGrievance) => {
     const found = questions.find((q) => q.grievance_id === item.grievance_id);
@@ -111,7 +103,7 @@ export function MyTicketsScreen({ active, language, categories, news, questions,
         language={language}
         categories={categories}
         question={questionOf(open)}
-        onBack={() => onSelect(null)}
+        onBack={onBack}
         onChanged={(updated) =>
           setTickets((all) => all?.map((i) => (i.grievance_id === updated.grievance_id ? updated : i)) ?? all)
         }
@@ -257,7 +249,7 @@ export function MyTicketsScreen({ active, language, categories, news, questions,
         <View style={styles.fill}>
           {detail ?? (
             <View style={styles.coming}>
-              <Button kind="quiet" label={t.back} onPress={() => onSelect(null)} />
+              <Button kind="quiet" label={t.back} onPress={onBack} />
               <Skeleton height={180} />
             </View>
           )}

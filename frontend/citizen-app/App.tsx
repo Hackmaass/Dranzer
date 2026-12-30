@@ -1,9 +1,10 @@
 import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useEffect, useState } from "react";
-import { BackHandler, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View, type LayoutChangeEvent } from "react-native";
+import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View, type LayoutChangeEvent } from "react-native";
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { citizenApi, watchConnection, type CategoryItem, type OpenQuestion } from "./src/api/client";
 import { useChat } from "./src/chat/useChat";
+import { BackButton, useBack } from "./src/components/Back";
 import { Brand } from "./src/components/Brand";
 import { Icon } from "./src/components/Icon";
 import { LanguageSelector } from "./src/components/LanguageSelector";
@@ -55,8 +56,8 @@ function CitizenShell() {
   }, [baseUrl]);
 
   useEffect(() => {
-    void connect();
-  }, [connect]);
+    if (!offline && !categories.length) void connect(); // At the start, and as soon as the internet is back.
+  }, [offline, categories.length, connect]);
 
   useEffect(() => {
     if (!offline && categories.length) return; // Opened without internet, the names of the types still have to come.
@@ -89,6 +90,7 @@ function Home({
   const { baseUrl, getActiveToken } = useCitizenAuth();
   const [list, setList] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
+  const [fromChat, setFromChat] = useState(false); // Where the open complaint was opened. Back returns there.
   const [menu, setMenu] = useState(false);
   const [top, setTop] = useState(0); // How far below the top of the screen the chat begins. The keyboard is measured from there.
   const { width } = useWindowDimensions();
@@ -122,14 +124,12 @@ function Home({
     </Pressable>
   );
 
-  useEffect(() => {
-    if (!list || selected) return;
-    const back = BackHandler.addEventListener("hardwareBackPress", () => {
-      setList(false);
-      return true;
-    });
-    return () => back.remove();
-  }, [list, selected]);
+  /** From a complaint to where it was opened, from the list to the chat. In the chat the phone's Back key leaves the app. */
+  const goBack = () => {
+    if (!selected || fromChat) setList(false);
+    setSelected(null);
+  };
+  useBack(wide ? selected !== null : list, goBack);
 
   return (
     <Inside.Provider value>
@@ -137,9 +137,13 @@ function Home({
       <StatusBar style="dark" />
         {wide ? null : <View style={styles.plate}>
           {/* The chat has no title of its own, so the name is the title. */}
-          <View style={styles.name} {...(!list ? { role: "heading" as const, "aria-level": 1 } : null)}>
-            <Brand language={language} place={districtName(language)} small={width < 640} />
-          </View>
+          {list ? (
+            <BackButton label={t.back} onPress={goBack} />
+          ) : (
+            <View style={styles.name} role="heading" aria-level={1}>
+              <Brand language={language} place={districtName(language)} small={width < 640} />
+            </View>
+          )}
           <HeaderTabs
               open={list ? 1 : 0}
               tabs={[
@@ -172,6 +176,7 @@ function Home({
               categories={categories}
               onOpenCase={(id) => {
                 setSelected(id);
+                setFromChat(true);
                 setList(!wide);
               }}
             />
@@ -185,7 +190,11 @@ function Home({
                 news={chat.messages?.length}
                 questions={questions}
                 selected={selected}
-                onSelect={setSelected}
+                onSelect={(id) => {
+                  setSelected(id);
+                  setFromChat(false);
+                }}
+                onBack={goBack}
                 onNew={wide ? undefined : () => setList(false)}
                 column={
                   wide ? (
@@ -280,7 +289,7 @@ function Menu({
   };
 
   return (
-    <Modal transparent statusBarTranslucent navigationBarTranslucent animationType="fade" onRequestClose={onClose}>
+    <Modal transparent statusBarTranslucent navigationBarTranslucent animationType="fade" onRequestClose={asking ? () => setAsking(null) : onClose}>
       <Pressable accessibilityLabel={t.cancel} onPress={onClose} style={styles.shade} />
       <Arrive y={320} style={[styles.sheet, { paddingBottom: 20 + bottom }]}>
         {asking ? (
@@ -295,7 +304,7 @@ function Menu({
             <Button label={t.logOut} onPress={logOut} />
           </>
         )}
-        <Button kind="quiet" label={t.cancel} onPress={onClose} />
+        <Button kind="quiet" label={asking ? t.back : t.cancel} onPress={asking ? () => setAsking(null) : onClose} />
       </Arrive>
     </Modal>
   );

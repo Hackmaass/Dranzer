@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Linking, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { citizenApi, type CategoryItem, type CitizenGrievance, type OpenQuestion } from "../api/client";
 import { AuthenticatedTicketImage } from "../components/AuthenticatedTicketImage";
+import { useBack } from "../components/Back";
 import { ListenButton } from "../components/ListenButton";
 import { Steps, Stone, stoneWords } from "../components/Milestone";
 import { Band } from "../components/Plate";
@@ -39,6 +40,8 @@ export function TicketDetailScreen({ ticket, language, categories, question, onB
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<"needReason" | Error | null>(null);
   const [done, setDone] = useState<"thanks" | "reopened" | null>(null);
+
+  useBack(reopening, () => setReopening(false));
 
   const stage = stageOf(ticket.status);
   const answered = ticket.resolution_actor === "AI_SYSTEM";
@@ -89,7 +92,8 @@ export function TicketDetailScreen({ ticket, language, categories, question, onB
   return (
     <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={[styles.page, wide && styles.pageWide]}>
       <Band turn={turn} width={wide ? 1160 : 640}>
-        <Button kind="quiet" onDark={!turn} label={t.back} onPress={onBack} style={styles.back} />
+        {/* On a phone the arrow at the top of the screen goes back. */}
+        {wide ? <Button kind="quiet" onDark={!turn} label={t.back} onPress={onBack} style={styles.back} /> : null}
         <View style={styles.title}>
           <View style={styles.rim}>
             <Stone stage={stage} due={ticket.due_at} t={t} />

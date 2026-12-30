@@ -1,8 +1,9 @@
 import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { BackHandler, Keyboard, Platform, StyleSheet, Text, TextInput, View, type LayoutChangeEvent } from "react-native";
+import { Keyboard, Platform, StyleSheet, Text, TextInput, View, type LayoutChangeEvent } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ApiError, type CategoryItem } from "../api/client";
+import { useBack } from "../components/Back";
 import { LanguageSelector } from "../components/LanguageSelector";
 import { Button, Notice } from "../components/ui";
 import { useKeyboardOpen } from "../components/useKeyboardOpen";
@@ -59,14 +60,7 @@ export function StartScreen({
   }, [resetOtpFlow]);
 
   // The phone's Back button goes from the code to the number. Without this it closes the app.
-  useEffect(() => {
-    if (!pending) return;
-    const back = BackHandler.addEventListener("hardwareBackPress", () => {
-      changeNumber();
-      return true;
-    });
-    return () => back.remove();
-  }, [pending, changeNumber]);
+  useBack(Boolean(pending), changeNumber);
 
   const ready = pending ? code.trim().length >= 4 : phone.replace(/\D/g, "").length >= 10;
   const submit = () => {
@@ -78,7 +72,7 @@ export function StartScreen({
   return (
     <SafeAreaView edges={web ? undefined : ["top", "left", "right"]} style={styles.frame}>
       <StatusBar style={web ? "light" : "dark"} />
-      <Landing language={language} onChangeLanguage={onChangeLanguage} categories={categories} typingAt={places[field]}>
+      <Landing language={language} onChangeLanguage={onChangeLanguage} categories={categories} typingAt={places[field]} onBack={pending ? changeNumber : undefined}>
         <Inside.Provider value>
         <View style={styles.form}>
           {web ? null : <LanguageSelector value={language} onChange={onChangeLanguage} />}

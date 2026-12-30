@@ -32,31 +32,31 @@ const WORDS = {
     menu: "मेनू", logOut: "लॉग आउट", deleted: /तर तो पुसला जाईल/,
     saved: /हे इथे जपून ठेवलं आहे/, reminder: "अजून तुमच्या उत्तराची वाट", remindedOn: /शेवटची आठवण/,
     language: "मराठी", name: "तुमचं नाव (हवं तर)", phone: "मोबाईल नंबर", go: "पुढे जा", type: "इथे लिहा", send: "पाठवा",
-    list: "माझ्या तक्रारी", back: "चॅटवर परत", landmark: "हनुमान मंदिराच्या मागे", noNet: "इंटरनेट नाही", closed: "बंद",
+    list: "माझ्या तक्रारी", back: "चॅटवर परत", arrow: "मागे", more: "अधिक पाहा", landmark: "हनुमान मंदिराच्या मागे", noNet: "इंटरनेट नाही", closed: "बंद",
     problem: "आमच्या गावात शाळेजवळचे रस्त्यावरचे दिवे बंद आहेत", place: "तरोडा गाव, नांदेड", since: "चार दिवस झाले",
     status: "माझ्या तक्रारीचं काय झालं?", speak: "बोलून सांगा", talk: "माझ्याशी बोला", stopTalk: "बोलणं थांबवा", photo: "फोटो",
     tile: "रस्त्यावरचा दिवा बंद", daysLeft: "दिवस बाकी",
     elsewhere: "नाही, दुसरीकडे आहे", yes: "हो, बरोबर आहे, नोंदवा", taluka: "नांदेड तालुका",
     question: "रस्त्यावरचे खड्डे कोणता विभाग बघतो?", answer: "सार्वजनिक बांधकाम विभाग",
-    realQuestion: "पाण्याची तक्रार कोणता विभाग बघतो?", realAnswer: "पाणीपुरवठा विभाग", moment: "एक मिनिट हं, बघते.",
+    realQuestion: "पाण्याची तक्रार कोणता विभाग बघतो?", realAnswer: "पाणीपुरवठा विभाग", moment: "एक मिनिट हं, बघतो.",
   },
   hi: {
     menu: "मेनू", logOut: "लॉग आउट", deleted: /तो वह मिट जाएगा/,
     saved: /यह यहाँ सुरक्षित रखा है/, reminder: "अब भी आपके जवाब का इंतज़ार", remindedOn: /पिछली बार याद दिलाया/,
     language: "हिन्दी", name: "आपका नाम (चाहें तो)", phone: "मोबाइल नंबर", go: "आगे बढ़ें", type: "यहाँ लिखें", send: "भेजें",
-    list: "मेरी शिकायतें", back: "चैट पर वापस", landmark: "हनुमान मंदिर के पीछे", noNet: "इंटरनेट नहीं है", closed: "बंद",
+    list: "मेरी शिकायतें", back: "चैट पर वापस", arrow: "पीछे", more: "और देखें", landmark: "हनुमान मंदिर के पीछे", noNet: "इंटरनेट नहीं है", closed: "बंद",
     problem: "स्कूल के पास सड़क की लाइट बंद है", place: "तरोडा गाँव, नांदेड", since: "चार दिन से",
     status: "मेरी शिकायत का क्या हुआ?", speak: "बोलकर बताइए", talk: "मुझसे बात करें", stopTalk: "बातचीत बंद करें", photo: "फ़ोटो",
     tile: "सड़क की लाइट बंद", daysLeft: "दिन बाकी",
     elsewhere: "नहीं, कहीं और है", yes: "हाँ, ठीक है, दर्ज कर दीजिए", taluka: "नांदेड तालुका",
     question: "सड़क के गड्ढे कौन सा विभाग देखता है?", answer: "लोक निर्माण विभाग",
-    realQuestion: "पानी की शिकायत कौन सा विभाग देखता है?", realAnswer: "जल आपूर्ति विभाग", moment: "एक मिनट, देखती हूँ।",
+    realQuestion: "पानी की शिकायत कौन सा विभाग देखता है?", realAnswer: "जल आपूर्ति विभाग", moment: "एक मिनट, देखता हूँ।",
   },
   en: {
     menu: "Menu", logOut: "Log out", deleted: /it is deleted/,
     saved: /This is saved here/, reminder: "still waiting for your answer", remindedOn: /Last reminder/,
     language: "English", name: "Your name (if you like)", phone: "Mobile number", go: "Continue", type: "Type here", send: "Send",
-    list: "My complaints", back: "Back to the chat", landmark: "Behind the Hanuman temple", noNet: "No internet", closed: "Closed",
+    list: "My complaints", back: "Back to the chat", arrow: "Back", more: "See more", landmark: "Behind the Hanuman temple", noNet: "No internet", closed: "Closed",
     problem: "The street lights near the school are off", place: "Taroda village, Nanded", since: "for four days",
     status: "What happened to my complaint?", speak: "Speak", talk: "Talk with me", stopTalk: "Stop talking", photo: "Photo",
     tile: "Street light off", daysLeft: "days left",
@@ -438,6 +438,23 @@ async function followAndClose(person) {
   await page.waitForTimeout(300);
   await person.fits("The list");
   await person.shot("10-my-complaints");
+  // The arrow goes one step back: to the list from a complaint of the list, and to the chat from a complaint of the chat.
+  const arrow = page.getByRole("button", { name: words.arrow, exact: true }), number = page.getByText(filed.grievance_id, { exact: true });
+  const heading = page.getByRole("heading", { name: words.list, exact: true });
+  await page.locator("[role=main]").getByRole("button").filter({ hasText: words.landmark }).first().click();
+  await heading.waitFor({ state: "detached" });
+  await person.shot("11-complaint");
+  check(!(await page.getByText("C009", { exact: true }).count()), "A code stands where the name of the problem belongs");
+  await arrow.click();
+  await heading.waitFor();
+  await arrow.click();
+  await page.getByLabel(words.type).waitFor();
+  check(!(await arrow.count()), "The chat has a Back arrow that leads nowhere");
+  await page.getByRole("button", { name: words.more, exact: true }).last().click();
+  await arrow.click();
+  await page.getByLabel(words.type).waitFor();
+  check(!(await heading.count()), "Back from a complaint of the chat went to the list");
+  check(await number.last().isVisible(), "The chat is not as it was");
   await page.reload();
   await page.getByText(words.status).first().waitFor(); // The conversation is still there.
   return `${filed.grievance_id} (${mine[0].category_id}, ${mine[0].broad_location_locality})`;

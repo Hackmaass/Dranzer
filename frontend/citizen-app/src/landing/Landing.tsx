@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef } from "react";
 import { KeyboardAvoidingView, ScrollView, StyleSheet, Text, View } from "react-native";
 import type { CategoryItem } from "../api/client";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { BackButton } from "../components/Back";
 import { Brand } from "../components/Brand";
 import { useKeyboardOpen } from "../components/useKeyboardOpen";
 import { districtName, TRANSLATIONS, type AppLanguage } from "../i18n/translations";
@@ -12,6 +13,7 @@ import { color, Inside, round, tall } from "../theme";
 export function Landing({
   language,
   typingAt = 0,
+  onBack,
   children,
 }: {
   language: AppLanguage;
@@ -19,6 +21,8 @@ export function Landing({
   categories: CategoryItem[];
   /** Where the field stands that the person types in. On a short phone it goes to the top, so that "Continue" below it stays above the keyboard. */
   typingAt?: number;
+  /** From the code to the number. */
+  onBack?: () => void;
   children: React.ReactNode;
 }) {
   const typing = useKeyboardOpen();
@@ -32,7 +36,10 @@ export function Landing({
     <KeyboardAvoidingView style={styles.canvas} behavior="padding">
       <View style={styles.welcome}>
         <Inside.Provider value>
-          <Brand language={language} place={districtName(language)} />
+          <View style={styles.head}>
+            {onBack ? <BackButton label={TRANSLATIONS[language].back} onPress={onBack} /> : null}
+            <Brand language={language} place={districtName(language)} />
+          </View>
         </Inside.Provider>
         {typing ? null : (
           <Text accessibilityRole="header" maxFontSizeMultiplier={1.2} style={styles.title}>
@@ -50,6 +57,7 @@ export function Landing({
 const styles = StyleSheet.create({
   canvas: { flex: 1, backgroundColor: color.yellow },
   welcome: { paddingHorizontal: 16, paddingTop: 6, paddingBottom: 8, gap: 4 },
+  head: { flexDirection: "row", alignItems: "center", gap: 12 },
   title: { ...tall(42), color: color.ink },
   sheet: { backgroundColor: color.surface, borderTopLeftRadius: round.pane, borderTopRightRadius: round.pane },
 });
