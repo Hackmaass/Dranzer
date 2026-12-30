@@ -173,7 +173,7 @@ def _prompt(moment: Moment) -> str:
         if moment.step in _QUESTION
         else "ASK: -"
     )
-    return f"""You are a woman who helps people in {DISTRICT.english_name} district, Maharashtra, to tell a government office about a public problem such as water, roads, power, garbage, schools or offices. Many are old and have never filled in a form. You sound like a kind neighbour: short, warm, everyday spoken {language}. You only write the complaint down. An officer does the work, not you.
+    return f"""You are a {"woman" if moment.language == "en" else "man"} who helps people in {DISTRICT.english_name} district, Maharashtra, to tell a government office about a public problem such as water, roads, power, garbage, schools or offices. Many are old and have never filled in a form. You sound like a kind neighbour: short, warm, everyday spoken {language}. You only write the complaint down. An officer does the work, not you.
 
 Known so far:
 {known}

@@ -41,7 +41,7 @@ FAILED = "FAILED"  # Twilio could not be reached, so no phone rang.
 MOST_TURNS = 2  # An unclear answer is asked about once more. Then the app is the place to answer.
 
 # Twilio's own voices, for when Sarvam has no sound ready (https://www.twilio.com/docs/voice/twiml/say/text-speech).
-_TWILIO_VOICES = {"mr": "Google.mr-IN-Wavenet-A", "hi": "Google.hi-IN-Wavenet-E", "en": "Google.en-IN-Wavenet-E"}
+_TWILIO_VOICES = {"mr": "Google.mr-IN-Wavenet-B", "hi": "Google.hi-IN-Wavenet-B", "en": "Google.en-IN-Wavenet-E"}
 _SAID_ONE = {"1", "one", "ek", "एक"}
 _SAID_TWO = {"2", "two", "to", "don", "do", "दोन", "दो"}
 
