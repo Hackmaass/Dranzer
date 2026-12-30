@@ -32,10 +32,10 @@
     },
     "extra": {
       "eas": {
-        "projectId": "67b7f8b8-355b-4128-8d06-f7d8018319e6"
+        "projectId": "97f2f404-b7fe-493c-aa6a-9ec0960cd46e"
       }
     },
-    "owner": "atharvchaskar",
+    "owner": "atharvchaskar333",
     "plugins": [
       "expo-audio",
       "expo-secure-store",
