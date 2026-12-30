@@ -183,6 +183,8 @@ cd frontend/citizen-app && npx tsc --noEmit && npm test
 
 - **New build:** merge a change in `frontend/citizen-app/` into `main`, or Actions, Android APK Build (Expo EAS), Run workflow.
   The run waits for Expo and ends with the install link. A red run means the build failed.
+- **Test the sign-in on an emulator:** `node tests/android-login.mjs --adb <adb>` in `frontend/citizen-app`. It needs a release build
+  that talks to a local server; the top of the file says how.
 - **Install:** open the link on the phone, tap Install. If Android warns about an unknown app: Settings, allow this
   source, go back, Install. No Expo account is needed.
 - **A new Expo project of your own** signs the app with a new key, so phones must remove the old app first.
