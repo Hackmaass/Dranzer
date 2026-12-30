@@ -30,16 +30,16 @@
     "web": {
       "favicon": "./assets/favicon.png"
     },
-    "extra": {
-      "eas": {
-        "projectId": "97f2f404-b7fe-493c-aa6a-9ec0960cd46e"
-      }
-    },
-    "owner": "atharvchaskar333",
+    "owner": "atharvchaskar333s-team",
     "plugins": [
       "expo-audio",
       "expo-secure-store",
       "expo-asset"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "2b1779fb-dc2e-4aed-90fe-75c7296b0b82"
+      }
+    }
   }
 }
