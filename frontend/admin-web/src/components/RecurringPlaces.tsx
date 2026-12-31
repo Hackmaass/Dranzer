@@ -69,6 +69,7 @@ export function RecurringPlaces({ token, categories, notify }: { token: string; 
                       );
                     })}
                   </ol>
+                  {place.unclear.length > 0 && <p>Reported before the repair, maybe the same damage: <Ids ids={place.unclear.map((r) => r.id)} /></p>}
                   {place.related.length > 0 && <p>Other damage at the same place: <Ids ids={place.related.map((r) => r.id)} /></p>}
                   <p className="prose-line"><strong className="font-semibold">Possible cause:</strong> {place.cause}</p>
                   <p className="prose-line"><strong className="font-semibold">What speaks against it:</strong> {place.against}</p>

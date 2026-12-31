@@ -34,6 +34,8 @@ interface Parts {
   /** For the row of steps at the top. Null while it loads. */
   timeline: Timeline | null;
   tasks: TaskPlan | null;
+  /** The active rules ask for a photo before and after this repair. */
+  photosAsked: boolean;
   /** What needs somebody, and under which tab it is. */
   needs: Array<{ tab: CaseTab; what: string }>;
 }
@@ -80,7 +82,7 @@ export function CaseExtensions({
 
   if (!data) {
     const wait = <div className="skeleton h-10" role="status" aria-label="Loading more about this case" />;
-    return children({ work: wait, citizen: null, why: null, timeline: null, tasks: null, needs: [] });
+    return children({ work: wait, citizen: null, why: null, timeline: null, tasks: null, photosAsked: false, needs: [] });
   }
   const { timeline, rules, tasks, photo, silence, blocked } = data;
   const missing = Object.keys(rules?.missing ?? {}).length;
@@ -96,6 +98,7 @@ export function CaseExtensions({
   return children({
     timeline,
     tasks,
+    photosAsked: rules?.evidence_mode === "before_after",
     needs: [
       ...(doubt ? [{ tab: "work" as const, what: "Is the repair photo real?" }] : []),
       ...(shared ? [{ tab: "work" as const, what: "Work of several offices" }] : []),

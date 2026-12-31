@@ -15,6 +15,7 @@ import hashlib
 import hmac
 import logging
 import re
+import threading
 from typing import Any, Literal
 import uuid
 
@@ -355,5 +356,6 @@ def _sweep(repo: DatabaseRepository, cfg: Settings, _now: datetime) -> None:
 
 def finish() -> None:
     """For tests: wait until everything that was started is done."""
-    for job in [_worker.submit(lambda: None) for _ in range(8)]:
+    everyone = threading.Barrier(_worker._max_workers)  # Empty jobs alone could overtake one that still runs.
+    for job in [_worker.submit(everyone.wait, 20) for _ in range(_worker._max_workers)]:
         job.result(timeout=20)

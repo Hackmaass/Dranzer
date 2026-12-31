@@ -17,7 +17,7 @@ from app.services.stages import FIXED_STATUSES as FIXED_STATUSES
 from app.services.update_calls import call_by_itself
 from app.services.webhook_service import COMPLETED, HELD, REPLACED, active_work_orders, dispatch_department_work_order
 
-MAX_DISPUTES = 5
+PERSON_AFTER = 5  # So many times "not fixed", and a person has to step in. The citizen can always reopen the case.
 # Why a citizen appeals, in the words that the office reads. The app and the chat have them in three languages.
 APPEAL_REASONS = {
     "not_done": "Work not done",
@@ -254,14 +254,9 @@ def reopen_for_citizen(
     grievance_id = case["grievance_id"]
     if case["status"] == "Disputed" and case.get("dispute_reason") == reason:
         return case  # The same request again, for example after a lost connection.
-    if int(case.get("dispute_count") or 0) >= MAX_DISPUTES:
-        from app.extensions.escalation import refused_dispute
-
-        refused_dispute(repo, case, reason)
-        raise LifecycleError(
-            f"This case has already been reopened {MAX_DISPUTES} times. A person has been asked to look at it."
-        )
     count = int(case.get("dispute_count") or 0) + 1
+    if count > PERSON_AFTER and case["status"] not in FIXED_STATUSES | {"Closed"}:
+        raise LifecycleError("This case is open again already, and a person has been asked to look at it.")  # Nothing to reopen.
     with repo.transaction():
         updated = repo.update_grievance(
             grievance_id,

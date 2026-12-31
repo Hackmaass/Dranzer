@@ -19,7 +19,7 @@ Push at once and write "foundation ready" in `PROGRESS.md`.
 Levels: duty officer (`department_officer`), supervisor (`grievance_officer`), senior officer (`district_head`).
 A dispute or a missed deadline moves one level up, tells the new owner and starts the timer from `policy_link` (24 hours for the supervisor, 12 for the senior officer).
 Keys: `case|dispute|<count>` and `case|missed|<deadline>`. One sweep moves a case one level at most. At the top, a missed
-deadline sets "needs a person" once. Reaching `MAX_DISPUTES` also does that, instead of only refusing. `GET /api/extensions/escalation/{case}/timeline`: filing, decisions, every deadline, owner,
+deadline sets "needs a person" once. From `PERSON_AFTER` disputes on each one also does that; the case is always reopened. `GET /api/extensions/escalation/{case}/timeline`: filing, decisions, every deadline, owner,
 reason and proof under one ID. **Demo check:** dispute, move the clock past the supervisor's time, both steps are visible.
 
 ## O2. Extension 3 (to 1:55)

@@ -10,7 +10,7 @@ Goal: complete Atharv's remaining work on `harness/build` cleanly and truthfully
    - Audit `HANDOFF.md` item #5 (`case_lifecycle.py`, `update_calls.py`, `routers/calls.py`, `security.py`) without touching protected teammate calling code (`dispatch_custom_outreach`, `/api/grievances/voice-gather`, call script).
 
 2. **Backend robustness fixes (TDD: failing tests first)**
-   - [x] Cap repeated citizen disputes (`MAX_DISPUTES = 5` in `case_lifecycle.py`), keeping idempotent retry on the exact same dispute reason and surfacing HTTP 409 / clean chat message when exceeded.
+   - [x] Cap repeated citizen disputes (`MAX_DISPUTES = 5` in `case_lifecycle.py`), keeping idempotent retry on the exact same dispute reason and surfacing HTTP 409 / clean chat message when exceeded. Changed later: a dispute always reopens the case, and from the fifth on a person is asked to look.
    - [x] Guard `update_calls.py` against missing category, missing `row` after dedupe race, and DB errors when updating post-Twilio status inside the background thread (prevent 500s / unhandled thread errors).
    - [x] Verify existing tests stay green with zero weakened assertions (`tests/test_finish_harness.py`, `tests/test_update_calls.py`, `tests/test_break_work.py`).
 

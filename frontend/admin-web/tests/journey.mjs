@@ -514,6 +514,53 @@ try {
     await clock({ reset: true });
   });
 
+  await step("A repair needs a photo from before and after", async () => {
+    // Version 3 brought the rule. The citizen sent no photo.
+    for (const version of ["V2", "V3", "V4"]) await call("/api/extensions/policy/activate", { method: "POST", token: head, body: { version } });
+    const person = { name: "Vijay", phone: "9876500003" };
+    await call("/api/auth/citizen/start", { method: "POST", body: person });
+    const { access_token: vijay } = await call("/api/auth/citizen/otp/verify", { method: "POST", body: { ...person, code: CODE } });
+    const holes = [];
+    for (const place of ["Vazirabad", "Itwara"])
+      holes.push(await call("/api/grievances", { method: "POST", token: vijay, body: {
+        raw_complaint_text: `Deep pothole in ${place}`, english_complaint_text: `Deep pothole in ${place}`, category_id: "C001",
+        broad_location_taluka: "Nanded", broad_location_locality: place, confirmed_by_citizen: true } }));
+    const [given, seen] = holes.map((hole) => hole.grievance_id);
+    const department_id = holes[0].department_id;
+    const made = await call("/api/admin/officers", { method: "POST", token: head, body: { full_name: "Suresh Kale", username: "suresh.roads", role: "field_worker", department_id, taluka: null } });
+    await call(`/api/grievances/${given}/field-worker`, { method: "PATCH", token: head, body: { officer_id: made.officer.officer_id } });
+
+    const worker = await visitor("10-proof-phone", PHONE);
+    await worker.signIn("suresh.roads", made.password);
+    await worker.getByRole("button", { name: /Later|नंतर/ }).click();
+    await worker.getByText("कामाआधीचा फोटो काढा").waitFor();
+    await worker.shot("1-asks");
+    // Any picture that no case has yet.
+    await worker.getByLabel("कामाआधीचा फोटो काढा").setInputFiles({ name: "before.png", mimeType: "image/png", buffer: await worker.screenshot() });
+    await worker.locator("article img").first().waitFor();
+    check(!(await worker.getByText("कामाआधीचा फोटो काढा").count()), "The photo from before is asked for twice");
+    await worker.shot("2-has-it");
+    await worker.done();
+
+    const page = await visitor("10-proof", { width: 1917, height: 1092 });
+    await page.signIn("collector", PASSCODE);
+    await page.getByRole("button", { name: "Later" }).click();
+    await page.goto(`${WEB}/#/case/${seen}`);
+    const act = page.getByRole("region", { name: "Your decision" });
+    await act.getByRole("button", { name: "Start work" }).click();
+    await act.getByText("There is none from before it.").waitFor();
+    await page.shot("1-asks");
+    await act.getByLabel("Message to the citizen").fill("The hole was filled.");
+    await act.getByRole("button", { name: "Mark as fixed" }).click();
+    await act.getByRole("alert").getByText("photo before and after").waitFor();
+    await page.shot("2-refused");
+    await act.getByLabel("Or accept it without the photos, because").fill("I saw the repaired road myself.");
+    await act.getByRole("button", { name: "Mark as fixed" }).click();
+    await page.getByText("Marked as fixed. The citizen", { exact: false }).first().waitFor();
+    await page.shot("3-accepted");
+    await page.done();
+  });
+
   await step("Every role opens with one click", async () => {
     const page = await visitor("0-roles");
     const roles = [["Tahsildar", "Tahsildar"], ["Department officer", "Department officer"], ["Field worker", "Field worker"], ["Grievance officer", "Grievance officer"], ["District head", "District head"]];

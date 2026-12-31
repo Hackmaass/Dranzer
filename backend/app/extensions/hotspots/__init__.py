@@ -114,6 +114,8 @@ def analyse(rows, now):
     for group in groups:
         events = _incidents(group)
         if len(events) >= 2:
+            counted = {r["grievance_id"] for event in events for r in event}
+            unclear = [r for r in group if r["grievance_id"] not in counted]
             first, last = events[0][0], events[-1][0]
             category = first["category_id"]
             links = {"C003": {"C001", "C002"}, "C001": {"C003"}, "C002": {"C003"}}
@@ -128,9 +130,11 @@ def analyse(rows, now):
             findings.append(dict(
                 key=sha256(source.encode()).hexdigest(), category_id=category, place=first["place"],
                 taluka=first.get("broad_location_taluka"), incident_count=len(events),
-                report_count=sum(map(len, events)), incidents=[list(map(_cite, event)) for event in events],
+                report_count=len(group), incidents=[list(map(_cite, event)) for event in events],
+                # Told while the damage was still open. They may be about the same damage or another one, so they start no new incident.
+                unclear=list(map(_cite, unclear)),
                 related=related, cause=cause,
-                departments=list(dict.fromkeys(r["department_id"] for event in events for r in event)),
+                departments=list(dict.fromkeys(r["department_id"] for r in group)),
                 against="The reports may concern different assets. A recorded repair can be incomplete.",
                 strength=("strong" if len(events) >= 3 else "medium") if strong else "low",
                 proposal="Preventive inspection"))

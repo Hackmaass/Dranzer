@@ -116,7 +116,7 @@ def _tell(repo: DatabaseRepository, case: dict[str, Any], message: str) -> None:
 
 
 def _dispute(repo: DatabaseRepository, cfg: Settings, case: dict[str, Any]) -> None:
-    from app.services.case_lifecycle import MAX_DISPUTES
+    from app.services.case_lifecycle import PERSON_AFTER
 
     gid, count = case["grievance_id"], int(case.get("dispute_count") or 0)
     said = "" if hides_words(case) or not case.get("dispute_reason") else f" They wrote: \"{case['dispute_reason']}\""
@@ -124,20 +124,11 @@ def _dispute(repo: DatabaseRepository, cfg: Settings, case: dict[str, Any]) -> N
         repo, cfg, case, trigger="dispute", trigger_key=f"{gid}|dispute|{count}",
         reason=f"The citizen says that it is not fixed.{said}",
     )
-    if count >= MAX_DISPUTES:
+    if count >= PERSON_AFTER:
         needs_person(
-            repo, case, trigger_key=f"{gid}|disputes|{MAX_DISPUTES}",
+            repo, case, trigger_key=f"{gid}|disputes|{count}",
             reason=f"The citizen said {count} times that it is not fixed.",
         )
-
-
-def refused_dispute(repo: DatabaseRepository, case: dict[str, Any], reason: str) -> None:
-    """The citizen may not reopen it again. The words are kept, and a person has to look."""
-    gid, said = case["grievance_id"], "" if hides_words(case) else f" They wrote: \"{reason}\""
-    needs_person(
-        repo, case, trigger_key=f"{gid}|refused|{case.get('resolved_at')}",
-        reason=f"The citizen says again that it is not fixed, after the last possible reopening.{said}",
-    )
 
 
 @on("case_filed")

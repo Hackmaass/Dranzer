@@ -729,6 +729,8 @@ export const api = {
     request<FieldCase[]>(`/api/field/cases?language=${language}`, token),
   startMyWork: (token: string, id: string, language: string) =>
     request<FieldCase>(`/api/field/cases/${id}/start?language=${language}`, token, { method: "POST" }),
+  addMyBeforePhoto: (token: string, id: string, language: string, attachment_id: string) =>
+    request<FieldCase>(`/api/field/cases/${id}/before-photo?language=${language}`, token, { method: "POST", body: JSON.stringify({ attachment_id }) }),
   finishMyWork: (
     token: string,
     id: string,
@@ -800,12 +802,17 @@ export const api = {
       resolution_text?: string;
       after_attachment_id?: string;
       after_image_url?: string;
+      /** A supervisor accepts a repair without the photos that the rules ask for. */
+      proof_exception?: string;
     }
   ) =>
     request<Grievance>(`/api/grievances/${id}/status`, token, {
       method: "PATCH",
       body: JSON.stringify(payload),
     }),
+
+  addBeforePhoto: (token: string, id: string, attachment_id: string) =>
+    request<Grievance>(`/api/grievances/${id}/before-photo`, token, { method: "POST", body: JSON.stringify({ attachment_id }) }),
 
   uploadMedia: (token: string, file: File, hideIdentity: boolean) => {
     const form = new FormData();

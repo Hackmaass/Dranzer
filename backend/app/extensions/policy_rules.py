@@ -50,8 +50,8 @@ _COLUMNS = {
     RULES: ("category_id", "taluka", "department_id", "sla_days", "require_review"),
     FIELDS: ("field_id", "prompt", "type", "constraint"),
 }
-# Later versions bring these. When the column is there, every row must fill it in.
-_LATER_COLUMNS = {CATEGORIES: ("evidence_mode", "escalation_hours")}
+# Column of the category master -> the version that brought it. From then on it must be there, and every row must fill it in.
+_SINCE = {"evidence_mode": 3, "escalation_hours": 4}
 
 
 class _Faults(list[Fault]):
@@ -64,7 +64,7 @@ def _named(value: Any) -> str:
     return str(value) if _ID.fullmatch(str(value)) else "this value"
 
 
-def _table(name: str, raw: bytes, faults: _Faults) -> list[tuple[int, dict[str, str]]]:
+def _table(name: str, raw: bytes, version: str, faults: _Faults) -> list[tuple[int, dict[str, str]]]:
     """The rows by header name, each with its line in the file."""
     if len(raw) > MOST_BYTES:
         faults.add(name, None, "The file is too large for a policy file.")
@@ -72,7 +72,8 @@ def _table(name: str, raw: bytes, faults: _Faults) -> list[tuple[int, dict[str, 
     try:
         reader = csv.reader(io.StringIO(raw.decode("utf-8-sig"), newline=""), strict=True)
         header = next(reader, [])
-        must = _COLUMNS[name]
+        later = [column for column, since in _SINCE.items() if name == CATEGORIES and int(version[1:]) >= since]
+        must = [*_COLUMNS[name], *later]
         missing = [column for column in must if column not in header]
         if missing or len(set(header)) != len(header):
             faults.add(name, 1, f"Missing column: {', '.join(missing)}." if missing else "A column name is there twice.")
@@ -247,13 +248,17 @@ def read(version: str, files: dict[str, bytes], original: Snapshot) -> tuple[Sna
             faults.add(name, None, "This file is missing. The four files belong together.")
     if faults:
         return None, faults
-    tables = {name: _table(name, files[name], faults) for name in FILES}
+    tables = {name: _table(name, files[name], version, faults) for name in FILES}
     if faults:  # Every later message would only repeat that a file is broken.
         return None, faults[:MOST_FAULTS]
     departments = _read_departments(tables[DEPARTMENTS], faults)
     fields = _read_fields(tables[FIELDS], faults)
     categories = _read_categories(tables[CATEGORIES], departments, fields, original["categories"], faults)
     rules = _read_rules(tables[RULES], departments, categories, faults)
+    # An update may add types and departments. The original ones stay, or a protected type could vanish without a word.
+    for name, kept, found in ((DEPARTMENTS, original["departments"], departments), (CATEGORIES, original["categories"], categories)):
+        if gone := sorted(set(kept) - set(found)):
+            faults.add(name, None, f"Missing from the original list: {', '.join(gone)}.")
     if faults:
         return None, faults[:MOST_FAULTS]
     return sealed({"version": version, "departments": departments, "categories": categories, "rules": rules, "fields": fields}), []

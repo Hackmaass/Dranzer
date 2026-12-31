@@ -130,7 +130,16 @@ def start_waiting(
         existing = store.get(repo, WAIT, key)
         turn = int(existing["data"].get("turn") or 1) + 1 if existing else 1  # A second repair is a new question.
         if existing and existing["data"].get("status") in {"waiting", "stopped"} and not existing["data"].get("answered_at"):
-            return existing["data"]
+            # The same wait goes on: same start, same reminders. What the citizen told since then counts now.
+            def refresh(data: dict[str, Any]) -> dict[str, Any]:
+                hidden = bool(data["protected"] or protected)  # Privacy is never taken back.
+                return {
+                    **data, "language": _lang(language), "urgent": bool(urgent), "protected": hidden,
+                    "prompt": "" if hidden else safe_prompt or data["prompt"], "resume_step": resume_step or data["resume_step"],
+                }
+
+            same = refresh(existing["data"]) == existing["data"]
+            return existing["data"] if same else store.change(repo, WAIT, key, refresh)["data"]
         data = {
             "target_id": target_id,
             "grievance_id": grievance_id,
@@ -421,22 +430,6 @@ def _send_due_reminder(
             return False
         if not store.put_once(repo, REMINDER, key, payload, grievance_id=gid):
             return False
-        escalated_at = data.get("escalated_at")
-        if number == 1 and (urgent or protected) and gid:
-            case = repo.get_grievance(gid)
-            if case and case["status"] != "Closed":
-                escalation.needs_person(
-                    repo,
-                    case,
-                    trigger_key=f"{gid}|silence|{question}|{turn}",
-                    reason=(
-                        "Protected or urgent case had no citizen reply after 24 hours. "
-                        "Silence never closes a case; a person should follow up."
-                    ),
-                )
-                escalated_at = now.isoformat()
-        elif number == 1 and (urgent or protected):
-            escalated_at = now.isoformat()
         new_status = "stopped" if number >= SCHEDULE[-1][0] else "waiting"
         store.put(
             repo,
@@ -445,7 +438,6 @@ def _send_due_reminder(
             {
                 **data,
                 "reminders_sent": max(int(data.get("reminders_sent") or 0), number),
-                "escalated_at": escalated_at,
                 "status": new_status,
             },
             grievance_id=gid,
@@ -491,6 +483,32 @@ def _send_due_reminder(
     return True
 
 
+def _ask_a_person(repo: DatabaseRepository, rec: dict[str, Any], now: datetime) -> None:
+    """An urgent or protected wait without an answer after the first reminder, also when it became urgent only later."""
+    if rec["data"].get("escalated_at") or not rec["data"].get("reminders_sent"):
+        return
+    key = rec["key"]
+    with repo.transaction():
+        rec = store.get(repo, WAIT, key)
+        data, gid = rec["data"], rec["grievance_id"]
+        case = repo.get_grievance(gid) if gid else None
+        if data.get("answered_at") or data.get("escalated_at") or not data.get("reminders_sent"):
+            return
+        if not (data.get("urgent") or data.get("protected") or _is_protected(case)) or gid and (not case or case["status"] == "Closed"):
+            return
+        if case:
+            escalation.needs_person(
+                repo,
+                case,
+                trigger_key=f"{gid}|silence|{data['question']}|{int(data.get('turn') or 1)}",
+                reason=(
+                    "Protected or urgent case had no citizen reply after 24 hours. "
+                    "Silence never closes a case; a person should follow up."
+                ),
+            )
+        store.change(repo, WAIT, key, lambda data: {**data, "escalated_at": now.isoformat()})
+
+
 def run_silence_check(repo: DatabaseRepository, cfg: Settings, now: datetime | None = None) -> dict[str, Any]:
     """Process due 24h and 72h in-app reminders without ever closing any case."""
     current = now or clock.now(repo)
@@ -498,7 +516,10 @@ def run_silence_check(repo: DatabaseRepository, cfg: Settings, now: datetime | N
     sent: list[str] = []
     for rec in store.find(repo, WAIT):
         data = rec["data"]
-        if data.get("status") != "waiting" or data.get("answered_at"):
+        if data.get("answered_at"):
+            continue
+        if data.get("status") != "waiting":
+            _ask_a_person(repo, rec, current)
             continue
         elapsed_hours = (current - _parse_dt(data["since"])).total_seconds() / 3600
         for number, threshold_hours in SCHEDULE:
@@ -509,6 +530,7 @@ def run_silence_check(repo: DatabaseRepository, cfg: Settings, now: datetime | N
                     refreshed = store.get(repo, WAIT, rec["key"])
                     if refreshed:
                         rec = refreshed
+        _ask_a_person(repo, rec, current)
     return {"reminders_sent": sent}
 
 

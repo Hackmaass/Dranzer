@@ -476,6 +476,8 @@ def test_the_proof_and_the_hours_come_from_the_policy(client, repo, citizen_head
     body = {"status": "Resolved", "resolution_text": "Hole filled with asphalt"}
     refused = client.patch(f"/api/grievances/{gid}/status", headers=desk, json=body)
     assert refused.status_code == 409 and "photo before and after" in refused.json()["detail"]
+    first = client.post(f"/api/grievances/{gid}/before-photo", headers=desk, json={"attachment_id": upload(client, desk, jpeg(street(1)))})
+    assert first.status_code == 200, first.text
     photo = upload(client, desk, jpeg(street(3)))
     assert client.patch(f"/api/grievances/{gid}/status", headers=desk, json={**body, "after_attachment_id": photo}).status_code == 200
     client.post(f"/api/grievances/{gid}/dispute", headers=citizen_headers, json={"action": "dispute", "reason": "Still there"})
@@ -675,7 +677,7 @@ def test_the_preview_refuses_what_the_update_refuses(client, repo, login, citize
     look(client, officer_headers, "V99", want=404)
     look(client, citizen_headers, "V2", want=403)
     look(client, login("department_officer", department_id="D001"), "V2", want=403)
-    form = {name: (f"{name}.csv", files_of("V2")[file]) for name, file in zip(("departments", "categories", "local_rules", "fields"), PACK)}
+    form = {name: (f"{name}.csv", files_of("V4")[file]) for name, file in zip(("departments", "categories", "local_rules", "fields"), PACK)}
     own = client.post(f"{BASE}/preview/upload", headers=officer_headers, data={"version": "V7"}, files=form).json()
     assert (own["version"], own["counts"]["moves"]) == ("V7", 1)
 

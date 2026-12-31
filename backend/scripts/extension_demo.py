@@ -159,7 +159,8 @@ def dependencies(demo: Demo) -> str:
 
 def escalation(demo: Demo) -> str:
     gid = demo.file("Large pothole on the road", "C001", "Station Road")["grievance_id"]
-    demo.call("PATCH", f"/api/grievances/{gid}/status", demo.head, status="Resolved", resolution_text="Hole filled")
+    demo.call("PATCH", f"/api/grievances/{gid}/status", demo.head, status="Resolved", resolution_text="Hole filled",
+              proof_exception="Demo check without photos")
     demo.call("POST", f"/api/grievances/{gid}/dispute", demo.citizen, action="dispute", reason="Still there")
     demo.call("POST", "/api/extensions/clock", demo.head, advance_hours=25)
     story = demo.call("GET", f"/api/extensions/escalation/{gid}/timeline", demo.head)
@@ -195,7 +196,8 @@ def silence(demo: Demo) -> str:
     check("one case and one number", gid == again["grievance_id"])
     mine = [case for case in demo.call("GET", "/api/grievances/my", demo.citizen) if case["broad_location_locality"] == "Taroda"]
     check("one saved case", len(mine) == 1)
-    demo.call("PATCH", f"/api/grievances/{gid}/status", demo.head, status="Resolved", resolution_text="Garbage collected")
+    demo.call("PATCH", f"/api/grievances/{gid}/status", demo.head, status="Resolved", resolution_text="Garbage collected",
+              proof_exception="Demo check without photos")
     for hours in (25, 48, 24 * 30):
         demo.call("POST", "/api/extensions/clock", demo.head, advance_hours=hours)
     state = demo.call("GET", f"/api/extensions/silence/{gid}", demo.head)

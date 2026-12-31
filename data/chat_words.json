@@ -291,6 +291,11 @@
       "hi": ["{service}: यह काम {department} देखता है। काम की समय सीमा {days} दिन है। यह जानकारी ज़िले की सूची से है।"],
       "en": ["{service}: this is handled by the {department}. The time limit is {days} days. This comes from the district's own list."]
     },
+    "directory_elsewhere": {
+      "mr": ["काही तालुक्यांमध्ये वेगळं कार्यालय किंवा वेगळी मुदत असते. तालुक्याचं नाव घालून पुन्हा विचारा."],
+      "hi": ["कुछ तालुकों में दफ़्तर या समय सीमा अलग होती है। तालुका का नाम जोड़कर फिर से पूछिए।"],
+      "en": ["Some talukas have their own office or time limit. Ask again with the name of your taluka."]
+    },
     "directory_office": {
       "mr": ["हे काम {department} बघतो. काम कोणतं आहे त्यानुसार {days} दिवसांची मुदत असते. ही माहिती जिल्ह्याच्या यादीतली आहे."],
       "hi": ["यह काम {department} देखता है। काम के हिसाब से {days} दिन की समय सीमा होती है। यह जानकारी ज़िले की सूची से है।"],

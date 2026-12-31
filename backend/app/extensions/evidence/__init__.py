@@ -1,5 +1,5 @@
 """Officer evidence checks. No image, coordinates or capture time goes into the review."""
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 from io import BytesIO
 from math import cos, hypot, radians
@@ -61,14 +61,20 @@ def _point(value):
     return None
 
 
-def _context(case, taken_at, place, matched, suspicious, uncertain):
+_CLOCK_DRIFT = timedelta(minutes=10)
+_TIME_FITS, _PLACE_FITS = "The photo time fits the case timeline.", "The reported location is within 300 metres of the case."
+
+
+def _context(case, taken_at, place, now, matched, suspicious, uncertain):
     filed, taken = _time(case.get("created_at")), _time(taken_at)
     if not filed or not taken:
         uncertain.append("The photo time cannot be checked.")
+    elif taken > now + _CLOCK_DRIFT:
+        suspicious.append("The photo time is in the future. The clock of the camera may be wrong.")
     elif taken < filed:
         suspicious.append("The photo predates the complaint.")
     else:
-        matched.append("The photo time fits the case timeline.")
+        matched.append(_TIME_FITS)
     origin = _point((case.get("geo_lat"), case.get("geo_lng")))
     point = _point(place)
     if not origin or not point or case.get("location_precision") != "EXACT_CIVIC":
@@ -79,7 +85,7 @@ def _context(case, taken_at, place, matched, suspicious, uncertain):
     if distance > 300:
         suspicious.append("The reported photo location is over 300 metres from the case.")
     else:
-        matched.append("The reported location is within 300 metres of the case.")
+        matched.append(_PLACE_FITS)
 
 
 def _read(repo, photo):
@@ -102,7 +108,7 @@ def review(repo, case, before, after, *, taken_at=None, place=None):
     key = f"{gid}|{pair}"
     saved = store.get(repo, "evidence", key)
     if saved:
-        return saved["data"]
+        return _again(repo, key, case, taken_at, place) if taken_at or place else saved["data"]
     seen = photo_proof.seen_before(repo, case, after) if after else None
     if seen == "It was sent for an earlier repair of this case.":
         current = repo.get_grievance_media_attachment(gid, "after")
@@ -110,16 +116,38 @@ def review(repo, case, before, after, *, taken_at=None, place=None):
             # Ignore only the current indexed copy, never a second match.
             fp = fingerprint_of(after)
             seen = sum(same_picture(fp, row["fingerprint"]) for row in repo.list_photo_fingerprints()) > 1
-    result = assess(case, before, after, taken_at, place, seen)
+    result = assess(case, before, after, taken_at, place, seen, clock.now(repo))
     data = dict(result, pair=pair, decision=None, reviewed_at=clock.now(repo).isoformat())
     store.put_once(repo, "evidence", key, data, grievance_id=gid)
     return store.get(repo, "evidence", key)["data"]
 
 
-def assess(case, before, after, taken_at, place, seen):
+def _again(repo, key, case, taken_at, place):
+    """The same two photos, sent with another time or place. A contradiction counts, and a better story never takes one away."""
+    matched, suspicious, uncertain = [], [], []
+    _context(case, taken_at, place, clock.now(repo), matched, suspicious, uncertain)
+
+    def edit(data):
+        new = [line for line in suspicious if line not in data["suspicious"]]
+        if not new:
+            return data
+        old = {name: value for name, value in data.items() if name not in ("earlier", "pair")}
+        fits = [_TIME_FITS if "time" in line or "predates" in line else _PLACE_FITS for line in new]
+        accepted = data["decision"] and data["decision"]["decision"] == "accept"
+        return dict(
+            data, verdict="needs_review", holds=True, suspicious=[*data["suspicious"], *new],
+            matched=[line for line in data["matched"] if line not in fits], reviewed_at=clock.now(repo).isoformat(),
+            decision=None if accepted else data["decision"],  # It was accepted without knowing this.
+            earlier=[*data.get("earlier", []), old],
+        )
+
+    return store.change(repo, "evidence", key, edit)["data"]
+
+
+def assess(case, before, after, taken_at, place, seen, now=None):
     matched, suspicious, uncertain = [], [], []
     old, new = _grey(before), _grey(after)
-    _context(case, taken_at, place, matched, suspicious, uncertain)
+    _context(case, taken_at, place, now or datetime.now(timezone.utc), matched, suspicious, uncertain)
     if _unclear(old) or _unclear(new):
         uncertain.append("Please provide clear, well-lit before and after photos.")
     else:
