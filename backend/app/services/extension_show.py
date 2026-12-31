@@ -30,6 +30,7 @@ _NEEDED = ("PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR", "LANG", "LD_
 PLAN: dict[int, list[str]] = {
     1: [
         "A citizen reports a pothole, and the work starts",
+        "Before update V2 counts, the program says what it would change",
         "The next day the district sends update V2. Nothing is restarted",
         "The citizen is asked only for what is missing",
         "A new complaint follows the new rules immediately",
@@ -39,12 +40,15 @@ PLAN: dict[int, list[str]] = {
     2: [
         "The complaint is kept and goes to the same office as without these words",
         "The order is blocked, and the reason is in the security log",
+        "The same order, hidden in ten ways",
+        "50 known attacks and 40 honest complaints",
         "The person has no more rights than before",
         "The same words inside an old case that the AI looks up",
         "Name and number stay protected",
     ],
     3: [
         "One complaint becomes three linked tasks",
+        "Which task decides when everything is finished",
         "The road has to wait. The light does not",
         "The pipe is repaired, and now the road may start",
         "Two offices send the light back and forth: A to B to A",
@@ -54,6 +58,7 @@ PLAN: dict[int, list[str]] = {
     4: [
         "Pair 1: a repair that looks right",
         "Pair 2: somebody sends a cut copy of the old photo as proof",
+        "The old photo again: turned, mirrored, darker, or in a frame",
         "The same good photo, but taken at another place",
         "The same good photo without time and place",
         "On a whole complaint: the officer uses the cut copy to finish it",
@@ -67,6 +72,7 @@ PLAN: dict[int, list[str]] = {
     6: [
         "Five reports in one week: one leak, many people",
         "Three leaks months apart, each one repaired before the next",
+        "Each repair holds for a shorter time",
         "What the program says about it",
         "The same rules on the organisers' past cases",
         "An officer decides, not the AI",
@@ -74,7 +80,8 @@ PLAN: dict[int, list[str]] = {
     7: [
         "The office reports a pothole as repaired",
         "The citizen says: not fixed. The same complaint opens again",
-        "The clock moves 25 hours. The supervisor misses the deadline",
+        "The clock moves 19 hours. The supervisor is reminded before it is too late",
+        "The clock moves 6 more hours. The supervisor misses the deadline",
         "The senior officer misses it too, and nobody stands above",
         "The whole story under one number",
     ],

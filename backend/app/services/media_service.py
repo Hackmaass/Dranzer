@@ -110,7 +110,7 @@ def fingerprint_of(photo: bytes) -> str:
 
 
 def same_picture(first: str, second: str) -> bool:
-    """Is it a copy, also when it was saved again, made smaller, darker or mirrored? An almost empty picture never is."""
+    """Is it a copy, also when it was saved again, made smaller, darker, mirrored or turned? An almost empty picture never is."""
     try:
         a, b = base64.b64decode(first or ""), base64.b64decode(second or "")
     except ValueError:
@@ -118,8 +118,11 @@ def same_picture(first: str, second: str) -> bool:
     size = _SIDE * _SIDE
     if len(a) != size or len(b) != size:
         return False
-    mirrored = b"".join(b[row : row + _SIDE][::-1] for row in range(0, size, _SIDE))
-    return _alike(a, b) or _alike(a, mirrored)
+    for _ in range(4):
+        if _alike(a, b) or _alike(a, b"".join(b[row : row + _SIDE][::-1] for row in range(0, size, _SIDE))):
+            return True
+        b = b"".join(b[column::_SIDE][::-1] for column in range(_SIDE))  # A quarter turn.
+    return False
 
 
 def _alike(a: bytes, b: bytes) -> bool:

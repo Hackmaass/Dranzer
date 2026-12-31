@@ -206,6 +206,7 @@ def _news(repo: DatabaseRepository) -> list[tuple[str, str, str]]:
             gid, data = step["grievance_id"], step["data"]
             says = (
                 f"{gid} needs a person now." if data["trigger"] == "needs_person"
+                else f"{gid}: the deadline of the {TITLES[data['owner_role']].lower()} is near." if data["trigger"] == "due_soon"
                 else f"{gid} is now with the {TITLES[data['owner_role']].lower()}."
             )
             found.append((step["created_at"], f"step|{step['key']}", gid, says))
@@ -277,7 +278,7 @@ def _escalations(repo: DatabaseRepository, cfg: Settings) -> None:
     told = {row["key"] for row in store.find(repo, EVENT)}
     for step in store.find(repo, STEP):
         key = f"{step['key']}|escalated"
-        if step["created_at"] < since or key in told or step["data"]["trigger"] == "needs_person":
+        if step["created_at"] < since or key in told or step["data"]["trigger"] in {"needs_person", "due_soon"}:
             continue
         case = repo.get_grievance(step["grievance_id"])
         if case:

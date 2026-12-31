@@ -75,6 +75,23 @@ def activate_supplied(
     return _run(repo, cfg, body.version, files, officer.signature)
 
 
+@router.post("/preview")
+def preview_supplied(
+    body: Update,
+    officer: AuthenticatedUser = Depends(require_officer),
+    cfg: Settings = Depends(get_settings),
+    repo: DatabaseRepository = Depends(get_repo),
+) -> Any:
+    """What a version would change, before anybody activates it. Saves nothing."""
+    require_supervisor(officer)
+    try:
+        files = None if body.version == ORIGINAL and not body.bad_master else policy.supplied_files(cfg, body.version, body.bad_master)
+        return policy.preview(repo, body.version, files)
+    except policy.PolicyError as exc:
+        return JSONResponse(status_code=exc.code, content={
+            "detail": str(exc), "faults": exc.faults, "active": policy.current(repo)["version"]})
+
+
 @router.post("/upload")
 def activate_upload(
     version: str = Form(max_length=10),

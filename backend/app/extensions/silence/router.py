@@ -14,11 +14,13 @@ from pydantic import BaseModel, Field
 from app.db import DatabaseRepository, get_repo
 from app.extensions import clock, store
 from app.extensions.silence import (
+    REMINDER,
     WAIT,
     DraftError,
     complete_unfinished_report,
     get_unfinished_report,
     mark_answered,
+    next_step,
     reminders_for,
     save_unfinished_report,
     start_waiting,
@@ -47,9 +49,12 @@ class DraftRequest(BaseModel):
     protected: bool = False
 
 
-def _format_wait_for_officer(repo: DatabaseRepository, data: dict[str, Any]) -> dict[str, Any]:
+def _format_wait_for_officer(
+    repo: DatabaseRepository, data: dict[str, Any], *, case: dict[str, Any] | None = None, sent: list[dict[str, Any]] | None = None
+) -> dict[str, Any]:
+    """``case`` and ``sent``, the reminders of this case: when a list has read them already."""
     gid = data["grievance_id"]
-    case = repo.get_grievance(gid) if gid else None
+    case = case or (repo.get_grievance(gid) if gid else None)
     protected = bool(data.get("protected"))
     elapsed_hours = round((clock.now(repo) - _parse(data["since"])).total_seconds() / 3600, 1)
     return {
@@ -67,6 +72,7 @@ def _format_wait_for_officer(repo: DatabaseRepository, data: dict[str, Any]) -> 
         "escalated_for_person": bool(data.get("escalated_at")),
         "escalated_at": data.get("escalated_at"),
         "auto_closed": False,
+        "next": next_step(data),
         "prompt": "" if protected else data.get("prompt", ""),
         "reminders": [
             {
@@ -77,7 +83,7 @@ def _format_wait_for_officer(repo: DatabaseRepository, data: dict[str, Any]) -> 
                 "language": r["language"],
                 "text": r["text"],
             }
-            for r in reminders_for(repo, data["target_id"])
+            for r in (reminders_for(repo, data["target_id"]) if sent is None else sent)
         ],
     }
 
@@ -96,17 +102,21 @@ def list_silent_cases(
     """List cases waiting for the citizen that this officer may open. Never exposes drafts or protected words."""
     items: list[dict[str, Any]] = []
     unfinished = 0
-    for rec in store.find(repo, WAIT):
+    waits, sent = store.find(repo, WAIT), {}
+    cases = repo.get_grievances(rec["grievance_id"] for rec in waits if not rec["data"].get("answered_at"))
+    for row in store.find(repo, REMINDER):
+        sent.setdefault(row["data"].get("target_id"), []).append(row["data"])
+    for rec in waits:
         data = rec["data"]
         gid = rec["grievance_id"]
         # Only the number, for a supervisor: nobody reads an unfinished report of another person.
         unfinished += bool(not gid and data.get("escalated_at") and not data.get("answered_at") and officer.may("supervise"))
         if not gid or data.get("answered_at") or data.get("status") not in {"waiting", "stopped"}:
             continue
-        case = repo.get_grievance(gid)
+        case = cases.get(gid)
         if not case or case["status"] == "Closed" or not can_open(officer, case):
             continue
-        items.append(_format_wait_for_officer(repo, data))
+        items.append(_format_wait_for_officer(repo, data, case=case, sent=sent.get(data["target_id"], [])))
     items.sort(key=lambda row: (not row["escalated_for_person"], -row["waiting_hours"]))
     return {
         "items": items,

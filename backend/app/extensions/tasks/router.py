@@ -16,6 +16,7 @@ from app.extensions.join import review_photo
 from app.extensions.escalation import FINISHED, TITLES, hides_words
 from app.security import AuthenticatedUser, require_officer, scrub_pii
 from app.services.access import can_open, officer_case, require_may, require_supervisor
+from app.services.stages import due_of
 
 router = APIRouter(tags=["extensions"])
 Name = Annotated[str, StringConstraints(pattern=r"^[a-z0-9_-]{1,30}$")]
@@ -145,6 +146,7 @@ def _view(repo: DatabaseRepository, case: dict[str, Any], officer: Authenticated
         "tasks": [_show(repo, task, hidden=hidden, full=True) for task in mine],
         "waits_for": [_show(repo, task, hidden=hidden, full=False) for task in confirmed if task["task_id"] in needed],
         "can_be_resolved": not any(tasks.is_open(task) for task in confirmed) if whole else None,
+        "outlook": tasks.outlook(confirmed, clock.now(repo), due_of(case)) if whole else None,
     }
 
 
@@ -156,12 +158,13 @@ def templates(_officer: AuthenticatedUser = Depends(require_officer)) -> dict:
 @router.get("")
 def my_tasks(officer: AuthenticatedUser = Depends(require_officer), repo: DatabaseRepository = Depends(get_repo)) -> list[dict]:
     """The open tasks of this desk, or of the whole district, the nearest deadline first."""
-    rows = []
+    rows, own = [], {}
     for record in store.find(repo, tasks.PLAN):
-        if record["data"]["state"] != "confirmed":
-            continue
-        mine = [task for task in record["data"]["tasks"] if tasks.is_open(task) and _is_theirs(officer, task)]
-        case = repo.get_grievance(record["key"]) if mine else None
+        if record["data"]["state"] == "confirmed":
+            own[record["key"]] = [task for task in record["data"]["tasks"] if tasks.is_open(task) and _is_theirs(officer, task)]
+    cases = repo.get_grievances(gid for gid, mine in own.items() if mine)
+    for gid, mine in own.items():
+        case = cases.get(gid)
         if not case or case["status"] in FINISHED:
             continue
         hidden = hides_words(case)

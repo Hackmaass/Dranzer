@@ -83,6 +83,50 @@ def refusal(repo: DatabaseRepository, grievance_id: str) -> str | None:
     return f"{len(still)} required task{'' if len(still) == 1 else 's'} of this case still open ({names}). Finish them first."
 
 
+def outlook(tasks: list[dict[str, Any]], now: datetime, case_due: datetime) -> dict[str, Any] | None:
+    """When all of it can be finished, and which task decides that (the critical path).
+
+    Every open task gets the days that it was planned with, from the moment it can really start. ``spare_hours``: so much
+    later a task can end before the whole case ends later. None: nothing is open."""
+    def at(value: str) -> datetime:
+        return datetime.fromisoformat(value)
+
+    plan = {task["task_id"]: task for task in tasks if task["required"]}
+    if not any(is_open(task) for task in plan.values()):
+        return None
+    starts, ends, before = {}, {}, {}
+    while len(ends) < len(plan):  # ``check_order`` has refused every circle.
+        for name, task in plan.items():
+            waits = [other for other in task["waits_for"] if other in plan]
+            if name in ends or any(other not in ends for other in waits):
+                continue
+            days = at(task["due_at"]) - max([at(task["created_at"]), *(at(plan[other]["due_at"]) for other in waits)])
+            if task["status"] == DONE:
+                starts[name], ends[name] = now, at(task["done_at"])
+                continue
+            before[name] = max(waits, key=lambda other: ends[other], default=None)
+            since = task["started_at"] or task.get("ready_at")
+            starts[name] = max([now, *(ends[other] for other in waits)]) if task["status"] == WAITING or not since else at(since)
+            ends[name] = max(now, starts[name] + days)
+    last = max((name for name in plan if is_open(plan[name])), key=lambda name: ends[name])
+    path, step = [], last
+    while step and is_open(plan[step]):
+        path.append(step)
+        step = before.get(step)
+    path.reverse()
+    latest = dict.fromkeys(plan, ends[last])
+    for name in sorted(plan, key=lambda one: ends[one], reverse=True):
+        for other in plan[name]["waits_for"]:
+            if other in latest and is_open(plan[name]):
+                latest[other] = min(latest[other], latest[name] - (ends[name] - starts[name]))
+    late = ends[last] - case_due
+    return {
+        "expected_at": ends[last].isoformat(), "case_due_at": case_due.isoformat(),
+        "late_hours": max(0, round(late.total_seconds() / 3600)), "path": path, "holds_up": path[0],
+        "spare_hours": {name: max(0, round((latest[name] - ends[name]).total_seconds() / 3600)) for name in plan if is_open(plan[name])},
+    }
+
+
 def _department(repo: DatabaseRepository, department_id: str) -> str:
     return (repo.get_department(department_id) or {}).get("department_name", department_id)
 

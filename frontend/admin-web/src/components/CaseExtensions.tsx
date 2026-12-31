@@ -241,6 +241,7 @@ function Escalation({ timeline }: { timeline: Timeline }) {
             <p className="text-slate-600">{formatTime(item.at)}</p>
             {item.kind === "filed" && <p>Filed. Due {formatTime(item.due_at!)}.</p>}
             {item.kind === "proof" && <p className="prose-line">{item.text}</p>}
+            {item.kind === "warning" && <p className="prose-line">{item.reason}</p>}
             {item.kind === "needs_person" && <p className="font-semibold">A person has to step in: {item.reason}</p>}
             {item.kind === "escalation" && (
               <>
@@ -264,7 +265,7 @@ function Waiting({ silence }: { silence: Silence }) {
     <div className="space-y-3">
       <p>
         Asked {formatTime(silence.waiting_since)}: {silence.prompt || waitsFor(silence.question)}{" "}
-        {silence.stopped ? "Both reminders were sent, so no more will follow." : "The app reminds after 24 and 72 hours."} The case is never closed because nobody answered.
+        {silence.stopped ? "Both reminders were sent, so no more will follow." : silence.next?.at ? `The next reminder goes out on ${formatTime(silence.next.at)}${silence.next.what === "reminder_and_person" ? ", and a person hears about it too" : ""}.` : "The app reminds after 24 and 72 hours."} The case is never closed because nobody answered.
       </p>
       {silence.escalated_for_person && <p className="rounded-lg bg-amber-50 p-4 text-amber-900">It is urgent or protected, so a person should try to reach the citizen.</p>}
       <ul className="space-y-2">
