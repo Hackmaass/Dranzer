@@ -110,6 +110,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     environment: production
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -117,15 +120,21 @@ jobs:
 
       - name: Detect changed services for selective EC2 rebuilds
         id: changes
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          # Compare with the last commit that really went live. The commit before this push may have failed its checks,
+          # and then its changes would never be built.
+          LIVE=$(gh run list --workflow ci-cd.yml --branch main --status success --limit 1 --json headSha --jq '.[0].headSha // ""' || true)
+          echo "Last deployed commit: ${LIVE:-unknown}"
           REBUILD_BACKEND=false
           REBUILD_WEB=false
 
-          if [ "${{ github.event_name }}" != "push" ] || [ -z "${{ github.event.before }}" ] || [ "${{ github.event.before }}" = "0000000000000000000000000000000000000000" ]; then
+          if [ "${{ github.event_name }}" != "push" ] || [ -z "$LIVE" ]; then
             REBUILD_BACKEND=true
             REBUILD_WEB=true
-          elif ! CHANGED=$(git diff --name-only "${{ github.event.before }}" "${{ github.sha }}" 2>/dev/null); then
+          elif ! CHANGED=$(git diff --name-only "$LIVE" "${{ github.sha }}" 2>/dev/null); then
             REBUILD_BACKEND=true
             REBUILD_WEB=true
           else

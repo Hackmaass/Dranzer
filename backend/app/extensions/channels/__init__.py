@@ -355,5 +355,4 @@ def _sweep(repo: DatabaseRepository, cfg: Settings, _now: datetime) -> None:
 
 def finish() -> None:
     """For tests: wait until everything that was started is done."""
-    for job in [_worker.submit(lambda: None) for _ in range(8)]:
-        job.result(timeout=20)
+    messages.wait_for(_worker, 8)
