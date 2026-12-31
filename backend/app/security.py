@@ -50,6 +50,7 @@ class AuthenticatedUser:
     officer_role: str | None = None  # One of ``roles.ROLES``.
     taluka: str | None = None
     session: str = ""  # The hash that names an officer's open session.
+    opened_by: str | None = None  # The head of the district, who looks at the page of this officer.
 
     def __post_init__(self) -> None:
         resolved = self.auth_type
@@ -87,7 +88,8 @@ class AuthenticatedUser:
     @property
     def signature(self) -> str:
         """How the log names this officer."""
-        return f"{self.display_name} ({ROLES[self.officer_role or ''].title})"
+        who = f"{self.display_name}, opened by {self.opened_by}" if self.opened_by else self.display_name
+        return f"{who} ({ROLES[self.officer_role or ''].title})"
 
 
 def create_access_token(
@@ -356,6 +358,7 @@ def _officer(account: dict[str, Any]) -> AuthenticatedUser:
         department_id=account["department_id"],
         taluka=account["taluka"],
         session=account["session"],
+        opened_by=account.get("opened_by"),
     )
 
 

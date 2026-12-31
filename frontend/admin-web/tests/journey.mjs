@@ -561,6 +561,61 @@ try {
     await page.done();
   });
 
+  await step("The head of the district opens the page of any officer", async () => {
+    const wire = await file(["A live electric wire is hanging near the bus stand", "Nanded city", "since yesterday"]);
+    for (const size of [DESK, PHONE]) {
+      const page = await visitor(size === PHONE ? "9-offices-phone" : "9-offices", size);
+      await page.signIn("collector", PASSCODE);
+      const later = page.getByRole("button", { name: "Later" });
+      await page.locator("summary.account").or(later).first().waitFor();
+      if (await later.count()) await later.click();
+      await page.locator("summary.account").waitFor();
+      const open = async (officer, place, choice, what) => {
+        if (size === PHONE && !(await page.locator(".switch").count())) await page.locator("summary.account").click();
+        await page.getByRole("button", { name: "Change officer" }).filter({ visible: true }).first().click();
+        const dialog = page.getByRole("dialog", { name: "Change officer" });
+        await dialog.getByRole("combobox", { name: "Officer", exact: true }).selectOption({ label: officer });
+        if (place) await dialog.getByRole("combobox", { name: place, exact: true }).selectOption({ label: choice });
+        if (what) await page.shot(what);
+        await dialog.getByRole("button", { name: "Open this page" }).click();
+        await dialog.waitFor({ state: "hidden" });
+        if (officer !== "District head") await page.locator(".switch").getByText((choice ?? officer).split(",")[0]).waitFor();
+      };
+      const row = page.locator(`[data-case-row]`).filter({ hasText: /Exposed|wire/i });
+      await page.shot("1-head");
+      await open("Department officer", "Department", "Electricity Distribution Department", "2-choose");
+      await row.first().click();
+      await page.getByText(wire.id).filter({ visible: true }).first().waitFor();
+      if (size === DESK) await page.getByRole("button", { name: "Start work", exact: true }).click();
+      await page.shot("3-electricity");
+      await page.reload();
+      await page.locator(".switch").getByText("Electricity Distribution Department").waitFor();
+      await open("Department officer", "Department", "Water Supply Department");
+      await page.getByText("No complaints yet").or(page.locator("[data-case-row]").first()).first().waitFor();
+      check(!(await row.count()), "The water office sees the complaint of the electricity office");
+      await open("Grievance officer");
+      await row.first().waitFor();
+      await open("Tahsildar", "Taluka", "Nanded");
+      await open("Field worker", "Person", "Ramesh Jadhav, Electricity Distribution Department");
+      await page.getByRole("heading", { name: "माझं काम" }).waitFor();
+      await page.shot("4-field-worker");
+      await page.locator(".switch").getByRole("button", { name: "District head" }).click();
+      await page.locator("summary.account").or(later).first().waitFor();
+      if (await later.count()) await later.click(); // The first password is still in use, and the page was loaded again.
+      await page.locator("summary.account").waitFor();
+      check(!(await page.locator(".switch").count()), "Still the page of somebody else");
+      if (size === DESK) {
+        for (const name of ["Logins", "Rules"]) {
+          await page.openPage("Office", name);
+          await page.getByRole("heading", { name, exact: true }).first().waitFor();
+        }
+      }
+      await page.done();
+    }
+    const log = await call(`/api/admin/grievances/${wire.id}/full`, { token: head });
+    check(JSON.stringify(log).includes("opened by District head"), "The log does not say who opened the page");
+  });
+
   await step("Every role opens with one click", async () => {
     const page = await visitor("0-roles");
     const roles = [["Tahsildar", "Tahsildar"], ["Department officer", "Department officer"], ["Field worker", "Field worker"], ["Grievance officer", "Grievance officer"], ["District head", "District head"]];

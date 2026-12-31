@@ -1,4 +1,4 @@
-import { Blocks, Building2, ChevronDown, LayoutList, Map as MapIcon, MessageCircleQuestion, Search, Sun } from "lucide-react";
+import { ArrowLeftRight, Blocks, Building2, ChevronDown, LayoutList, Map as MapIcon, MessageCircleQuestion, Search, Sun } from "lucide-react";
 import { useEffect, useRef, type ReactNode } from "react";
 import type { LiveStreamStatus, Officer } from "../lib/api";
 import { GUIDED } from "../lib/guided";
@@ -42,6 +42,8 @@ interface LayoutProps {
   onExportCsv: () => void;
   onShowShortcuts: () => void;
   onChangePassword: () => void;
+  /** Only for the head of the district. */
+  onChangeOfficer?: () => void;
   onSignOut: () => void;
   /** Stands above every page: which department is shown. */
   picker?: ReactNode;
@@ -64,6 +66,7 @@ export function Layout({
   onExportCsv,
   onShowShortcuts,
   onChangePassword,
+  onChangeOfficer,
   onSignOut,
   picker,
   children,
@@ -174,6 +177,12 @@ export function Layout({
               <MessageCircleQuestion className="size-5" aria-hidden="true" />
             </button>
           )}
+          {onChangeOfficer && (
+            <button type="button" className="side-office" onClick={onChangeOfficer}>
+              <ArrowLeftRight className="size-5 shrink-0" aria-hidden="true" />
+              <span>Change officer</span>
+            </button>
+          )}
           <details ref={accountRef} className="relative">
             <summary className="account">
               <span className="account-face" aria-hidden="true">{officer.full_name.split(/\s+/).slice(0, 2).map((word) => word[0]).join("").toUpperCase()}</span>
@@ -188,13 +197,14 @@ export function Layout({
                 </span>
               </p>
               {[
+                ...(onChangeOfficer ? [{ label: "Change officer", action: onChangeOfficer }] : []),
                 { label: refreshing ? "Loading" : "Load everything again", action: onRefresh, disabled: refreshing },
                 { label: "Download all cases (CSV)", action: onExportCsv },
                 { label: "Keyboard shortcuts", action: onShowShortcuts, mouse: true },
                 ...(officer.may.includes("supervise") && !GUIDED
                   ? [{ label: runningDemo ? "Creating demo cases" : "Create demo cases", action: onRunDemo, disabled: runningDemo }]
                   : []),
-                ...(GUIDED ? [] : [{ label: "Change my password", action: onChangePassword }]),
+                ...(GUIDED || officer.role !== "district_head" && onChangeOfficer ? [] : [{ label: "Change my password", action: onChangePassword }]),
                 { label: GUIDED ? "All offices" : "Log out", action: onSignOut },
               ].map(({ label, action, disabled, mouse }: { label: string; action: () => void; disabled?: boolean; mouse?: boolean }) => (
                 <button

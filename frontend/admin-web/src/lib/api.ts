@@ -109,6 +109,11 @@ export interface RoleOffer {
   talukas: string[];
 }
 
+/** Whose page the head of the district can open. */
+export interface Offices extends RoleOffer {
+  field_workers: Array<{ officer_id: string; full_name: string; department_id: string }>;
+}
+
 export interface RoleChoice {
   role: Role;
   department_id?: string;
@@ -703,6 +708,7 @@ export const api = {
     }),
   /** Does this server have the guided demo? Without it the sign-in page says nothing about it. */
   hasGuided: () => fetch(`${API_BASE_URL}${GUIDED_API}/api/auth/officer/demo`).then((res) => res.ok, () => false),
+  offices: (token: string) => request<Offices>("/api/auth/officer/offices", token),
   whoAmI: (token: string) => request<Officer>("/api/auth/officer/me", token),
   signOut: (token: string) => fetchWithAuthRetry("/api/auth/officer/logout", token, { method: "POST" }),
   choosePassword: (token: string, current_password: string, new_password: string) =>

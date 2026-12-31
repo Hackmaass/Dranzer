@@ -90,7 +90,13 @@ def open_role(body: RoleChoice, cfg: Settings = Depends(_developer), repo: Datab
 def who_am_i(
     officer: AuthenticatedUser = Depends(require_any_officer), repo: DatabaseRepository = Depends(get_repo)
 ) -> dict:
-    return officer_accounts.shown(repo, _account(repo, officer.user_id))
+    account = _account(repo, officer.user_id)
+    if officer.opened_by:  # The office that is open, not the person who opened it.
+        account |= {
+            "full_name": officer.display_name, "role": officer.officer_role, "department_id": officer.department_id,
+            "taluka": officer.taluka, "must_change_password": False,
+        }
+    return officer_accounts.shown(repo, account)
 
 
 @router.post("/auth/officer/logout", status_code=status.HTTP_204_NO_CONTENT)
@@ -106,6 +112,8 @@ def choose_password(
     officer: AuthenticatedUser = Depends(require_any_officer),
     repo: DatabaseRepository = Depends(get_repo),
 ) -> dict:
+    if officer.opened_by:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Go back to your own page to change your password.")
     names: OfficerLoginRateLimiter = request.app.state.officer_name_limiter
     tries = f"password:{officer.user_id}"
     allowed, retry_after = names.consume_attempt(tries)
@@ -126,6 +134,12 @@ def choose_password(
 def head_of_district(officer: AuthenticatedUser = Depends(require_officer)) -> AuthenticatedUser:
     require_may(officer, "accounts")
     return officer
+
+
+@router.get("/auth/officer/offices")
+def list_offices(_head: AuthenticatedUser = Depends(head_of_district), repo: DatabaseRepository = Depends(get_repo)) -> dict:
+    """Whose page the head of the district can open without another password."""
+    return officer_accounts.offices(repo)
 
 
 @router.get("/admin/officers")

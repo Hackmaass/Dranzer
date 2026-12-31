@@ -40,7 +40,7 @@ interface MyWorkPageProps {
   token: string;
   officer: Officer;
   onSignOut: () => void;
-  onChangePassword: () => void;
+  onChangePassword?: () => void;
 }
 
 /** Everything a field worker needs, at phone size: what, where, until when, and two buttons. */
@@ -123,9 +123,11 @@ export function MyWorkPage({ token, officer, onSignOut, onChangePassword }: MyWo
       </main>
 
       <footer className="flex justify-between gap-3 px-4 pb-8">
-        <button type="button" className="btn btn-quiet" onClick={onChangePassword}>
-          {words.password}
-        </button>
+        {onChangePassword && (
+          <button type="button" className="btn btn-quiet" onClick={onChangePassword}>
+            {words.password}
+          </button>
+        )}
         <button type="button" className="btn btn-quiet" onClick={onSignOut}>
           {words.out}
         </button>
