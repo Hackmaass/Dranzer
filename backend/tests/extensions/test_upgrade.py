@@ -38,17 +38,17 @@ def test_a_look_ahead_tells_the_truth_and_changes_nothing(client, officer_header
     gids = [submit(client, citizen_headers, f"Large pothole number {n}", "C001").json()["grievance_id"] for n in range(2)]
     before = [repo.get_grievance(gid) for gid in gids]
     ahead = client.post("/api/extensions/policy/preview", headers=officer_headers, json={"version": "V2"}).json()
-    assert ahead["open_cases"] == ahead["cases_changed"] == 2 and ahead["shorter"] == 2
+    assert ahead["checked"] == ahead["affected"] == len(ahead["rows"]) == 2 and ahead["counts"]["shorter"] == 2
     assert [repo.get_grievance(gid) for gid in gids] == before
     assert store.get(repo, "policy_active", "now") is None and store.find(repo, "policy_log") == []
     client.post("/api/extensions/policy/activate", headers=officer_headers, json={"version": "V2"})
     after = {gid: repo.get_grievance(gid) for gid in gids}
-    for example in ahead["examples"]:
+    for example in ahead["rows"]:
         case = after[example["grievance_id"]]
         assert case["department_id"] == example["department"][1]
         assert abs(datetime.fromisoformat(str(case["due_at"])) - datetime.fromisoformat(example["due_at"][1])) < timedelta(seconds=1)
     again = client.post("/api/extensions/policy/preview", headers=officer_headers, json={"version": "V2"}).json()
-    assert again["cases_changed"] == 0
+    assert again["affected"] == 0 and again["rows"] == []
 
 
 def test_a_look_ahead_is_for_supervisors_and_names_faults(client, officer_headers, citizen_headers, login):

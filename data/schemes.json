@@ -1,0 +1,1038 @@
+{
+ "checked_on": "2026-12-31",
+ "schemes": [
+  {
+   "id": "pm-kisan",
+   "icon": "farm",
+   "group": "farming",
+   "name": {
+    "en": "PM-KISAN",
+    "mr": "पीएम किसान सन्मान निधी",
+    "hi": "पीएम किसान सम्मान निधि"
+   },
+   "gives": {
+    "en": "₹6,000 a year for farmers who own land, in three equal parts.",
+    "mr": "जमीन असलेल्या शेतकऱ्यांना वर्षाला ₹6,000, तीन समान हप्त्यांत.",
+    "hi": "ज़मीन वाले किसानों को साल में ₹6,000, तीन बराबर किस्तों में।"
+   },
+   "who": {
+    "en": "Farmer families who hold farm land. The official site says that land bought after 1 February 2019, or a second person of the same family, may be refused. eKYC is a must.",
+    "mr": "शेतजमीन असलेली शेतकरी कुटुंबे. 1 फेब्रुवारी 2019 नंतर घेतलेली जमीन किंवा एकाच कुटुंबातील दुसरी व्यक्ती असल्यास अर्ज नाकारला जाऊ शकतो, असे अधिकृत वेबसाइट सांगते. ई-केवायसी आवश्यक आहे.",
+    "hi": "खेती की ज़मीन वाले किसान परिवार। 1 फ़रवरी 2019 के बाद ली गई ज़मीन, या एक ही परिवार के दूसरे व्यक्ति का आवेदन रुक सकता है, ऐसा आधिकारिक वेबसाइट कहती है। ई-केवाईसी ज़रूरी है।"
+   },
+   "how": {
+    "en": "Apply on the official website of the scheme.",
+    "mr": "योजनेच्या अधिकृत वेबसाइटवर अर्ज करा.",
+    "hi": "योजना की आधिकारिक वेबसाइट पर आवेदन करें।"
+   },
+   "source_url": "https://pmkisan.gov.in/",
+   "apply_url": "https://pmkisan.gov.in/",
+   "rules": [
+    {
+     "any": [
+      {
+       "field": "work",
+       "in": [
+        "farmer"
+       ]
+      }
+     ]
+    }
+   ],
+   "words": "shetkari kisan farmer land money शेतकरी किसान जमीन पैसे हप्ता"
+  },
+  {
+   "id": "kcc",
+   "icon": "farm",
+   "group": "farming",
+   "name": {
+    "en": "Kisan Credit Card",
+    "mr": "किसान क्रेडिट कार्ड",
+    "hi": "किसान क्रेडिट कार्ड"
+   },
+   "gives": {
+    "en": "A loan for farm work, animals or fishing. Those who repay on time pay less interest.",
+    "mr": "शेती, पशुपालन किंवा मासेमारीसाठी कर्ज. वेळेवर फेडणाऱ्यांना कमी व्याज.",
+    "hi": "खेती, पशुपालन या मछली पालन के लिए क़र्ज़। समय पर चुकाने वालों को कम ब्याज।"
+   },
+   "who": {
+    "en": "Farmers, animal keepers and people in fisheries.",
+    "mr": "शेतकरी, पशुपालक आणि मत्स्यव्यवसाय करणारे.",
+    "hi": "किसान, पशुपालक और मछली पालन करने वाले।"
+   },
+   "how": {
+    "en": "Ask at your bank, or see the official page.",
+    "mr": "तुमच्या बँकेत विचारा किंवा अधिकृत पान पाहा.",
+    "hi": "अपने बैंक में पूछें या आधिकारिक पेज देखें।"
+   },
+   "source_url": "https://nanded.gov.in/en/scheme/kisan-credit-card-kcc/",
+   "apply_url": "https://dof.gov.in/fisherieskcc",
+   "rules": [
+    {
+     "any": [
+      {
+       "field": "work",
+       "in": [
+        "farmer"
+       ]
+      }
+     ]
+    }
+   ],
+   "words": "loan karj bank शेती कर्ज लोन बँक गाय म्हैस मासे खेती क़र्ज़ मछली"
+  },
+  {
+   "id": "pm-svanidhi",
+   "icon": "shop",
+   "group": "work",
+   "name": {
+    "en": "PM SVANidhi",
+    "mr": "पीएम स्वनिधी",
+    "hi": "पीएम स्वनिधि"
+   },
+   "gives": {
+    "en": "A loan for street vendors without security, in steps up to ₹50,000, with 7% interest support for repaying on time.",
+    "mr": "फेरीवाल्यांना तारणाशिवाय कर्ज, टप्प्याटप्प्याने ₹50,000 पर्यंत. वेळेवर फेडल्यास व्याजात 7% मदत.",
+    "hi": "रेहड़ी-पटरी वालों को बिना गारंटी क़र्ज़, चरणों में ₹50,000 तक। समय पर चुकाने पर ब्याज में 7% मदद।"
+   },
+   "who": {
+    "en": "Street vendors with an identity proof. The district page names vendors who were already selling before 24 March 2020; ask whether newer vendors are taken now.",
+    "mr": "ओळखपत्र असलेले फेरीवाले. जिल्ह्याच्या पानावर 24 मार्च 2020 पूर्वीपासून विक्री करणारे असे लिहिले आहे; नवीन विक्रेत्यांना आता घेतात का ते विचारा.",
+    "hi": "पहचान पत्र वाले विक्रेता। ज़िले के पेज पर 24 मार्च 2020 से पहले से बेचने वाले लिखा है; नए विक्रेता अब लिए जाते हैं या नहीं, यह पूछ लें।"
+   },
+   "how": {
+    "en": "Apply on the official website of the scheme.",
+    "mr": "योजनेच्या अधिकृत वेबसाइटवर अर्ज करा.",
+    "hi": "योजना की आधिकारिक वेबसाइट पर आवेदन करें।"
+   },
+   "source_url": "https://nanded.gov.in/en/scheme/pm-svanidhi/",
+   "apply_url": "https://pmsvanidhi.mohua.gov.in/",
+   "rules": [
+    {
+     "any": [
+      {
+       "field": "work",
+       "in": [
+        "vendor"
+       ]
+      }
+     ]
+    }
+   ],
+   "words": "loan hawker cart dukan फेरीवाला हातगाडी दुकान भाजी ठेला रेहड़ी कर्ज लोन vendor"
+  },
+  {
+   "id": "pm-vishwakarma",
+   "icon": "tools",
+   "group": "work",
+   "name": {
+    "en": "PM Vishwakarma",
+    "mr": "पीएम विश्वकर्मा",
+    "hi": "पीएम विश्वकर्मा"
+   },
+   "gives": {
+    "en": "For craftspeople: training, up to ₹15,000 for tools, and loans up to ₹3 lakh at 5% interest.",
+    "mr": "कारागिरांसाठी: प्रशिक्षण, अवजारांसाठी ₹15,000 पर्यंत आणि 5% व्याजाने ₹3 लाखांपर्यंत कर्ज.",
+    "hi": "कारीगरों के लिए: प्रशिक्षण, औज़ारों के लिए ₹15,000 तक और 5% ब्याज पर ₹3 लाख तक क़र्ज़।"
+   },
+   "who": {
+    "en": "Carpenters, blacksmiths, goldsmiths, potters, cobblers, masons, basket makers, tailors and other listed trades. The loan comes after the basic training.",
+    "mr": "सुतार, लोहार, सोनार, कुंभार, चांभार, गवंडी, टोपल्या विणणारे, शिंपी आणि यादीतील इतर व्यवसाय. कर्ज मूलभूत प्रशिक्षणानंतर मिळते.",
+    "hi": "बढ़ई, लोहार, सुनार, कुम्हार, मोची, राजमिस्त्री, टोकरी बनाने वाले, दर्ज़ी और सूची के दूसरे काम। क़र्ज़ बुनियादी प्रशिक्षण के बाद मिलता है।"
+   },
+   "how": {
+    "en": "Apply on the official website of the scheme.",
+    "mr": "योजनेच्या अधिकृत वेबसाइटवर अर्ज करा.",
+    "hi": "योजना की आधिकारिक वेबसाइट पर आवेदन करें।"
+   },
+   "source_url": "https://nanded.gov.in/en/scheme/pm-vishwakarma/",
+   "apply_url": "https://pmvishwakarma.gov.in/",
+   "rules": [
+    {
+     "any": [
+      {
+       "field": "work",
+       "in": [
+        "artisan"
+       ]
+      }
+     ]
+    }
+   ],
+   "words": "loan training artisan tailor carpenter कारागीर शिंपी सुतार लोहार दर्जी बढ़ई कारीगर प्रशिक्षण शिलाई सिलाई कर्ज"
+  },
+  {
+   "id": "pm-surya-ghar",
+   "icon": "sun",
+   "group": "home",
+   "name": {
+    "en": "PM Surya Ghar: Muft Bijli",
+    "mr": "पीएम सूर्य घर: मोफत वीज",
+    "hi": "पीएम सूर्य घर: मुफ़्त बिजली"
+   },
+   "gives": {
+    "en": "Help to put solar panels on your roof: ₹30,000 for 1 kW, ₹60,000 for 2 kW, ₹78,000 for 3 kW or more.",
+    "mr": "छतावर सौर पॅनेल बसवण्यासाठी मदत: 1 kW ला ₹30,000, 2 kW ला ₹60,000, 3 kW किंवा जास्त असल्यास ₹78,000.",
+    "hi": "छत पर सोलर पैनल लगाने के लिए मदद: 1 kW पर ₹30,000, 2 kW पर ₹60,000, 3 kW या ज़्यादा पर ₹78,000।"
+   },
+   "who": {
+    "en": "Indian citizens with an own house, a suitable roof and a valid electricity connection, who have not taken another solar subsidy.",
+    "mr": "स्वतःचे घर, योग्य छत आणि अधिकृत वीजजोडणी असलेले भारतीय नागरिक, ज्यांनी सौर पॅनेलसाठी दुसरे अनुदान घेतलेले नाही.",
+    "hi": "अपना घर, सही छत और वैध बिजली कनेक्शन वाले भारतीय नागरिक, जिन्होंने सोलर के लिए दूसरी सब्सिडी नहीं ली है।"
+   },
+   "how": {
+    "en": "Apply on the official website of the scheme.",
+    "mr": "योजनेच्या अधिकृत वेबसाइटवर अर्ज करा.",
+    "hi": "योजना की आधिकारिक वेबसाइट पर आवेदन करें।"
+   },
+   "source_url": "https://nanded.gov.in/en/scheme/pm-surya-ghar-muft-bijli/",
+   "apply_url": "https://pmsuryaghar.gov.in/",
+   "rules": [
+    {
+     "any": [
+      {
+       "field": "home",
+       "in": [
+        "own"
+       ]
+      }
+     ]
+    }
+   ],
+   "words": "solar electricity bill वीज बिल सौर बिजली छत सोलर light"
+  },
+  {
+   "id": "pm-jay",
+   "icon": "health",
+   "group": "health",
+   "name": {
+    "en": "Ayushman Bharat (PM-JAY)",
+    "mr": "आयुष्मान भारत (पीएम-जय)",
+    "hi": "आयुष्मान भारत (पीएम-जय)"
+   },
+   "gives": {
+    "en": "Hospital treatment without cash, up to ₹5 lakh a year for the family.",
+    "mr": "रुग्णालयात रोख पैसे न देता उपचार, कुटुंबाला वर्षाला ₹5 लाखांपर्यंत.",
+    "hi": "अस्पताल में बिना नक़द इलाज, परिवार को साल में ₹5 लाख तक।"
+   },
+   "who": {
+    "en": "Mainly poor families on the official list (SECC 2011). Age and size of the family do not matter. The list decides, so have your name checked.",
+    "mr": "मुख्यतः अधिकृत यादीतील (SECC 2011) गरीब कुटुंबे. वय आणि कुटुंबाच्या आकाराची अट नाही. यादीवरून ठरते, म्हणून तुमचे नाव तपासून घ्या.",
+    "hi": "मुख्य रूप से आधिकारिक सूची (SECC 2011) के ग़रीब परिवार। उम्र और परिवार के आकार की शर्त नहीं है। सूची से तय होता है, इसलिए अपना नाम जँचवा लें।"
+   },
+   "how": {
+    "en": "Have your name checked at a government hospital or on the official page.",
+    "mr": "सरकारी रुग्णालयात किंवा अधिकृत पानावर तुमचे नाव तपासून घ्या.",
+    "hi": "सरकारी अस्पताल में या आधिकारिक पेज पर अपना नाम जँचवाएँ।"
+   },
+   "source_url": "https://nanded.gov.in/en/scheme/pradhan-mantri-jan-arogya-yojana-ab-pm-jay/",
+   "apply_url": "https://pmssy.mohfw.gov.in/",
+   "rules": [
+    {
+     "any": [
+      {
+       "field": "bpl",
+       "in": [
+        "yes"
+       ]
+      }
+     ],
+     "soft": true
+    }
+   ],
+   "words": "hospital operation illness card दवाखाना रुग्णालय आजार ऑपरेशन उपचार अस्पताल इलाज बीमारी"
+  },
+  {
+   "id": "pmmvy",
+   "icon": "baby",
+   "group": "health",
+   "name": {
+    "en": "PM Matru Vandana Yojana",
+    "mr": "पीएम मातृ वंदना योजना",
+    "hi": "पीएम मातृ वंदना योजना"
+   },
+   "gives": {
+    "en": "₹5,000 for the first child, in two parts, into the mother's bank account. ₹6,000 for a second child who is a girl.",
+    "mr": "पहिल्या बाळासाठी ₹5,000, दोन हप्त्यांत, आईच्या बँक खात्यात. दुसरे अपत्य मुलगी असल्यास ₹6,000.",
+    "hi": "पहले बच्चे के लिए ₹5,000, दो किस्तों में, माँ के बैंक खाते में। दूसरी संतान लड़की हो तो ₹6,000।"
+   },
+   "who": {
+    "en": "Pregnant women and mothers who breastfeed, for the first living child, with the health checks that the scheme asks for.",
+    "mr": "पहिल्या बाळासाठी गरोदर महिला आणि स्तनदा माता, योजनेने सांगितलेल्या आरोग्य तपासण्यांसह.",
+    "hi": "पहले बच्चे के लिए गर्भवती महिलाएँ और दूध पिलाने वाली माँएँ, योजना की बताई स्वास्थ्य जाँचों के साथ।"
+   },
+   "how": {
+    "en": "Register at the Anganwadi or a government health centre. Take your Aadhaar card, pregnancy certificate and bank account details.",
+    "mr": "अंगणवाडी किंवा सरकारी आरोग्य केंद्रात नोंदणी करा. आधार कार्ड, गरोदरपणाचे प्रमाणपत्र आणि बँक खात्याची माहिती सोबत न्या.",
+    "hi": "आंगनवाड़ी या सरकारी स्वास्थ्य केंद्र में पंजीकरण करें। आधार कार्ड, गर्भावस्था प्रमाणपत्र और बैंक खाते की जानकारी साथ ले जाएँ।"
+   },
+   "source_url": "https://nanded.gov.in/en/scheme/pradhan-mantri-matru-vandana-yojana-pmmvy/",
+   "apply_url": "https://pmmvy.wcd.gov.in/",
+   "rules": [
+    {
+     "any": [
+      {
+       "field": "life",
+       "in": [
+        "pregnant"
+       ]
+      }
+     ]
+    }
+   ],
+   "words": "pregnant mother baby delivery गरोदर बाळ आई बाळंतपण गर्भवती माँ बच्चा"
+  },
+  {
+   "id": "indradhanush",
+   "icon": "baby",
+   "group": "health",
+   "name": {
+    "en": "Mission Indradhanush",
+    "mr": "मिशन इंद्रधनुष",
+    "hi": "मिशन इंद्रधनुष"
+   },
+   "gives": {
+    "en": "Vaccines for small children and pregnant women who have missed them.",
+    "mr": "लसीकरण राहिलेल्या लहान मुलांसाठी आणि गरोदर महिलांसाठी लसी.",
+    "hi": "छूटे हुए छोटे बच्चों और गर्भवती महिलाओं के लिए टीके।"
+   },
+   "who": {
+    "en": "Children under two years and pregnant women.",
+    "mr": "दोन वर्षांखालील मुले आणि गरोदर महिला.",
+    "hi": "दो साल से छोटे बच्चे और गर्भवती महिलाएँ।"
+   },
+   "how": {
+    "en": "Ask at the nearest government health centre or Anganwadi.",
+    "mr": "जवळच्या सरकारी आरोग्य केंद्रात किंवा अंगणवाडीत विचारा.",
+    "hi": "नज़दीकी सरकारी स्वास्थ्य केंद्र या आंगनवाड़ी में पूछें।"
+   },
+   "source_url": "https://nanded.gov.in/en/scheme/mission-indradhanush/",
+   "apply_url": "https://missionindradhanush.in/",
+   "rules": [
+    {
+     "any": [
+      {
+       "field": "life",
+       "in": [
+        "pregnant",
+        "small_child"
+       ]
+      }
+     ]
+    }
+   ],
+   "words": "vaccine लस लसीकरण टीका बाळ बच्चा child"
+  },
+  {
+   "id": "pmay-g",
+   "icon": "home",
+   "group": "home",
+   "name": {
+    "en": "PM Awas Yojana (village)",
+    "mr": "पीएम आवास योजना (ग्रामीण)",
+    "hi": "पीएम आवास योजना (ग्रामीण)"
+   },
+   "gives": {
+    "en": "Help for a village family to build a proper house.",
+    "mr": "गावातील कुटुंबाला पक्के घर बांधण्यासाठी मदत.",
+    "hi": "गाँव के परिवार को पक्का घर बनाने के लिए मदद।"
+   },
+   "who": {
+    "en": "Village families, chosen by income, what they own and their work.",
+    "mr": "गावातील कुटुंबे. उत्पन्न, मालमत्ता आणि कामावरून निवड होते.",
+    "hi": "गाँव के परिवार। आय, संपत्ति और काम के आधार पर चुने जाते हैं।"
+   },
+   "how": {
+    "en": "Ask at the Gram Panchayat, or see the official page.",
+    "mr": "ग्रामपंचायतीत विचारा किंवा अधिकृत पान पाहा.",
+    "hi": "ग्राम पंचायत में पूछें या आधिकारिक पेज देखें।"
+   },
+   "source_url": "https://nanded.gov.in/en/scheme/the-pradhan-mantri-awas-yojana-gramin-pmay-g/",
+   "apply_url": "https://web.umang.gov.in/landing/department/pmayg.html",
+   "rules": [
+    {
+     "any": [
+      {
+       "field": "area",
+       "in": [
+        "village"
+       ]
+      }
+     ]
+    },
+    {
+     "any": [
+      {
+       "field": "home",
+       "in": [
+        "none"
+       ]
+      }
+     ]
+    }
+   ],
+   "words": "house gharkul घर घरकुल आवास मकान ghar"
+  },
+  {
+   "id": "pmay-u",
+   "icon": "home",
+   "group": "home",
+   "name": {
+    "en": "PM Awas Yojana (town)",
+    "mr": "पीएम आवास योजना (शहरी)",
+    "hi": "पीएम आवास योजना (शहरी)"
+   },
+   "gives": {
+    "en": "Help for families in towns to get or build a house.",
+    "mr": "शहरातील कुटुंबांना घर मिळवण्यासाठी किंवा बांधण्यासाठी मदत.",
+    "hi": "शहर के परिवारों को घर पाने या बनाने के लिए मदद।"
+   },
+   "who": {
+    "en": "Low and middle income families in towns. Aadhaar is needed. The first phase was planned until 2022, so ask which phase is open now.",
+    "mr": "शहरातील अल्प आणि मध्यम उत्पन्न कुटुंबे. आधार आवश्यक. पहिला टप्पा 2022 पर्यंत होता, म्हणून आता कोणता टप्पा सुरू आहे ते विचारा.",
+    "hi": "शहर के कम और मध्यम आय वाले परिवार। आधार ज़रूरी है। पहला चरण 2022 तक था, इसलिए पूछें कि अभी कौन सा चरण चालू है।"
+   },
+   "how": {
+    "en": "Ask at the municipal office, or see the official page.",
+    "mr": "महानगरपालिका किंवा नगरपरिषदेत विचारा किंवा अधिकृत पान पाहा.",
+    "hi": "नगर निगम या नगर परिषद में पूछें या आधिकारिक पेज देखें।"
+   },
+   "source_url": "https://nanded.gov.in/en/scheme/the-pradhan-mantri-awas-yojana-urban-pmay-u/",
+   "apply_url": "https://pmaymis.gov.in/",
+   "rules": [
+    {
+     "any": [
+      {
+       "field": "area",
+       "in": [
+        "town"
+       ]
+      }
+     ]
+    },
+    {
+     "any": [
+      {
+       "field": "home",
+       "in": [
+        "none",
+        "rent"
+       ]
+      }
+     ]
+    }
+   ],
+   "words": "house घर आवास मकान ghar flat"
+  },
+  {
+   "id": "ramai-awas",
+   "icon": "home",
+   "group": "home",
+   "name": {
+    "en": "Ramai Awas Yojana",
+    "mr": "रमाई आवास योजना",
+    "hi": "रमाई आवास योजना"
+   },
+   "gives": {
+    "en": "A house of their own for Scheduled Caste and Neo-Buddhist families without a proper one.",
+    "mr": "पक्के घर नसलेल्या अनुसूचित जाती आणि नवबौद्ध कुटुंबांना स्वतःचे घर.",
+    "hi": "पक्के घर से वंचित अनुसूचित जाति और नवबौद्ध परिवारों को अपना घर।"
+   },
+   "who": {
+    "en": "Scheduled Caste or Neo-Buddhist, 15 years in Maharashtra, own land or a temporary house, and no other housing scheme before.",
+    "mr": "अनुसूचित जाती किंवा नवबौद्ध, महाराष्ट्रात 15 वर्षे वास्तव्य, स्वतःची जमीन किंवा कच्चे घर, आणि आधी दुसऱ्या घरकुल योजनेचा लाभ नाही.",
+    "hi": "अनुसूचित जाति या नवबौद्ध, महाराष्ट्र में 15 साल से निवास, अपनी ज़मीन या कच्चा घर, और पहले किसी आवास योजना का लाभ नहीं।"
+   },
+   "how": {
+    "en": "Ask at the Gram Panchayat, the municipal office or the district Social Welfare office.",
+    "mr": "ग्रामपंचायत, नगरपालिका किंवा जिल्हा समाजकल्याण कार्यालयात विचारा.",
+    "hi": "ग्राम पंचायत, नगरपालिका या ज़िला समाज कल्याण कार्यालय में पूछें।"
+   },
+   "source_url": "https://sjsa.maharashtra.gov.in/en/scheme/ramai-housing-scheme-rural-and-urban/",
+   "apply_url": "https://sjsa.maharashtra.gov.in/en/scheme/ramai-housing-scheme-rural-and-urban/",
+   "rules": [
+    {
+     "any": [
+      {
+       "field": "category",
+       "in": [
+        "sc"
+       ]
+      }
+     ]
+    },
+    {
+     "any": [
+      {
+       "field": "home",
+       "in": [
+        "none"
+       ]
+      }
+     ]
+    }
+   ],
+   "words": "house gharkul घर घरकुल आवास मकान"
+  },
+  {
+   "id": "jal-jeevan",
+   "icon": "water",
+   "group": "home",
+   "name": {
+    "en": "Jal Jeevan Mission",
+    "mr": "जल जीवन मिशन",
+    "hi": "जल जीवन मिशन"
+   },
+   "gives": {
+    "en": "A drinking water tap at every house in the village.",
+    "mr": "गावातील प्रत्येक घरी पिण्याच्या पाण्याचा नळ.",
+    "hi": "गाँव के हर घर में पीने के पानी का नल।"
+   },
+   "who": {
+    "en": "All village households.",
+    "mr": "गावातील सर्व घरे.",
+    "hi": "गाँव के सभी घर।"
+   },
+   "how": {
+    "en": "Ask at the Gram Panchayat. A tap that does not work can be reported here as a complaint.",
+    "mr": "ग्रामपंचायतीत विचारा. नळ बंद असेल तर इथेच तक्रार करता येते.",
+    "hi": "ग्राम पंचायत में पूछें। नल बंद हो तो यहीं शिकायत की जा सकती है।"
+   },
+   "source_url": "https://nanded.gov.in/en/scheme/jal-jeevan-mission/",
+   "apply_url": "https://jaljeevanmission.gov.in/",
+   "rules": [
+    {
+     "any": [
+      {
+       "field": "area",
+       "in": [
+        "village"
+       ]
+      }
+     ]
+    }
+   ],
+   "words": "water tap पाणी नळ पानी नल pani"
+  },
+  {
+   "id": "sanjay-gandhi",
+   "icon": "money",
+   "group": "pension",
+   "name": {
+    "en": "Sanjay Gandhi Niradhar Anudan",
+    "mr": "संजय गांधी निराधार अनुदान योजना",
+    "hi": "संजय गांधी निराधार अनुदान योजना"
+   },
+   "gives": {
+    "en": "₹1,500 a month for people without support.",
+    "mr": "निराधार व्यक्तींना महिन्याला ₹1,500.",
+    "hi": "बेसहारा लोगों को महीने के ₹1,500।"
+   },
+   "who": {
+    "en": "Age 18 to 65: destitute people, widows, people with a disability or a serious illness, divorced women without support, transgender persons and others on the list. On the BPL list, or a family income up to ₹21,000 a year.",
+    "mr": "वय 18 ते 65: निराधार व्यक्ती, विधवा, दिव्यांग, गंभीर आजारी, पोटगी न मिळणाऱ्या घटस्फोटित महिला, तृतीयपंथी आणि यादीतील इतर. नाव दारिद्र्यरेषेच्या यादीत किंवा कुटुंबाचे वार्षिक उत्पन्न ₹21,000 पर्यंत.",
+    "hi": "उम्र 18 से 65: बेसहारा लोग, विधवा, दिव्यांग, गंभीर बीमार, गुज़ारा भत्ता न पाने वाली तलाक़शुदा महिलाएँ, ट्रांसजेंडर और सूची के अन्य लोग। नाम ग़रीबी रेखा की सूची में हो या परिवार की सालाना आय ₹21,000 तक।"
+   },
+   "how": {
+    "en": "Apply at the Collector's office, the Tahsil office (Sanjay Gandhi Yojana branch) or with the Talathi.",
+    "mr": "जिल्हाधिकारी कार्यालय, तहसील कार्यालय (संजय गांधी योजना शाखा) किंवा तलाठी कार्यालयात अर्ज करा.",
+    "hi": "ज़िलाधिकारी कार्यालय, तहसील कार्यालय (संजय गांधी योजना शाखा) या तलाठी कार्यालय में आवेदन करें।"
+   },
+   "source_url": "https://sjsa.maharashtra.gov.in/en/scheme/sanjay-gandhi-niradhar-anudan-yojana/",
+   "apply_url": "https://sas.mahait.org/",
+   "rules": [
+    {
+     "any": [
+      {
+       "field": "age",
+       "min": 18,
+       "max": 65
+      }
+     ]
+    },
+    {
+     "any": [
+      {
+       "field": "bpl",
+       "in": [
+        "yes"
+       ]
+      },
+      {
+       "field": "income",
+       "in": [
+        "21k"
+       ]
+      }
+     ]
+    },
+    {
+     "any": [
+      {
+       "field": "life",
+       "in": [
+        "widow",
+        "disabled",
+        "ill"
+       ]
+      }
+     ],
+     "soft": true
+    }
+   ],
+   "words": "pension monthly निराधार पेन्शन विधवा दिव्यांग पगार पेंशन अपंग widow disabled"
+  },
+  {
+   "id": "shravan-bal",
+   "icon": "elder",
+   "group": "pension",
+   "name": {
+    "en": "Shravan Bal Seva Pension",
+    "mr": "श्रावणबाळ सेवा राज्य निवृत्तीवेतन",
+    "hi": "श्रावणबाल सेवा राज्य पेंशन"
+   },
+   "gives": {
+    "en": "₹1,500 a month for people of 65 years and older.",
+    "mr": "65 वर्षे आणि त्याहून जास्त वयाच्या व्यक्तींना महिन्याला ₹1,500.",
+    "hi": "65 साल और उससे बड़े लोगों को महीने के ₹1,500।"
+   },
+   "who": {
+    "en": "Age 65 or more, on the BPL list or with an income below ₹21,000 a year.",
+    "mr": "वय 65 किंवा जास्त, नाव दारिद्र्यरेषेच्या यादीत किंवा वार्षिक उत्पन्न ₹21,000 पेक्षा कमी.",
+    "hi": "उम्र 65 या ज़्यादा, नाम ग़रीबी रेखा की सूची में या सालाना आय ₹21,000 से कम।"
+   },
+   "how": {
+    "en": "Apply at the Collector's office, the Tahsil office (Sanjay Gandhi Yojana branch) or with the Talathi.",
+    "mr": "जिल्हाधिकारी कार्यालय, तहसील कार्यालय (संजय गांधी योजना शाखा) किंवा तलाठी कार्यालयात अर्ज करा.",
+    "hi": "ज़िलाधिकारी कार्यालय, तहसील कार्यालय (संजय गांधी योजना शाखा) या तलाठी कार्यालय में आवेदन करें।"
+   },
+   "source_url": "https://sjsa.maharashtra.gov.in/en/scheme/shravan-bal-rajya-nivruttivetan-yojana/",
+   "apply_url": "https://sas.mahait.org/",
+   "rules": [
+    {
+     "any": [
+      {
+       "field": "age",
+       "min": 65
+      }
+     ]
+    },
+    {
+     "any": [
+      {
+       "field": "bpl",
+       "in": [
+        "yes"
+       ]
+      },
+      {
+       "field": "income",
+       "in": [
+        "21k"
+       ]
+      }
+     ]
+    }
+   ],
+   "words": "old age pension elderly म्हातारे वृद्ध पेन्शन ज्येष्ठ बुज़ुर्ग बुजुर्ग पेंशन बूढ़े aaji aajoba"
+  },
+  {
+   "id": "old-age-pension",
+   "icon": "elder",
+   "group": "pension",
+   "name": {
+    "en": "Indira Gandhi Old Age Pension",
+    "mr": "इंदिरा गांधी वृद्धापकाळ निवृत्तीवेतन",
+    "hi": "इंदिरा गांधी वृद्धावस्था पेंशन"
+   },
+   "gives": {
+    "en": "₹1,500 a month in all, from the central and the state government together.",
+    "mr": "केंद्र आणि राज्य सरकार मिळून महिन्याला एकूण ₹1,500.",
+    "hi": "केंद्र और राज्य सरकार मिलाकर महीने के कुल ₹1,500।"
+   },
+   "who": {
+    "en": "Age 65 or more, with the name on the BPL list.",
+    "mr": "वय 65 किंवा जास्त, आणि नाव दारिद्र्यरेषेच्या यादीत.",
+    "hi": "उम्र 65 या ज़्यादा, और नाम ग़रीबी रेखा की सूची में।"
+   },
+   "how": {
+    "en": "Apply at the Collector's office, the Tahsil office (Sanjay Gandhi Yojana branch) or with the Talathi.",
+    "mr": "जिल्हाधिकारी कार्यालय, तहसील कार्यालय (संजय गांधी योजना शाखा) किंवा तलाठी कार्यालयात अर्ज करा.",
+    "hi": "ज़िलाधिकारी कार्यालय, तहसील कार्यालय (संजय गांधी योजना शाखा) या तलाठी कार्यालय में आवेदन करें।"
+   },
+   "source_url": "https://sjsa.maharashtra.gov.in/en/scheme/indira-gandhi-national-old-age-pension-scheme/",
+   "apply_url": "https://nsap.nic.in/",
+   "rules": [
+    {
+     "any": [
+      {
+       "field": "age",
+       "min": 65
+      }
+     ]
+    },
+    {
+     "any": [
+      {
+       "field": "bpl",
+       "in": [
+        "yes"
+       ]
+      }
+     ]
+    }
+   ],
+   "words": "old age pension elderly म्हातारे वृद्ध पेन्शन ज्येष्ठ बुजुर्ग पेंशन"
+  },
+  {
+   "id": "widow-pension",
+   "icon": "elder",
+   "group": "pension",
+   "name": {
+    "en": "Indira Gandhi Widow Pension",
+    "mr": "इंदिरा गांधी विधवा निवृत्तीवेतन",
+    "hi": "इंदिरा गांधी विधवा पेंशन"
+   },
+   "gives": {
+    "en": "₹1,500 a month in all for widows.",
+    "mr": "विधवा महिलांना महिन्याला एकूण ₹1,500.",
+    "hi": "विधवा महिलाओं को महीने के कुल ₹1,500।"
+   },
+   "who": {
+    "en": "Widows aged 40 to 79 whose family is below the poverty line.",
+    "mr": "40 ते 79 वयाच्या विधवा, ज्यांचे कुटुंब दारिद्र्यरेषेखाली आहे.",
+    "hi": "40 से 79 साल की विधवाएँ, जिनका परिवार ग़रीबी रेखा से नीचे है।"
+   },
+   "how": {
+    "en": "Apply at the Collector's office, the Tahsil office (Sanjay Gandhi Yojana branch) or with the Talathi.",
+    "mr": "जिल्हाधिकारी कार्यालय, तहसील कार्यालय (संजय गांधी योजना शाखा) किंवा तलाठी कार्यालयात अर्ज करा.",
+    "hi": "ज़िलाधिकारी कार्यालय, तहसील कार्यालय (संजय गांधी योजना शाखा) या तलाठी कार्यालय में आवेदन करें।"
+   },
+   "source_url": "https://sjsa.maharashtra.gov.in/en/scheme/indira-gandhi-national-widow-pension-scheme/",
+   "apply_url": "https://nsap.nic.in/",
+   "rules": [
+    {
+     "any": [
+      {
+       "field": "life",
+       "in": [
+        "widow"
+       ]
+      }
+     ]
+    },
+    {
+     "any": [
+      {
+       "field": "age",
+       "min": 40,
+       "max": 79
+      }
+     ]
+    },
+    {
+     "any": [
+      {
+       "field": "bpl",
+       "in": [
+        "yes"
+       ]
+      }
+     ]
+    }
+   ],
+   "words": "widow pension विधवा पेन्शन पेंशन"
+  },
+  {
+   "id": "disability-pension",
+   "icon": "elder",
+   "group": "pension",
+   "name": {
+    "en": "Indira Gandhi Disability Pension",
+    "mr": "इंदिरा गांधी दिव्यांग निवृत्तीवेतन",
+    "hi": "इंदिरा गांधी दिव्यांग पेंशन"
+   },
+   "gives": {
+    "en": "₹1,500 a month in all for people with a disability.",
+    "mr": "दिव्यांग व्यक्तींना महिन्याला एकूण ₹1,500.",
+    "hi": "दिव्यांग लोगों को महीने के कुल ₹1,500।"
+   },
+   "who": {
+    "en": "People with a disability aged 18 to 79.",
+    "mr": "18 ते 79 वयाच्या दिव्यांग व्यक्ती.",
+    "hi": "18 से 79 साल के दिव्यांग लोग।"
+   },
+   "how": {
+    "en": "Apply at the Collector's office, the Tahsil office (Sanjay Gandhi Yojana branch) or with the Talathi.",
+    "mr": "जिल्हाधिकारी कार्यालय, तहसील कार्यालय (संजय गांधी योजना शाखा) किंवा तलाठी कार्यालयात अर्ज करा.",
+    "hi": "ज़िलाधिकारी कार्यालय, तहसील कार्यालय (संजय गांधी योजना शाखा) या तलाठी कार्यालय में आवेदन करें।"
+   },
+   "source_url": "https://sjsa.maharashtra.gov.in/en/scheme/indira-gandhi-national-disability-pension-scheme/",
+   "apply_url": "https://nsap.nic.in/",
+   "rules": [
+    {
+     "any": [
+      {
+       "field": "life",
+       "in": [
+        "disabled"
+       ]
+      }
+     ]
+    },
+    {
+     "any": [
+      {
+       "field": "age",
+       "min": 18,
+       "max": 79
+      }
+     ]
+    }
+   ],
+   "words": "disability pension दिव्यांग अपंग पेन्शन विकलांग पेंशन"
+  },
+  {
+   "id": "family-benefit",
+   "icon": "money",
+   "group": "pension",
+   "name": {
+    "en": "National Family Benefit",
+    "mr": "राष्ट्रीय कुटुंब लाभ योजना",
+    "hi": "राष्ट्रीय परिवार लाभ योजना"
+   },
+   "gives": {
+    "en": "₹20,000 once, when the person who earned for the family has died.",
+    "mr": "कुटुंबातील कमावत्या व्यक्तीचा मृत्यू झाल्यास एकदा ₹20,000.",
+    "hi": "घर के कमाने वाले की मृत्यु होने पर एक बार ₹20,000।"
+   },
+   "who": {
+    "en": "Families below the poverty line. The person who died was 18 to 59 years old.",
+    "mr": "दारिद्र्यरेषेखालील कुटुंबे. मृत व्यक्तीचे वय 18 ते 59 असावे.",
+    "hi": "ग़रीबी रेखा से नीचे के परिवार। मृत व्यक्ति की उम्र 18 से 59 हो।"
+   },
+   "how": {
+    "en": "Apply at the Collector's office, the Tahsil office (Sanjay Gandhi Yojana branch) or with the Talathi.",
+    "mr": "जिल्हाधिकारी कार्यालय, तहसील कार्यालय (संजय गांधी योजना शाखा) किंवा तलाठी कार्यालयात अर्ज करा.",
+    "hi": "ज़िलाधिकारी कार्यालय, तहसील कार्यालय (संजय गांधी योजना शाखा) या तलाठी कार्यालय में आवेदन करें।"
+   },
+   "source_url": "https://sjsa.maharashtra.gov.in/en/scheme/national-family-benefit-scheme/",
+   "apply_url": "https://nsap.nic.in/",
+   "rules": [
+    {
+     "any": [
+      {
+       "field": "life",
+       "in": [
+        "earner_lost"
+       ]
+      }
+     ]
+    },
+    {
+     "any": [
+      {
+       "field": "bpl",
+       "in": [
+        "yes"
+       ]
+      }
+     ]
+    }
+   ],
+   "words": "death मृत्यू मृत्यु निधन husband died कमावता"
+  },
+  {
+   "id": "post-matric",
+   "icon": "school",
+   "group": "study",
+   "name": {
+    "en": "Post-Matric Scholarship",
+    "mr": "मॅट्रिकोत्तर शिष्यवृत्ती",
+    "hi": "पोस्ट-मैट्रिक छात्रवृत्ति"
+   },
+   "gives": {
+    "en": "Fees and a monthly allowance after class 10.",
+    "mr": "दहावीनंतर शिक्षण शुल्क आणि मासिक निर्वाह भत्ता.",
+    "hi": "दसवीं के बाद फ़ीस और मासिक भत्ता।"
+   },
+   "who": {
+    "en": "Scheduled Caste or Neo-Buddhist students of Maharashtra after class 10, with a parents' income up to ₹2.5 lakh a year.",
+    "mr": "दहावीनंतर शिकणारे महाराष्ट्रातील अनुसूचित जाती किंवा नवबौद्ध विद्यार्थी, पालकांचे वार्षिक उत्पन्न ₹2.5 लाखांपर्यंत.",
+    "hi": "दसवीं के बाद पढ़ने वाले महाराष्ट्र के अनुसूचित जाति या नवबौद्ध छात्र, माता-पिता की सालाना आय ₹2.5 लाख तक।"
+   },
+   "how": {
+    "en": "Apply on the MahaDBT portal.",
+    "mr": "महाडीबीटी पोर्टलवर अर्ज करा.",
+    "hi": "महाडीबीटी पोर्टल पर आवेदन करें।"
+   },
+   "source_url": "https://sjsa.maharashtra.gov.in/en/scheme/government-of-india-post-matric-scholarship-scheme/",
+   "apply_url": "https://mahadbt.maharashtra.gov.in/",
+   "rules": [
+    {
+     "any": [
+      {
+       "field": "work",
+       "in": [
+        "student"
+       ]
+      }
+     ]
+    },
+    {
+     "any": [
+      {
+       "field": "category",
+       "in": [
+        "sc"
+       ]
+      }
+     ]
+    },
+    {
+     "any": [
+      {
+       "field": "income",
+       "in": [
+        "21k",
+        "250k"
+       ]
+      }
+     ]
+    }
+   ],
+   "words": "scholarship college fees शिष्यवृत्ती कॉलेज शिक्षण फी छात्रवृत्ति पढ़ाई study education"
+  },
+  {
+   "id": "swadhar",
+   "icon": "school",
+   "group": "study",
+   "name": {
+    "en": "Dr Ambedkar Swadhar Yojana",
+    "mr": "डॉ. आंबेडकर स्वाधार योजना",
+    "hi": "डॉ. आंबेडकर स्वाधार योजना"
+   },
+   "gives": {
+    "en": "Money for food and a room while studying away from home: ₹38,000 to ₹60,000 a year, depending on the place.",
+    "mr": "घरापासून दूर शिकताना जेवण आणि राहण्यासाठी पैसे: ठिकाणानुसार वर्षाला ₹38,000 ते ₹60,000.",
+    "hi": "घर से दूर पढ़ते समय खाने और रहने के लिए पैसे: जगह के अनुसार साल में ₹38,000 से ₹60,000।"
+   },
+   "who": {
+    "en": "Scheduled Caste or Neo-Buddhist students who may enter a government hostel, not local, with at least 50% marks and an income up to ₹2.5 lakh a year.",
+    "mr": "शासकीय वसतिगृहासाठी पात्र, स्थानिक नसलेले अनुसूचित जाती किंवा नवबौद्ध विद्यार्थी, किमान 50% गुण आणि वार्षिक उत्पन्न ₹2.5 लाखांपर्यंत.",
+    "hi": "सरकारी छात्रावास के योग्य, स्थानीय न होने वाले अनुसूचित जाति या नवबौद्ध छात्र, कम से कम 50% अंक और सालाना आय ₹2.5 लाख तक।"
+   },
+   "how": {
+    "en": "Apply on the HMAS portal.",
+    "mr": "HMAS पोर्टलवर अर्ज करा.",
+    "hi": "HMAS पोर्टल पर आवेदन करें।"
+   },
+   "source_url": "https://sjsa.maharashtra.gov.in/en/scheme/bharatratna-dr-babasaheb-ambedkar-swadhar-yojana/",
+   "apply_url": "https://hmas.mahait.org/",
+   "rules": [
+    {
+     "any": [
+      {
+       "field": "work",
+       "in": [
+        "student"
+       ]
+      }
+     ]
+    },
+    {
+     "any": [
+      {
+       "field": "category",
+       "in": [
+        "sc"
+       ]
+      }
+     ]
+    },
+    {
+     "any": [
+      {
+       "field": "income",
+       "in": [
+        "21k",
+        "250k"
+       ]
+      }
+     ]
+    }
+   ],
+   "words": "hostel room scholarship वसतिगृह होस्टेल शिष्यवृत्ती छात्रावास छात्रवृत्ति"
+  },
+  {
+   "id": "savitribai-phule",
+   "icon": "school",
+   "group": "study",
+   "name": {
+    "en": "Savitribai Phule Scholarship",
+    "mr": "सावित्रीबाई फुले शिष्यवृत्ती",
+    "hi": "सावित्रीबाई फुले छात्रवृत्ति"
+   },
+   "gives": {
+    "en": "₹600 a year for girls in class 5 to 7, and ₹1,000 in class 8 to 10.",
+    "mr": "पाचवी ते सातवीच्या मुलींना वर्षाला ₹600, आठवी ते दहावीच्या मुलींना ₹1,000.",
+    "hi": "पाँचवीं से सातवीं की लड़कियों को साल में ₹600, आठवीं से दसवीं को ₹1,000।"
+   },
+   "who": {
+    "en": "Scheduled Caste girls in class 5 to 10. There is no income limit.",
+    "mr": "पाचवी ते दहावीत शिकणाऱ्या अनुसूचित जातीच्या मुली. उत्पन्नाची अट नाही.",
+    "hi": "पाँचवीं से दसवीं में पढ़ने वाली अनुसूचित जाति की लड़कियाँ। आय की शर्त नहीं है।"
+   },
+   "how": {
+    "en": "Apply on the MahaDBT portal.",
+    "mr": "महाडीबीटी पोर्टलवर अर्ज करा.",
+    "hi": "महाडीबीटी पोर्टल पर आवेदन करें।"
+   },
+   "source_url": "https://sjsa.maharashtra.gov.in/en/scheme/savitribai-phule-scholarship-award-of-scholarships-to-b-c-girl-students-studying-in-std-8th-to10-th/",
+   "apply_url": "https://mahadbt.maharashtra.gov.in/",
+   "rules": [
+    {
+     "any": [
+      {
+       "field": "work",
+       "in": [
+        "student"
+       ]
+      }
+     ]
+    },
+    {
+     "any": [
+      {
+       "field": "gender",
+       "in": [
+        "woman"
+       ]
+      }
+     ]
+    },
+    {
+     "any": [
+      {
+       "field": "category",
+       "in": [
+        "sc"
+       ]
+      }
+     ]
+    },
+    {
+     "any": [
+      {
+       "field": "age",
+       "min": 9,
+       "max": 17
+      }
+     ],
+     "soft": true
+    }
+   ],
+   "words": "girl school मुलगी शाळा शिष्यवृत्ती लड़की स्कूल छात्रवृत्ति scholarship"
+  }
+ ]
+}

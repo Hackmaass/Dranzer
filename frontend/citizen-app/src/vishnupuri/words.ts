@@ -35,35 +35,35 @@ type Words = {
   follow: string; complaints: string; all: string; states: Record<State, string>;
   soundOn: string; soundOff: string; hidePins: string; showPins: string; night: string; day: string; earlier: string; later: string;
   stood: (n: string) => string; how: string; sample: string; real: string; previous: string; next: string; done: string;
-  closedBy: string; report: string; flat: string; world: string; sources: string; drawn: string;
+  closedBy: string; report: string; track: string; trackNote: string; flat: string; world: string; sources: string; drawn: string;
 };
 
 export const WORDS: By<Words> = {
   en: {
-    fly: "Fly to", place: "Nanded", enter: "Enter", loading: "Loading", lead: "This is Vishnupuri, built from what satellites see. Turn on the sound for the full visit.",
+    fly: "Fly to", place: "Nanded", enter: "Explore Vishnupuri in 3D", loading: "Loading", lead: "This is Vishnupuri, built from what satellites see. Turn on the sound for the full visit.",
     drag: "click and drag to look around", dragTouch: "drag with a finger to look around", zoom: "scroll to go closer or farther", zoomTouch: "pinch to go closer or farther", pins: ["open a pin", "to read a complaint"], skip: "Skip",
     follow: "Follow one complaint", complaints: "Complaints", all: "Back to all", states: { waiting: "Waiting", fixing: "Being fixed", late: "Late", fixed: "Fixed" },
     soundOn: "Turn on the sound", soundOff: "Turn off the sound", hidePins: "Hide the pins", showPins: "Show the pins", night: "Night", day: "Day", earlier: "One year earlier", later: "One year later",
     stood: (n) => `${n} of the buildings on this map stood here`, how: "How it works", sample: "Sample complaint", real: "Real place", previous: "Previous", next: "Next", done: "Finish",
-    closedBy: "The citizen said yes, and the complaint is closed.", report: "Report a problem", flat: "This browser cannot show the 3D map. You can still report a problem.",
+    closedBy: "The citizen said yes, and the complaint is closed.", report: "Report a problem", track: "Track my complaint", trackNote: "Use the mobile number that you complained with. A complaint without a number opens only on the device where you made it, while you are still signed in there.", flat: "This browser cannot show the 3D map. You can still report a problem.",
     world: "3D map of Vishnupuri", sources: "Where the map comes from", drawn: "Buildings, their heights and years, trees, roads, water and power lines come from satellite and map data. Colours, vehicles, people and street lights are drawn. The complaints are samples.",
   },
   mr: {
-    fly: "चला", place: "नांदेडला", enter: "आत या", loading: "उघडत आहे", lead: "ही विष्णुपुरी, उपग्रहांना दिसते तशी उभी केलेली. पूर्ण अनुभवासाठी आवाज सुरू करा.",
+    fly: "चला", place: "नांदेडला", enter: "विष्णुपुरी 3D मध्ये पाहा", loading: "उघडत आहे", lead: "ही विष्णुपुरी, उपग्रहांना दिसते तशी उभी केलेली. पूर्ण अनुभवासाठी आवाज सुरू करा.",
     drag: "फिरण्यासाठी माऊसने ओढा", dragTouch: "फिरण्यासाठी बोटाने ओढा", zoom: "जवळ किंवा दूर जाण्यासाठी स्क्रोल करा", zoomTouch: "जवळ किंवा दूर जाण्यासाठी दोन बोटं वापरा", pins: ["खुणेवर दाबा", "आणि तक्रार वाचा"], skip: "पुढे जा",
     follow: "एका तक्रारीसोबत चला", complaints: "तक्रारी", all: "सर्व दाखवा", states: { waiting: "वाट पाहत आहे", fixing: "काम सुरू आहे", late: "उशीर झाला", fixed: "काम झालं" },
     soundOn: "आवाज सुरू करा", soundOff: "आवाज बंद करा", hidePins: "खुणा लपवा", showPins: "खुणा दाखवा", night: "रात्र", day: "दिवस", earlier: "एक वर्ष आधी", later: "एक वर्ष नंतर",
     stood: (n) => `या नकाशावरच्या इमारतींपैकी ${n} तेव्हा इथे होत्या`, how: "हे कसं चालतं", sample: "नमुना तक्रार", real: "खरं ठिकाण", previous: "मागे", next: "पुढे", done: "पूर्ण",
-    closedBy: "नागरिक हो म्हणाले आणि तक्रार बंद झाली.", report: "तक्रार सांगा", flat: "या ब्राउझरमध्ये 3D नकाशा दिसू शकत नाही. तक्रार मात्र सांगता येते.",
+    closedBy: "नागरिक हो म्हणाले आणि तक्रार बंद झाली.", report: "तक्रार सांगा", track: "माझी तक्रार पाहा", trackNote: "ज्या मोबाईल नंबरवरून तक्रार केली तोच नंबर लिहा. नंबर न देता केलेली तक्रार फक्त त्याच फोन किंवा संगणकावर, लॉग आउट होईपर्यंत दिसते.", flat: "या ब्राउझरमध्ये 3D नकाशा दिसू शकत नाही. तक्रार मात्र सांगता येते.",
     world: "विष्णुपुरीचा 3D नकाशा", sources: "नकाशा कुठून आला", drawn: "इमारती, त्यांची उंची आणि वर्षं, झाडं, रस्ते, पाणी आणि वीजवाहिन्या उपग्रह आणि नकाशाच्या माहितीतून आल्या आहेत. रंग, वाहनं, माणसं आणि रस्त्यावरचे दिवे चितारलेले आहेत. तक्रारी नमुन्यासाठी आहेत.",
   },
   hi: {
-    fly: "चलिए", place: "नांदेड", enter: "अंदर आइए", loading: "खुल रहा है", lead: "यह विष्णुपुरी है, वैसी ही जैसी उपग्रह देखते हैं. पूरे अनुभव के लिए आवाज़ चालू कीजिए.",
+    fly: "चलिए", place: "नांदेड", enter: "विष्णुपुरी को 3D में देखिए", loading: "खुल रहा है", lead: "यह विष्णुपुरी है, वैसी ही जैसी उपग्रह देखते हैं. पूरे अनुभव के लिए आवाज़ चालू कीजिए.",
     drag: "घूमने के लिए माउस से खींचिए", dragTouch: "घूमने के लिए उँगली से खींचिए", zoom: "पास या दूर जाने के लिए स्क्रोल कीजिए", zoomTouch: "पास या दूर जाने के लिए दो उँगलियाँ चलाइए", pins: ["निशान दबाइए", "और शिकायत पढ़िए"], skip: "आगे बढ़िए",
     follow: "एक शिकायत के साथ चलिए", complaints: "शिकायतें", all: "सब दिखाइए", states: { waiting: "इंतज़ार में", fixing: "काम चल रहा है", late: "देर हो गई", fixed: "काम हो गया" },
     soundOn: "आवाज़ चालू कीजिए", soundOff: "आवाज़ बंद कीजिए", hidePins: "निशान छिपाइए", showPins: "निशान दिखाइए", night: "रात", day: "दिन", earlier: "एक साल पहले", later: "एक साल बाद",
     stood: (n) => `इस नक्शे की इमारतों में से ${n} तब यहाँ थीं`, how: "यह कैसे काम करता है", sample: "नमूना शिकायत", real: "असली जगह", previous: "पीछे", next: "आगे", done: "समाप्त",
-    closedBy: "नागरिक ने हाँ कहा और शिकायत बंद हो गई.", report: "शिकायत बताइए", flat: "इस ब्राउज़र में 3D नक्शा नहीं दिख सकता. शिकायत फिर भी बताई जा सकती है.",
+    closedBy: "नागरिक ने हाँ कहा और शिकायत बंद हो गई.", report: "शिकायत बताइए", track: "मेरी शिकायत देखिए", trackNote: "जिस मोबाइल नंबर से शिकायत की थी वही नंबर लिखिए. बिना नंबर की शिकायत सिर्फ़ उसी फ़ोन या कंप्यूटर पर, लॉग आउट होने तक दिखती है.", flat: "इस ब्राउज़र में 3D नक्शा नहीं दिख सकता. शिकायत फिर भी बताई जा सकती है.",
     world: "विष्णुपुरी का 3D नक्शा", sources: "नक्शा कहाँ से आया", drawn: "इमारतें, उनकी ऊँचाई और साल, पेड़, सड़कें, पानी और बिजली की लाइनें उपग्रह और नक्शे के डेटा से आई हैं. रंग, गाड़ियाँ, लोग और सड़क की लाइटें बनाई गई हैं. शिकायतें नमूने हैं.",
   },
 };

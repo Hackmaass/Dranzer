@@ -33,12 +33,12 @@ This is without the time of the AI, which comes on top. The largest step that is
 ## 2. The seven extensions
 | | New | Limit |
 |---|---|---|
-| 1 Policy | `POST /policy/preview`: what a version would do to the open complaints, before it counts | Shows now, not what is filed in between |
+| 1 Policy | `POST /policy/preview`: what a version would do to the open complaints, before it counts | Anything that changes after it makes the approval invalid: preview again |
 | 2 Attacks | Reads a text also in look-alike letters, digits as letters, accents, single letters, codes, backwards. 46 of 50 attacks found (24 before), no false alarm in 40 tricky and 800 old complaints | The list is our own. Vague requests without an order are not found. Rights never depend on it |
 | 3 Tasks | `outlook`: when all is done, which task decides that, and how long the others can wait | Uses the planned days |
 | 4 Photos | Also finds turned copies, frames and screenshots of the old photo | A photo of a photo, taken at an angle, needs a person |
 | 5 Silence | `next`: what happens by itself, and when. The check no longer locks every waiting case | |
-| 6 Places | How long each repair held, whether it gets shorter, an estimated date, the most urgent first | An estimate from few dates, no forecast model |
+| 6 Places | How long each repair held, whether it gets shorter, an estimated date, the most urgent first. Counts across departments, and an agreed inspection has an owner | An estimate from few dates, no forecast model |
 | 7 Deadlines | The owner is reminded when 75 % of the time is gone, once for each deadline | Only for escalated cases; the first deadline has its own warning |
 
 ## 3. Research

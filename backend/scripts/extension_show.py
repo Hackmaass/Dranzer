@@ -71,24 +71,26 @@ def policy(demo: Demo, _words: str) -> Iterator[Step]:
 
     ahead = demo.call("POST", f"{path}/preview", demo.head, version="V2")
     still = demo.call("GET", f"{path}/cases/{gid}", demo.head)
+    names, moves = ahead["departments"], [row["department"] for row in ahead["rows"] if row["department"][0] != row["department"][1]]
     yield step(
         "Before update V2 counts, the program says what it would change",
-        ahead["cases_changed"] == 1 and still["department"] == old["department"] and still["due_at"] == old["due_at"],
+        ahead["affected"] == 1 and still["department"] == old["department"] and still["due_at"] == old["due_at"],
         "Only a look ahead. Nothing was saved, and the complaint still follows the old rules.", rows=[
-            ["Open complaints", str(ahead["open_cases"])], ["Would change", str(ahead["cases_changed"])],
-            *[["Would move", f"{move['from']} to {move['to']}: {move['cases']}"] for move in ahead["moves"]],
-            ["Would get less time", str(ahead["shorter"])], ["Would be late at once", str(ahead["late_at_once"])],
+            ["Open complaints", str(ahead["checked"])], ["Would change", str(ahead["affected"])],
+            *[["Would move", f"{names[before]} to {names[after]}"] for before, after in moves],
+            ["Would get less time", str(ahead["counts"]["shorter"])], ["Would be late at once", str(ahead["counts"]["newly_overdue"])],
         ],
     )
 
     later(demo, 24)
-    demo.call("POST", f"{path}/activate", demo.head, version="V2")
+    done = demo.call("POST", f"{path}/activate", demo.head, version="V2", plan=ahead["plan"])["reconciled"]
     new = demo.call("GET", f"{path}/cases/{gid}", demo.head)
     counted = datetime.fromisoformat(new["due_at"]) - datetime.fromisoformat(old["filed_at"])
     yield step(
         "The next day the district sends update V2. Nothing is restarted",
-        new["department"] != old["department"] and new["sla_days"] == 4 and counted.days == 4 and new["filed_at"] == old["filed_at"],
-        "The open complaint follows at once. Its days are counted from the first day, not from today.",
+        new["department"] != old["department"] and new["sla_days"] == 4 and counted.days == 4 and new["filed_at"] == old["filed_at"]
+        and done["planned"] == done["applied"] == 1,
+        "The open complaint follows at once, exactly as the look ahead said. Its days are counted from the first day, not from today.",
         table={"head": ["", "Before", "After V2"], "rows": [
             ["Complaint", gid, new["grievance_id"]], ["Department", old["department"], new["department"]],
             ["Time", f"{old['sla_days']} days", f"{new['sla_days']} days"], ["Deadline", when(old["due_at"]), when(new["due_at"])],

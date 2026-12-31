@@ -6,6 +6,7 @@ only its hash. So neither a copy of the database nor the signing secret of the c
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 import hashlib
@@ -200,6 +201,7 @@ def make(
     created_by: str,
     department_id: str | None = None,
     taluka: str | None = None,
+    secret: tuple[str, str] | None = None,
 ) -> tuple[dict[str, Any], str] | None:
     """(account, password). The password is shown once and never stored. None: the name is taken."""
     full_name, username = " ".join(full_name.split()), clean_username(username)
@@ -208,9 +210,9 @@ def make(
     if not _USERNAME.fullmatch(username):
         raise AccountError("The login name needs 3 to 40 small letters, numbers, dots or dashes, without spaces.")
     limits = _limits(repo, role, department_id, taluka)
-    password = new_password()
+    password, password_hash = secret or new_secret()
     account = repo.create_officer(
-        _new_account(full_name, username, role, hash_password(password), created_by=created_by, **limits)
+        _new_account(full_name, username, role, password_hash, created_by=created_by, **limits)
     )
     return (account, password) if account else None
 
@@ -244,6 +246,12 @@ def reset_password(repo: DatabaseRepository, account: dict[str, Any]) -> str:
     return password
 
 
+def new_secret() -> tuple[str, str]:
+    """A new password and its slow hash."""
+    password = new_password()
+    return password, hash_password(password)
+
+
 def starter_team(repo: DatabaseRepository, *, created_by: str) -> list[tuple[dict[str, Any], str]]:
     """One login of each other role, to try them. A name that exists already stays as it is."""
     taluka = DISTRICT.talukas[0].name
@@ -255,9 +263,11 @@ def starter_team(repo: DatabaseRepository, *, created_by: str) -> list[tuple[dic
         ("department", f"Officer, {department['department_name']}", "department_officer", works_for),
         ("field", f"Field worker, {department['department_name']}", FIELD_WORKER, works_for),
     )
+    with ThreadPoolExecutor(len(team)) as pool:  # A hash is slow on purpose. One after the other took 13 seconds on a slow laptop.
+        secrets_of = list(pool.map(lambda _: new_secret(), team))
     made = (
-        make(repo, full_name=full_name, username=username, role=role, created_by=created_by, **limits)
-        for username, full_name, role, limits in team
+        make(repo, full_name=full_name, username=username, role=role, created_by=created_by, secret=secret, **limits)
+        for (username, full_name, role, limits), secret in zip(team, secrets_of)
     )
     return [pair for pair in made if pair]
 

@@ -149,7 +149,7 @@ Keep this handoff outside the repository while running the existing scope checks
 |---|---|---|
 | Offline backend | 90 pytest tests passed. Migration validation, preflight and strict evaluation passed. | No real device, production database or vendor call proved by this. |
 | 800 supplied examples | On main, 640 correct categories and 649 departments. On the feature branch, 800 correct categories, departments, assignments and deadlines. All 127 protected examples avoided automatic closure. Immediate closures on intake went from 382 to zero. | Synthetic development replay through drafts and submission, history withheld. Fresh judging accuracy is unknown. |
-| Alternate wording | 28/32 matched category and department. Four needed clarification. All eight protected examples were held. | `backend/evals/field_phrasing.csv` has already influenced development. It is a regression set. |
+| Alternate wording | 29/32 matched category and department with the live word rules. Three needed clarification. All eight protected examples were held. | `backend/evals/field_phrasing.csv` has already influenced development. It is a regression set. |
 | Deadline risk | ROC-AUC 0.6468 on 109 later resolved examples. | Modest ranking ability. Keep deterministic pre-deadline alerts. |
 | Duplicates | Eight offline pairs, precision 1.00 and recall 0.75. | Small sample. A recorded cross-language miss is described below. |
 

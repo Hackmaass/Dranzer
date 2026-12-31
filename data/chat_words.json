@@ -161,6 +161,21 @@
       "hi": ["फ़ोटो मिल गया, पर उसमें दिक्कत मुझे समझ नहीं आई। क्या हुआ है, बताएँगे?"],
       "en": ["I got the photo, but I cannot see the problem in it. Can you tell me what is wrong?"]
     },
+    "separate_offer": {
+      "mr": ["सुरक्षित वाटत असेल तर दिवा किंवा रस्ता यांसारखी सार्वजनिक अडचण वेगळी सांगू शकता."],
+      "hi": ["अगर सुरक्षित लगे तो बत्ती या सड़क जैसी सार्वजनिक दिक्कत अलग से बता सकते हैं।"],
+      "en": ["If it feels safe, you can report a public problem, such as a light or a road, on its own."]
+    },
+    "separate_start": {
+      "mr": ["फक्त सार्वजनिक अडचण आणि तिच्या जवळची ओळखीची जागा सांगा. स्वतःबद्दल काही लिहू नका. आधीच्या तक्रारीतलं काहीही यात जात नाही."],
+      "hi": ["सिर्फ़ सार्वजनिक दिक्कत और उसके पास की जानी-पहचानी जगह बताइए। अपने बारे में कुछ न लिखें। पिछली शिकायत की कोई बात इसमें नहीं जाती।"],
+      "en": ["Tell me only the public problem and a known place near it. Write nothing about yourself. Nothing from the earlier report goes into this one."]
+    },
+    "photo_kept": {
+      "mr": ["फोटो पुरावा म्हणून जोडला. AI ने तो पाहिलेला नाही. काय झालंय ते सांगाल का?"],
+      "hi": ["फ़ोटो सबूत के तौर पर जोड़ दिया। AI ने उसे नहीं देखा है। क्या हुआ है, बताएँगे?"],
+      "en": ["I attached the photo as proof. The AI has not looked at it. Can you tell me what is wrong?"]
+    },
     "photo_gone": {
       "mr": ["फोटो आता मिळत नाही. तो पुन्हा पाठवा, किंवा फोटोशिवाय नोंदवू का?"],
       "hi": ["वह फ़ोटो अब नहीं मिल रहा। फिर से भेजिए, या बिना फ़ोटो के दर्ज कर दूँ?"],
@@ -465,6 +480,7 @@
   "buttons": {
     "yes": {"mr": "हो", "hi": "हाँ", "en": "Yes"},
     "no": {"mr": "नाही", "hi": "नहीं", "en": "No"},
+    "separate": {"mr": "वेगळी सार्वजनिक तक्रार", "hi": "अलग सार्वजनिक शिकायत", "en": "Separate public request"},
     "register": {"mr": "हो, नोंदवा", "hi": "हाँ, दर्ज करें", "en": "Yes, register it"},
     "change": {"mr": "काही बदलायचं आहे", "hi": "कुछ बदलना है", "en": "Change something"},
     "hide_name": {"mr": "माझं नाव लपवा", "hi": "मेरा नाम छिपाइए", "en": "Hide my name"},

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import { AuthenticatedMediaImage } from "../components/AuthenticatedMediaImage";
 import { api, type FieldCase, type Officer } from "../lib/api";
+import { extensions, type MyInspection } from "../lib/extensions";
 
 type Language = "mr" | "hi" | "en";
 const KEPT = "takrarsathi_field_language";
@@ -13,6 +14,7 @@ const WORDS: Record<Language, Record<string, string>> = {
     citizen: "नागरिकाने सांगितलं", waiting: "तुम्ही काम झालं असं कळवलं. आता ऑफिस तपासेल.", going: "काम सुरू आहे",
     private: "ही खाजगी तक्रार आहे. याबद्दल बाहेर कोणाशीही बोलू नका.", out: "बाहेर पडा", place: "ठिकाण", wait: "थांबा…",
     before: "नागरिकाचा फोटो", password: "पासवर्ड बदला",
+    inspect: "तपासणी", times: "इतक्या वेळा बिघडलं", back2: "ऑफिसने परत पाठवलं", found: "काय आढळलं ते लिहा", inspected: "तपासणी झाली",
   },
   hi: {
     title: "मेरा काम", empty: "अभी कोई काम नहीं है।", failed: "काम नहीं दिख रहा। इंटरनेट देखिए।", again: "फिर से देखें",
@@ -21,6 +23,7 @@ const WORDS: Record<Language, Record<string, string>> = {
     citizen: "नागरिक ने बताया", waiting: "आपने बताया कि काम हो गया। अब दफ़्तर जाँच करेगा।", going: "काम चल रहा है",
     private: "यह निजी शिकायत है। इसके बारे में बाहर किसी से बात न करें।", out: "बाहर निकलें", place: "जगह", wait: "रुकिए…",
     before: "नागरिक की फ़ोटो", password: "पासवर्ड बदलें",
+    inspect: "जाँच", times: "इतनी बार ख़राब हुआ", back2: "दफ़्तर ने वापस भेजा", found: "क्या मिला, लिखिए", inspected: "जाँच हो गई",
   },
   en: {
     title: "My work", empty: "There is no work for you now.", failed: "Your work could not be loaded. Check the internet.", again: "Try again",
@@ -29,6 +32,7 @@ const WORDS: Record<Language, Record<string, string>> = {
     citizen: "The citizen said", waiting: "You said that the work is done. The office checks it now.", going: "Work has started",
     private: "This is a private complaint. Do not talk about it with anybody outside.", out: "Log out", place: "Place", wait: "Please wait…",
     before: "Photo from the citizen", password: "Change my password",
+    inspect: "Inspection", times: "Times it broke", back2: "Sent back by the office", found: "Write what you found", inspected: "The inspection is done",
   },
 };
 
@@ -46,12 +50,15 @@ export function MyWorkPage({ token, officer, onSignOut, onChangePassword }: MyWo
     return kept === "hi" || kept === "en" ? kept : "mr";
   });
   const [cases, setCases] = useState<FieldCase[] | null>(null);
+  const [inspections, setInspections] = useState<MyInspection[]>([]);
   const [failed, setFailed] = useState(false);
   const words = WORDS[language];
 
   const load = useCallback(async () => {
     try {
-      setCases(await api.getMyWork(token, language));
+      const [work, checks] = await Promise.all([api.getMyWork(token, language), extensions.myInspections(token, language).catch(() => [])]);
+      setCases(work);
+      setInspections(checks);
       setFailed(false);
     } catch {
       setFailed(true);
@@ -106,7 +113,10 @@ export function MyWorkPage({ token, officer, onSignOut, onChangePassword }: MyWo
           </div>
         )}
         {!cases && !failed && <div role="status" className="skeleton h-48 rounded-xl" />}
-        {cases?.length === 0 && <p className="panel px-6 py-10 text-2xl font-bold">{words.empty}</p>}
+        {cases?.length === 0 && inspections.length === 0 && <p className="panel px-6 py-10 text-2xl font-bold">{words.empty}</p>}
+        {inspections.map((work) => (
+          <InspectionWork key={work.number} token={token} work={work} language={language} onChanged={load} />
+        ))}
         {cases?.map((c) => (
           <Work key={c.grievance_id} token={token} work={c} language={language} onChanged={changed} />
         ))}
@@ -261,6 +271,67 @@ function Work({
             {error}
           </p>
         )}
+      </div>
+    </article>
+  );
+}
+
+/** An agreed inspection of a place that keeps breaking. No complaint of a citizen stands in it. */
+function InspectionWork({ token, work, language, onChanged }: { token: string; work: MyInspection; language: Language; onChanged: () => Promise<void> }) {
+  const words = WORDS[language];
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const move = async (note?: string) => {
+    setBusy(true);
+    setError("");
+    try {
+      await extensions.moveInspection(token, work.number, language, note);
+      await onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : words.failed);
+    }
+    setBusy(false);
+  };
+  return (
+    <article className="panel overflow-hidden" aria-label={`${words.inspect}, ${work.service}`}>
+      <div className="space-y-3 p-4">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <h2 className="tall text-[2.25rem] leading-[1.1]">{words.inspect}: {work.service}</h2>
+          <span className="text-xs text-slate-600">{work.number}</span>
+        </div>
+        <p className="flex flex-wrap gap-2 empty:hidden">
+          {work.late && <span className="tag bg-rose-600 text-white">{words.late}</span>}
+          {work.state === "started" && <span className="tag bg-slate-800 text-white">{words.going}</span>}
+        </p>
+        <dl className="divide-y divide-slate-200 text-base">
+          <Line name={words.place} value={[work.place, work.taluka].filter(Boolean).join(", ")} />
+          <Line name={words.due} value={work.due} />
+          <Line name={words.times} value={String(work.times)} />
+          <Line name={words.order} value={work.instruction} />
+          {work.returned && <Line name={words.back2} value={work.returned} />}
+        </dl>
+      </div>
+      <div className="space-y-3 border-t border-slate-200 p-4">
+        {work.state === "submitted" ? (
+          <p className="rounded-lg bg-emerald-600 p-3 font-semibold text-white">{words.waiting}</p>
+        ) : work.state === "started" ? (
+          <form
+            className="space-y-3"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void move(String(new FormData(event.currentTarget).get("note")).trim());
+            }}
+          >
+            <label className="block">
+              <span className="label">{words.found}</span>
+              <textarea name="note" className="field text-base" rows={3} required minLength={3} maxLength={1000} />
+            </label>
+            <button type="submit" className="btn btn-primary min-h-12 w-full text-base" disabled={busy}>{busy ? words.wait : words.inspected}</button>
+          </form>
+        ) : (
+          <button type="button" className="btn btn-primary min-h-12 w-full text-base" disabled={busy} onClick={() => void move()}>{busy ? words.wait : words.start}</button>
+        )}
+        {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
       </div>
     </article>
   );

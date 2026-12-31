@@ -25,7 +25,7 @@ from fastapi import HTTPException, status
 
 from app.config import Settings
 from app.db import DatabaseRepository
-from app.extensions import policy, policy_link, silence
+from app.extensions import clock, policy, policy_link, silence
 from app.extensions.policy import words as policy_words
 from app.routers.grievances import (
     confirm_or_dispute_resolution,
@@ -176,6 +176,7 @@ def _blank_draft() -> dict[str, Any]:
         "chosen": False,  # The AI has had its turn to choose a question.
         "question": "", "question_by": "", "picks": [], "answer": "",
         "kind": "",  # The official type of the first clear reading, for the card. At the yes the server sorts again.
+        "separate": False,  # A public problem told after a protected report. Nothing of the report may reach it.
         "asks": {},  # Not a complaint: a question with its official answer, which the person may have saved.
     }
 
@@ -258,18 +259,19 @@ def history(user: AuthenticatedUser, language: str, cfg: Settings, repo: Databas
             guard.lock.release()
 
 
-def _news_of(case: dict[str, Any]) -> str:
+def _news_of(case: dict[str, Any], moment: datetime) -> str:
     """What there is to tell about a case now. The chat speaks up by itself when this changes."""
     stage, asked = stage_of(case), (case.get("case_notes") or {}).get("question")
     if asked and stage not in ("fixed", "closed"):
         return f"asks_{asked}"
-    return "late" if is_late(case) and stage in ("received", "working") else stage
+    return "late" if is_late(case, moment) and stage in ("received", "working") else stage
 
 
 def _tell_news(state: dict[str, Any], user: AuthenticatedUser, language: str, cfg: Settings, repo: DatabaseRepository) -> bool:
     """Every change of a case appears once. True when ``state`` has to be saved."""
     cases = {c["grievance_id"]: c for c in repo.list_grievances_by_auth_user(to_auth_uuid(user.user_id))}
-    now = {gid: _news_of(case) for gid, case in cases.items()}
+    moment = clock.now(repo)
+    now = {gid: _news_of(case, moment) for gid, case in cases.items()}
     told: dict[str, str] = state.setdefault("told", {})
     unknown = now.keys() - told.keys()  # Older than this list. Nobody wants ten old messages at once.
     told.update({gid: now[gid] for gid in unknown})
@@ -352,7 +354,9 @@ def erase(user: AuthenticatedUser, repo: DatabaseRepository) -> None:
         silence.stop_waiting(repo, f"draft:{state['unfinished'][0]}", "unfinished_report")
 
 
-def answer(body: ChatRequest, user: AuthenticatedUser, cfg: Settings, repo: DatabaseRepository) -> dict[str, Any]:
+def answer(
+    body: ChatRequest, user: AuthenticatedUser, cfg: Settings, repo: DatabaseRepository, *, in_app: bool = True
+) -> dict[str, Any]:
     owner = to_auth_uuid(user.user_id)
     guard = _lock_of(owner)
     with guard.lock:
@@ -362,7 +366,7 @@ def answer(body: ChatRequest, user: AuthenticatedUser, cfg: Settings, repo: Data
             messages = [m for m in state["messages"] if m["id"] in ids]
         else:
             last = datetime.fromisoformat(state["messages"][-1]["at"])
-            turn = _Turn(body, user, cfg, repo, state)
+            turn = _Turn(body, user, cfg, repo, state, in_app=in_app)
             messages = turn.run()
             watch = _watch_report(repo, state, turn, body.language, pause=datetime.now(timezone.utc) - last > timedelta(hours=1))
             state.setdefault("told", {}).update(turn.shown)
@@ -392,8 +396,10 @@ class _Turn:
     """One message of the person and the reply to it. Changes ``state``; the caller saves it."""
 
     def __init__(
-        self, body: ChatRequest, user: AuthenticatedUser, cfg: Settings, repo: DatabaseRepository, state: dict[str, Any]
+        self, body: ChatRequest, user: AuthenticatedUser, cfg: Settings, repo: DatabaseRepository, state: dict[str, Any],
+        *, in_app: bool = True,
     ) -> None:
+        self.may_separate = in_app and cfg.separate_request_enabled  # Messages show up on a locked phone. The app does not.
         self.body, self.user, self.cfg, self.repo, self.state = body, user, cfg, repo, state
         self.language: str = body.language
         self.owner = to_auth_uuid(user.user_id)
@@ -760,7 +766,7 @@ class _Turn:
             return "what"
         if may_ask and not draft["clear"] and "what" not in asked:
             return "what"
-        if may_ask and not draft["taluka"] and "here" not in asked and "place" not in asked:
+        if may_ask and not draft["separate"] and not draft["taluka"] and "here" not in asked and "place" not in asked:
             return "here"
         if may_ask and not draft["private"]:
             if "place" not in asked and (draft["elsewhere"] or not draft["place"] and not draft["spot"]):
@@ -917,6 +923,7 @@ class _Turn:
             "what": self._what(), "place": self._place(), "taluka": taluka, "taluka_id": draft["taluka"],
             "since": draft["since"], "photo": bool(draft["photo"]),
             "name_hidden": self._hidden(), "private": draft["private"], **self._sorted_as(),
+            **({"sent": self._story()} if draft["separate"] and not draft["private"] else {}),
         }
         if draft["private"]:
             self.reply["buttons"] = [self._button("tell", "yes"), self._button("change"), self._button("do_not_tell", "no")]
@@ -1000,6 +1007,7 @@ class _Turn:
             self.say("no_officer")
             self.reply["help"] = [chat_words.help_line("14416", self.language)]
             self._close_draft()
+            self._offer_separate()
         elif step == "change":
             self._ask("confirm")
         elif step == "photo":
@@ -1082,6 +1090,8 @@ class _Turn:
             return self._go_on()
         if name == "stop":
             return self._stop()
+        if name == "separate" and self.may_separate and not draft:
+            return self._separate()
         if not draft:
             self.state.update(step="hello") if not self.draft else None
             return self.say("tell_me")
@@ -1104,6 +1114,19 @@ class _Turn:
         if name == "change" and self._next() == "confirm":
             return self._ask("change")
         self._ask_again()
+
+    def _offer_separate(self) -> None:
+        if self.may_separate:
+            self.say("separate_offer")
+            self.reply["buttons"] = [self._button("separate")]
+
+    def _separate(self) -> None:
+        """An empty draft without the name. No word, photo or place of the protected report goes into it."""
+        self.state["hide_name"] = True
+        self._start_draft().update(separate=True, refused=True)  # refused: the phone's position is not asked for.
+        self.step = "what"
+        self.say("separate_start")
+        self.state["question"] = self.parts[-1]
 
     def _yes_label(self) -> str:
         draft = self.draft or {}
@@ -1159,6 +1182,11 @@ class _Turn:
         if text:
             self.step = "what"  # The words tell the problem, and the photo goes with them.
             return self._said(text)
+        if not self.body.describe_photo:  # Also an older app, or a message that waited without a choice: no photo leaves us.
+            self.step = "what"
+            self.say("photo_kept")
+            self.state["question"] = self.parts[-1]
+            return
         data = self.repo.read_attachment_bytes(attachment["storage_backend"], attachment["object_key"])
         looked = GeminiService(self.cfg).look_at(data, str(attachment["content_type"]), self.language) if data else None
         problem, seen = looked or (False, "")
@@ -1310,14 +1338,15 @@ class _Turn:
         return service_name(self.repo.get_category(case["category_id"]) or {"subcategory": ""}, self.language)
 
     def _card(self, case: dict[str, Any]) -> dict[str, Any]:
-        self.shown[case["grievance_id"]] = _news_of(case)
+        now = clock.now(self.repo)
+        self.shown[case["grievance_id"]] = _news_of(case, now)
         return {
             "grievance_id": case["grievance_id"],
             "stage": stage_of(case),
             "service": self._service(case),
             "due": chat_words.day(due_of(case), self.language),
             "due_at": due_of(case).isoformat(),
-            "late": is_late(case),
+            "late": is_late(case, now),
             "answered": self._was_a_question(case),
         }
 
@@ -1562,6 +1591,8 @@ class _Turn:
         if draft["danger"]:
             self._show_help(words=False)
         self._close_draft()
+        if draft["private"]:
+            self._offer_separate()
         now = self.repo.get_grievance(case["grievance_id"]) if policy_link.active(self.repo) else None
         if now and (more := policy.open_question(self.repo, now, self.language)):
             self._ask_policy(now, self._card(now), more)

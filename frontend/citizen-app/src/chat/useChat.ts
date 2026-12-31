@@ -10,6 +10,10 @@ import type { VoiceClip } from "./recorder";
 export interface Photo {
   uri: string;
   mimeType: string;
+  /** The person's choice for this one photo: may the AI look at it? */
+  describe?: boolean;
+  /** Uploaded already, so a restart does not upload it again. */
+  attachmentId?: string;
 }
 
 /** What the person says next. `label` is what the bubble shows until the server has answered. */
@@ -23,7 +27,10 @@ export interface Saying {
 
 export interface Outgoing extends Saying {
   id: string;
-  state: "sending" | "locating" | "waiting" | "failed";
+  /** The language it was said in. A later switch does not change what waits. */
+  language: AppLanguage;
+  /** `confirm`: it waited while the app was closed and would send a place. The person may be somewhere else by now. */
+  state: "sending" | "locating" | "waiting" | "failed" | "confirm";
   error?: unknown;
   /** It is on this device too, so closing the app does not lose it. */
   saved?: boolean;
@@ -65,11 +72,13 @@ export function useChat(language: AppLanguage, active: boolean, offline: boolean
     alive.current = true;
     const back = readUnsent().then((items) => {
       if (!alive.current) return;
-      for (const { speak: _speak, failed, ...item } of items) {
+      for (const { speak: _speak, failed, ...kept } of items) {
+        const item = { ...kept, language: kept.language ?? language }; // Kept by an older version of the app.
         if (item.photo) photos.current[item.id] = item.photo.uri;
-        const again: Outgoing = { ...item, saved: true, state: failed ? "failed" : "waiting", error: failed && new ApiError(failed) };
-        if (failed) setOutgoing((all) => [...all, again]);
-        else void enqueue(again, false); // Nobody expects a voice now.
+        const asks = item.button === "here" && !failed;
+        const again: Outgoing = { ...item, saved: true, state: failed ? "failed" : asks ? "confirm" : "waiting", error: failed && new ApiError(failed) };
+        if (failed || asks) setOutgoing((all) => [...all, again]);
+        else void enqueue(again, false, true); // Nobody expects a voice now.
       }
     });
     queue.current = back; // What is said now comes after what was said before.
@@ -106,15 +115,15 @@ export function useChat(language: AppLanguage, active: boolean, offline: boolean
   const update = (id: string, change: Partial<Outgoing>) =>
     alive.current && setOutgoing((all) => all.map((item) => (item.id === id ? { ...item, ...change } : item)));
 
-  const keep = async ({ id, text, button, label, clip, photo }: Outgoing, speak: boolean, failed?: ErrorKind) => {
-    const saved = await saveUnsent({ id, text, button, label, clip, photo, speak, failed });
+  const keep = async ({ id, language, text, button, label, clip, photo }: Outgoing, speak: boolean, failed?: ErrorKind) => {
+    const saved = await saveUnsent({ id, language, text, button, label, clip, photo, speak, failed });
     if (saved) update(id, { saved });
   };
 
   /** Try until the server answers. Null: refused, or the person left. */
-  const deliver = async (item: Outgoing, speak: boolean): Promise<ChatTurn | null> => {
+  const deliver = async (item: Outgoing, speak: boolean, place?: Promise<Partial<ChatBody>>): Promise<ChatTurn | null> => {
     const session = getSessionId();
-    const body: ChatBody = { message_id: item.id, language, speak };
+    const body: ChatBody = { message_id: item.id, language: item.language, speak };
     if (item.text) body.text = item.text;
     if (item.button) body.button = item.button;
     if (item.clip) {
@@ -122,9 +131,13 @@ export function useChat(language: AppLanguage, active: boolean, offline: boolean
       body.audio_mime_type = item.clip.mimeType;
       body.audio_seconds = Math.round(item.clip.seconds);
     }
-    if (item.button === "here") {
+    if (item.photo) {
+      body.describe_photo = item.photo.describe === true;
+      body.attachment_id = item.photo.attachmentId;
+    }
+    if (place) {
       update(item.id, { state: "locating" });
-      Object.assign(body, await whereAmI());
+      Object.assign(body, await place);
     }
     for (let tries = 0; ; tries++) {
       const token = getActiveToken();
@@ -134,6 +147,7 @@ export function useChat(language: AppLanguage, active: boolean, offline: boolean
         if (item.photo && !body.attachment_id) {
           const { uri, mimeType } = item.photo;
           body.attachment_id = (await citizenApi.uploadImage(baseUrl, token, uri, mimeType, authMode === "anonymous")).attachment_id;
+          void keep({ ...item, photo: { ...item.photo, attachmentId: body.attachment_id } }, speak);
         }
         const turn = await citizenApi.sendChat(baseUrl, token, body);
         if (!alive.current || !isSessionCurrent(session)) return null;
@@ -160,24 +174,27 @@ export function useChat(language: AppLanguage, active: boolean, offline: boolean
   };
 
   const say = (saying: Saying, speak = false): Promise<ChatTurn | null> => {
-    const item: Outgoing = { ...saying, id: newId(), state: "sending" };
+    const item: Outgoing = { ...saying, id: newId(), language, state: "sending" };
     if (saying.photo) photos.current[item.id] = saying.photo.uri;
     void keep(item, speak);
     return enqueue(item, speak);
   };
 
-  const enqueue = (item: Outgoing, speak: boolean): Promise<ChatTurn | null> => {
+  const enqueue = (item: Outgoing, speak: boolean, fromBefore = false): Promise<ChatTurn | null> => {
     busy.current += 1;
+    // The place where "here" was said, not where the phone is when the internet returns.
+    const spot = item.button === "here" ? whereAmI() : undefined;
     setOutgoing((all) => [...all.filter((other) => other.id !== item.id), item]);
     const work = queue.current
       .then(async () => {
-        const turn = await deliver(item, speak);
+        const turn = await deliver(item, speak, spot);
         // The helper asked the phone for its place. Answer that at once, before anything else.
         if (!turn?.messages.at(-1)?.needs) return turn;
-        const place: Outgoing = { button: "here", label: "", id: newId(), state: "locating" };
+        const place: Outgoing = { button: "here", label: "", id: newId(), language: item.language, state: fromBefore ? "confirm" : "locating" };
         setOutgoing((all) => [...all, place]);
         void keep(place, speak);
-        return (await deliver(place, speak)) ?? turn;
+        if (fromBefore) return turn; // It was written some time ago, perhaps in another village. The person decides.
+        return (await deliver(place, speak, whereAmI())) ?? turn;
       })
       .finally(() => {
         busy.current -= 1;

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 from app.db import DatabaseRepository
@@ -34,7 +35,7 @@ def add_field_workers(repo: DatabaseRepository, cases: list[dict[str, Any]]) -> 
     return cases
 
 
-def for_worker(repo: DatabaseRepository, case: dict[str, Any], language: str) -> dict[str, Any]:
+def for_worker(repo: DatabaseRepository, case: dict[str, Any], language: str, now: datetime) -> dict[str, Any]:
     """Only what the work needs. Of a private case: the type, the place and the officer's order, nothing else."""
     work, private = case.get("field_work") or {}, is_private(case)
     return {
@@ -44,7 +45,7 @@ def for_worker(repo: DatabaseRepository, case: dict[str, Any], language: str) ->
         "place": case["broad_location_locality"],
         "taluka": taluka_name(case["broad_location_taluka"], language),
         "due": chat_words.day(due_of(case), language),
-        "late": is_late(case),
+        "late": is_late(case, now),
         "urgent": case["priority"] in {"HIGH", "CRITICAL"},
         "private": private,
         "words": "" if private else case["raw_complaint_text"],

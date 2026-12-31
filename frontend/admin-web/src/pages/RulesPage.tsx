@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Segments } from "../components/Segments";
+import { PolicyPreview } from "../components/PolicyPreview";
 import { Disclosure, LoadFailed, PageSkeleton } from "../components/ui";
-import { extensions, faultsOf, messageOf, type Activated, type Fault, type PolicyOverview, type PolicyPreview, type PolicyTry } from "../lib/extensions";
+import { extensions, faultsOf, messageOf, type Activated, type Fault, type PolicyOverview, type PolicyPreview as Preview, type PolicyTry } from "../lib/extensions";
 import type { Category } from "../lib/api";
 import { formatTime } from "../lib/plainEnglish";
 
@@ -23,18 +24,9 @@ export function RulesPage({ token, categories, onActivated }: { token: string; c
   const [chosen, setChosen] = useState("");
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
+  // The preview, and exactly the rules it was made from: a version of the server, or the four chosen files.
+  const [preview, setPreview] = useState<{ found: Preview; rules: string | FormData } | null>(null);
   const result = useRef<HTMLDivElement>(null);
-  const [ahead, setAhead] = useState<PolicyPreview | null>(null);
-  // Before somebody presses "Use": what these rules would do to the open complaints.
-  useEffect(() => {
-    setAhead(null);
-    if (!chosen || chosen === rules?.active) return;
-    let here = true;
-    void extensions.previewRules(token, chosen).then((seen) => here && setAhead(seen), () => undefined);
-    return () => {
-      here = false;
-    };
-  }, [token, chosen, rules?.active]);
 
   const load = useCallback(async () => {
     try {
@@ -59,6 +51,7 @@ export function RulesPage({ token, categories, onActivated }: { token: string; c
     try {
       setOutcome({ good: await work() });
       setChosen("");
+      setPreview(null);
       onActivated();
     } catch (err) {
       setOutcome({ refused: messageOf(err), faults: faultsOf(err) });
@@ -68,12 +61,36 @@ export function RulesPage({ token, categories, onActivated }: { token: string; c
     }
   };
 
+  const look = async (wanted: string | FormData) => {
+    setBusy(true);
+    setOutcome(null);
+    setPreview(null);
+    try {
+      setPreview({ found: await extensions.previewRules(token, wanted), rules: wanted });
+    } catch (err) {
+      setOutcome({ refused: messageOf(err), faults: faultsOf(err) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const approve = async ({ found, rules: wanted }: { found: Preview; rules: string | FormData }) => {
+    if (wanted instanceof FormData) wanted.set("plan", found.plan);
+    await change(() => (wanted instanceof FormData ? extensions.uploadRules(token, wanted) : extensions.useRules(token, wanted, undefined, found.plan)));
+  };
+  const more = async () => {
+    if (!preview) return;
+    const next = await extensions.previewRules(token, preview.rules, preview.found.rows.length).catch(() => null);
+    // The complaints changed in between: show the new comparison from its beginning, never a mix of two.
+    if (next?.plan === preview.found.plan) setPreview({ ...preview, found: { ...preview.found, rows: [...preview.found.rows, ...next.rows] } });
+    else await look(preview.rules);
+  };
+
   if (!rules) return failed ? <LoadFailed title="Rules" what="The rules" onRetry={() => void load()} /> : <PageSkeleton />;
 
   const upload = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    void change(() => extensions.uploadRules(token, form));
+    void look(form);
   };
 
   return (
@@ -92,8 +109,11 @@ export function RulesPage({ token, categories, onActivated }: { token: string; c
               <strong className="font-semibold">
                 {outcome.good.result === "repeated" ? `${outcome.good.version} counted already. Nothing changed.` : `${outcome.good.version} counts now, instead of ${outcome.good.before}.`}
               </strong>{" "}
+              {outcome.good.result === "activated" && outcome.good.reconciled && (
+                <span>As in the preview: {outcome.good.reconciled.applied} of {outcome.good.reconciled.planned}.{outcome.good.reconciled.changed_since > 0 && ` ${outcome.good.reconciled.changed_since} changed since then.`} </span>
+              )}
               {outcome.good.result === "activated" &&
-                `${many(outcome.good.cases_checked ?? 0, "open complaint was", "open complaints were")} checked, ${outcome.good.cases_changed ?? 0} changed.${outcome.good.cases_waiting ? ` ${outcome.good.cases_waiting} follow in the next minutes.` : ""}`}
+                `${many(outcome.good.cases_checked ?? 0, "open complaint was", "open complaints were")} checked, ${outcome.good.cases_changed?.length ?? 0} changed.${outcome.good.cases_waiting ? ` ${outcome.good.cases_waiting} follow in the next minutes.` : ""}`}
             </p>
           ) : (
             <>
@@ -117,33 +137,22 @@ export function RulesPage({ token, categories, onActivated }: { token: string; c
             <p className="label" id="rules-choose">Change to</p>
             <Segments role="group" aria-labelledby="rules-choose">
               {rules.supplied.map((version) => (
-                <button key={version} type="button" className="choice" aria-pressed={(chosen || rules.active) === version} disabled={busy} onClick={() => setChosen(version)}>
+                <button key={version} type="button" className="choice" aria-pressed={(chosen || rules.active) === version} disabled={busy} onClick={() => { setChosen(version); setPreview(null); }}>
                   {version}
                 </button>
               ))}
             </Segments>
           </div>
-          <button type="button" className="btn btn-primary" disabled={busy || !chosen || chosen === rules.active} onClick={() => void change(() => extensions.useRules(token, chosen))}>
-            {busy ? "Checking the rules" : chosen && chosen !== rules.active ? `Use ${chosen}` : "Choose other rules"}
+          <button type="button" className="btn btn-primary" disabled={busy || !chosen || chosen === rules.active} onClick={() => void look(chosen)}>
+            {busy ? "Checking the rules" : chosen && chosen !== rules.active ? `See what ${chosen} changes` : "Choose other rules"}
           </button>
         </div>
-        {ahead && (
-          <div role="status" className="mt-4 rounded-lg bg-slate-50 p-4">
-            <p className="font-semibold">
-              {ahead.version} would change {ahead.cases_changed} of {many(ahead.open_cases, "open complaint", "open complaints")}.
-            </p>
-            {ahead.cases_changed > 0 && (
-              <ul className="mt-1 list-disc space-y-0.5 pl-5">
-                {ahead.moves.map((move) => <li key={move.from + move.to}>{move.cases} from {move.from} to {move.to}</li>)}
-                {ahead.shorter > 0 && <li>{ahead.shorter} with less time{ahead.late_at_once > 0 && `, ${ahead.late_at_once} of them late at once`}</li>}
-                {ahead.longer > 0 && <li>{ahead.longer} with more time</li>}
-                {ahead.review_added > 0 && <li>{ahead.review_added} back to an officer</li>}
-              </ul>
-            )}
-          </div>
-        )}
-        <p className="mt-3 text-slate-600">All four files are checked first. If one row is wrong, nothing changes.</p>
+        <p className="mt-3 text-slate-600">All four files are checked first. If one row is wrong, nothing changes. You see every open complaint that would change before you approve.</p>
       </section>
+
+      {preview && (
+        <PolicyPreview preview={preview.found} categories={categories} busy={busy} onApprove={() => void approve(preview)} onCancel={() => { setPreview(null); setChosen(""); }} onMore={more} />
+      )}
 
       <section className="panel pb-2" aria-labelledby="rules-types">
         <h2 id="rules-types" className="section-title px-6 pb-3 pt-5 sm:px-8">Who does what, and how fast</h2>
@@ -199,7 +208,7 @@ export function RulesPage({ token, categories, onActivated }: { token: string; c
                 </label>
               ))}
             </div>
-            <button type="submit" className="btn" disabled={busy}>Check and use these files</button>
+            <button type="submit" className="btn" disabled={busy}>See what these files change</button>
           </form>
         </Disclosure>
         {Object.keys(rules.bad_masters).length > 0 && (

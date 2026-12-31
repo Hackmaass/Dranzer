@@ -31,20 +31,39 @@ export interface Activated {
   before: string;
   result: "activated" | "repeated";
   cases_checked?: number;
-  cases_changed?: number;
+  cases_changed?: string[];
   cases_waiting?: number;
+  /** The approved preview against what happened. Null: it was activated without one. */
+  reconciled?: { planned: number; applied: number; pending: number; changed_since: number } | null;
 }
-/** What a version would do to the open complaints. Nothing was saved. */
+export interface PreviewRow {
+  grievance_id: string;
+  category_id: string;
+  filed_at: string;
+  department: [string, string];
+  due_at: [string, string];
+  sla_days: [number, number];
+  private: boolean;
+  changes: string[];
+  asks: Array<{ field_id: string; question: string }>;
+  newly_overdue: boolean;
+  kept_by_officer: boolean;
+}
 export interface PolicyPreview {
-  version: string;
   active: string;
-  open_cases: number;
-  cases_changed: number;
-  shorter: number;
-  longer: number;
-  late_at_once: number;
-  review_added: number;
-  moves: Array<{ from: string; to: string; cases: number }>;
+  version: string;
+  same: boolean;
+  /** The fingerprint of what was compared. It goes back with the approval, and an old one is refused. */
+  plan: string;
+  as_of: string;
+  checked: number;
+  affected: number;
+  counts: Record<
+    "moves" | "shorter" | "longer" | "newly_overdue" | "new_questions" | "review" | "protected" | "kept_by_officer" | "withdrawn",
+    number
+  >;
+  rows: PreviewRow[];
+  departments: Record<string, string>;
 }
 export interface CaseRules {
   version: string;
@@ -193,6 +212,44 @@ export interface RecurringPlace {
   again_by: string | null;
   urgency: number;
   decision: { decision: "accept" | "refuse"; reason: string; at: string } | null;
+  departments: string[];
+  /** Only made-up past cases: nobody is sent out. */
+  live: boolean;
+  inspection: Inspection | null;
+}
+export type InspectionState = "assigned" | "started" | "submitted" | "returned" | "verified";
+export interface Inspection {
+  number: string;
+  state: InspectionState;
+  name: string;
+  due_at: string;
+  history: Array<{ at: string; state: InspectionState; by: string; note: string }>;
+}
+/** What the field worker sees of it. */
+export interface MyInspection {
+  number: string;
+  state: InspectionState;
+  service: string;
+  place: string;
+  taluka: string;
+  due: string;
+  late: boolean;
+  times: number;
+  instruction: string;
+  returned: string;
+}
+export interface RepairSet {
+  windows: Array<{ days: number; came_back: number; repairs: number; too_early: number }>;
+  repairs: Array<{
+    category_id: string; place: string; taluka: string; repaired: string; came_back: string | null; reports: Cited[]; next_reports: Cited[];
+  }>;
+}
+export interface Lasting {
+  as_of: string;
+  private_left_out: number;
+  confirmed: RepairSet;
+  unconfirmed: RepairSet;
+  practice: RepairSet;
 }
 
 /** One step of a demonstration, with what the server really answered. */
@@ -224,9 +281,12 @@ export const extensions = {
 
   rules: (token: string) => get<PolicyOverview>(token, "/policy"),
   rulesLog: (token: string) => get<PolicyTry[]>(token, "/policy/log"),
-  useRules: (token: string, version: string, bad_master?: string) =>
-    post<Activated>(token, "/policy/activate", { version, bad_master }),
-  previewRules: (token: string, version: string) => post<PolicyPreview>(token, "/policy/preview", { version }),
+  useRules: (token: string, version: string, bad_master?: string, plan?: string) =>
+    post<Activated>(token, "/policy/activate", { version, bad_master, plan }),
+  previewRules: (token: string, rules: string | FormData, offset = 0) =>
+    rules instanceof FormData
+      ? post<PolicyPreview>(token, `/policy/preview/upload?offset=${offset}`, rules)
+      : post<PolicyPreview>(token, `/policy/preview?offset=${offset}`, { version: rules }),
   uploadRules: (token: string, form: FormData) => post<Activated>(token, "/policy/upload", form),
   caseRules: (token: string, gid: string, reveal = false) =>
     get<CaseRules>(token, `/policy/cases/${id(gid)}${reveal ? "?reveal=true" : ""}`),
@@ -258,8 +318,14 @@ export const extensions = {
   timeline: (token: string, gid: string) => get<Timeline>(token, `/escalation/${id(gid)}/timeline`),
 
   recurring: (token: string) => get<{ findings: RecurringPlace[] }>(token, "/hotspots/"),
-  decidePlace: (token: string, key: string, decision: "accept" | "refuse", reason: string) =>
-    post(token, `/hotspots/${key}/decision`, { decision, reason }),
+  decidePlace: (token: string, key: string, decision: "accept" | "refuse", reason: string, work: { officer_id?: string; days?: number } = {}) =>
+    post(token, `/hotspots/${key}/decision`, { decision, reason, ...work }),
+  checkInspection: (token: string, number: string, result: "verified" | "returned", note: string) =>
+    post(token, `/hotspots/inspections/${id(number)}/check`, { result, note }),
+  lasting: (token: string) => get<Lasting>(token, "/hotspots/lasting"),
+  myInspections: (token: string, language: string) => get<MyInspection[]>(token, `/hotspots/my-inspections?language=${language}`),
+  moveInspection: (token: string, number: string, language: string, note?: string) =>
+    post<MyInspection>(token, `/hotspots/my-inspections/${id(number)}/${note ? "done" : "start"}?language=${language}`, note ? { note } : {}),
 };
 
 export const taskWord: Record<Task["status"], string> = {

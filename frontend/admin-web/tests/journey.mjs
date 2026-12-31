@@ -117,7 +117,7 @@ async function step(name, work) {
     console.log(`${name}: FAILED ${String(error).slice(0, 1200)}`);
     for (const context of browser.contexts()) {
       for (const page of context.pages()) {
-        await page.screenshot({ path: path.join(SHOTS, `FAILED-${failed}.png`), fullPage: true }).catch(() => {});
+        await page.screenshot({ path: path.join(SHOTS, `FAILED-${failed}-${browser.contexts().indexOf(context)}.png`), fullPage: true }).catch(() => {});
       }
       await context.close();
     }
@@ -350,7 +350,12 @@ try {
     await page.getByRole("heading", { name: "Rules V1 count now" }).waitFor();
     await page.shot("1-refused");
     await page.getByRole("button", { name: "V2", exact: true }).click();
-    await page.getByRole("button", { name: "Use V2" }).click();
+    await page.getByRole("button", { name: "See what V2 changes" }).click();
+    await page.getByRole("heading", { name: "If you approve V2 now" }).waitFor();
+    await page.getByRole("heading", { name: "Rules V1 count now" }).waitFor(); // Looking changes nothing.
+    await page.getByRole("listitem").filter({ hasText: hole.grievance_id }).getByText("Road Inspection Cell").waitFor();
+    await page.shot("2-preview");
+    await page.getByRole("button", { name: "Approve V2" }).click();
     await page.getByRole("heading", { name: "Rules V2 count now" }).waitFor();
     await page.getByRole("status").getByText("V2 counts now, instead of V1.").waitFor();
     await page.shot("2-activated");
@@ -419,8 +424,10 @@ try {
 
     await page.goto(`${WEB}/#/map`);
     await page.getByRole("heading", { name: /Places where it breaks again/ }).waitFor();
+    await page.getByRole("heading", { name: "Did the repair last?" }).waitFor();
+    await page.locator("section[aria-labelledby=lasting-title]").getByText("reported again").first().waitFor();
     const place = page.locator("section[aria-labelledby=recurring-title] details").first();
-    if (await place.count()) {
+    if (await place.waitFor().then(() => true, () => false)) {
       await place.locator("summary").click();
       await place.getByLabel("Reason for your decision").fill("Three repairs did not last.");
       await page.shot("6-recurring");
@@ -448,6 +455,63 @@ try {
     await phone.shot("4-case");
     await phone.done();
     await x("/clock", { reset: true });
+  });
+
+  await step("An inspection: given out, done on the phone, checked", async () => {
+    const person = { name: "Meena", phone: "9876500002" };
+    await call("/api/auth/citizen/start", { method: "POST", body: person });
+    const { access_token: meena } = await call("/api/auth/citizen/otp/verify", { method: "POST", body: { ...person, code: CODE } });
+    const hole = () => call("/api/grievances", { method: "POST", token: meena, body: {
+      raw_complaint_text: "Deep pothole beside the clock tower", english_complaint_text: "Deep pothole beside the clock tower", category_id: "C001",
+      broad_location_taluka: "Nanded", broad_location_locality: "Clock Tower Chowk", confirmed_by_citizen: true } });
+    const clock = (body) => call("/api/extensions/clock", { method: "POST", token: head, body });
+    const first = await hole();
+    const { grievance: road } = await call(`/api/admin/grievances/${first.grievance_id}/full`, { token: head });
+    await call(`/api/grievances/${first.grievance_id}/status`, { method: "PATCH", token: head, body: { status: "Resolved", resolution_text: "Hole filled" } });
+    await clock({ advance_hours: 24 * 20 });
+    await hole(); // The same hole, 20 days after the repair.
+    const made = await call("/api/admin/officers", { method: "POST", token: head, body: { full_name: "Kiran Pawar", username: "kiran.roads", role: "field_worker", department_id: road.department_id, taluka: null } });
+
+    const page = await visitor("9-inspection");
+    await page.signIn("collector", PASSCODE);
+    await page.getByRole("button", { name: "Later" }).click();
+    await page.goto(`${WEB}/#/map`);
+    const place = page.locator("section[aria-labelledby=recurring-title] details").filter({ hasText: "Clock Tower" });
+    await place.locator("summary").click();
+    await place.getByLabel("Reason, and what to look at").fill("Look for a leaking pipe under the road.");
+    await place.getByRole("button", { name: "Agree to an inspection" }).click();
+    await place.getByText("Choose who does the inspection.").waitFor(); // Never without an owner while somebody could do it.
+    await place.getByLabel("Who does it").selectOption({ label: "Kiran Pawar" });
+    await page.shot("1-give");
+    await place.getByRole("button", { name: "Agree to an inspection" }).click();
+    await page.getByText("The field worker has the inspection now.").waitFor();
+
+    const worker = await visitor("9-inspection-phone", PHONE);
+    await worker.signIn("kiran.roads", made.password);
+    await worker.getByRole("button", { name: /Later|नंतर/ }).click();
+    await worker.getByLabel("भाषा / Language").selectOption("en");
+    const work = worker.getByRole("article", { name: /^Inspection/ });
+    await work.getByText("Look for a leaking pipe under the road.").waitFor();
+    check(!(await worker.getByText("Meena").count()) && !(await worker.getByText("9876500002").count()), "The worker sees who complained");
+    await worker.shot("1-assigned");
+    await work.getByRole("button", { name: "I am starting" }).click();
+    await work.getByLabel("Write what you found").fill("The pipe joint leaks and washes the road away.");
+    await worker.shot("2-started");
+    await work.getByRole("button", { name: "The inspection is done" }).click();
+    await work.getByText("The office checks it now.").waitFor();
+
+    await page.reload();
+    await page.getByRole("button", { name: "Later" }).click(); // Asked again until the head has an own password.
+    await place.locator("summary").click();
+    await place.getByText("The pipe joint leaks and washes the road away.").waitFor();
+    await place.getByLabel("What you checked, or what is missing").fill("Water office repaired the joint.");
+    await page.shot("2-check");
+    await place.getByRole("button", { name: "Confirm the inspection" }).click();
+    await place.getByRole("button", { name: "Confirm the inspection" }).waitFor({ state: "detached" });
+    await page.shot("3-confirmed");
+    await worker.done();
+    await page.done();
+    await clock({ reset: true });
   });
 
   await step("Every role opens with one click", async () => {

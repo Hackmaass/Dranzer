@@ -29,7 +29,7 @@ const call = caller(API);
 
 const WORDS = {
   mr: {
-    menu: "मेनू", logOut: "लॉग आउट", deleted: /तर तो पुसला जाईल/,
+    menu: "प्रोफाइल आणि सेटिंग्ज", logOut: "लॉग आउट", deleted: /तर तो पुसला जाईल/,
     saved: /हे इथे जपून ठेवलं आहे/, reminder: "अजून तुमच्या उत्तराची वाट", remindedOn: /शेवटची आठवण/,
     language: "मराठी", name: "तुमचं नाव (हवं तर)", phone: "मोबाईल नंबर", go: "पुढे जा", type: "इथे लिहा", send: "पाठवा",
     list: "माझ्या तक्रारी", back: "चॅटवर परत", arrow: "मागे", more: "अधिक पाहा", landmark: "हनुमान मंदिराच्या मागे", noNet: "इंटरनेट नाही", closed: "बंद",
@@ -37,11 +37,12 @@ const WORDS = {
     status: "माझ्या तक्रारीचं काय झालं?", speak: "बोलून सांगा", talk: "माझ्याशी बोला", stopTalk: "बोलणं थांबवा", photo: "फोटो",
     tile: "रस्त्यावरचा दिवा बंद", daysLeft: "दिवस बाकी",
     elsewhere: "नाही, दुसरीकडे आहे", yes: "हो, बरोबर आहे, नोंदवा", taluka: "नांदेड तालुका",
+    both: "रस्त्यावरचा दिवा बंद आहे आणि कुणीतरी घरापर्यंत माझा पाठलाग करतं", onlyLight: "शाळेजवळचा रस्त्यावरचा दिवा बंद आहे", secret: "पाठलाग", reads: "कार्यालय हे वाचेल", proof: "फक्त पुरावा म्हणून जोडा", describe: "AI ला वर्णन करू द्या", other: "English", track: "माझी तक्रार पाहा",
     question: "रस्त्यावरचे खड्डे कोणता विभाग बघतो?", answer: "सार्वजनिक बांधकाम विभाग",
     realQuestion: "पाण्याची तक्रार कोणता विभाग बघतो?", realAnswer: "पाणीपुरवठा विभाग", moment: "एक मिनिट हं, बघतो.",
   },
   hi: {
-    menu: "मेनू", logOut: "लॉग आउट", deleted: /तो वह मिट जाएगा/,
+    menu: "प्रोफ़ाइल और सेटिंग्स", logOut: "लॉग आउट", deleted: /तो वह मिट जाएगा/,
     saved: /यह यहाँ सुरक्षित रखा है/, reminder: "अब भी आपके जवाब का इंतज़ार", remindedOn: /पिछली बार याद दिलाया/,
     language: "हिन्दी", name: "आपका नाम (चाहें तो)", phone: "मोबाइल नंबर", go: "आगे बढ़ें", type: "यहाँ लिखें", send: "भेजें",
     list: "मेरी शिकायतें", back: "चैट पर वापस", arrow: "पीछे", more: "और देखें", landmark: "हनुमान मंदिर के पीछे", noNet: "इंटरनेट नहीं है", closed: "बंद",
@@ -49,11 +50,12 @@ const WORDS = {
     status: "मेरी शिकायत का क्या हुआ?", speak: "बोलकर बताइए", talk: "मुझसे बात करें", stopTalk: "बातचीत बंद करें", photo: "फ़ोटो",
     tile: "सड़क की लाइट बंद", daysLeft: "दिन बाकी",
     elsewhere: "नहीं, कहीं और है", yes: "हाँ, ठीक है, दर्ज कर दीजिए", taluka: "नांदेड तालुका",
+    both: "सड़क की बत्ती बंद है और कोई घर तक मेरा पीछा करता है", onlyLight: "स्कूल के पास की सड़क की बत्ती बंद है", secret: "पीछा", reads: "दफ़्तर यह पढ़ेगा", proof: "सिर्फ़ सबूत के तौर पर जोड़ें", describe: "AI को वर्णन करने दें", other: "English", track: "मेरी शिकायत देखिए",
     question: "सड़क के गड्ढे कौन सा विभाग देखता है?", answer: "लोक निर्माण विभाग",
     realQuestion: "पानी की शिकायत कौन सा विभाग देखता है?", realAnswer: "जल आपूर्ति विभाग", moment: "एक मिनट, देखता हूँ।",
   },
   en: {
-    menu: "Menu", logOut: "Log out", deleted: /it is deleted/,
+    menu: "Profile and settings", logOut: "Log out", deleted: /it is deleted/,
     saved: /This is saved here/, reminder: "still waiting for your answer", remindedOn: /Last reminder/,
     language: "English", name: "Your name (if you like)", phone: "Mobile number", go: "Continue", type: "Type here", send: "Send",
     list: "My complaints", back: "Back to the chat", arrow: "Back", more: "See more", landmark: "Behind the Hanuman temple", noNet: "No internet", closed: "Closed",
@@ -61,6 +63,7 @@ const WORDS = {
     status: "What happened to my complaint?", speak: "Speak", talk: "Talk with me", stopTalk: "Stop talking", photo: "Photo",
     tile: "Street light off", daysLeft: "days left",
     elsewhere: "No, it is somewhere else", yes: "Yes, that is right, register it", taluka: "Nanded taluka",
+    both: "The streetlight is broken and someone follows me home", onlyLight: "The street light near the school is off", secret: "follows", reads: "The office reads", proof: "Attach as proof only", describe: "Let the AI describe it", other: "हिन्दी", track: "Track my complaint",
     question: "Which department repairs potholes?", answer: "Public Works Department",
     realQuestion: "Which department looks after water complaints?", realAnswer: "Water Supply Department", moment: "One moment, please.",
   },
@@ -70,7 +73,7 @@ const REAL = process.argv.includes("--real");
 const SHOTS = path.resolve(option("--shots") ?? path.join(os.tmpdir(), "takrarsathi-journey"));
 const LANGUAGES = option("--only")?.split(",") ?? Object.keys(WORDS);
 const PHOTO = option("--photo");
-const WAYS = option("--ways")?.split(",") ?? (REAL ? ["text", "tile", "question", ...(PHOTO ? ["photo"] : []), "voice", "talk"] : ["text", "tile", "question", "unsent"]);
+const WAYS = option("--ways")?.split(",") ?? (REAL ? ["text", "tile", "question", ...(PHOTO ? ["photo"] : []), "voice", "talk"] : ["text", "tile", "question", "unsent", "separate"]);
 
 /** Taps and types like a person, and knows from the server's answer which question is open. */
 class Person {
@@ -193,7 +196,18 @@ async function start(page, language, way) {
     page.evaluate(() => JSON.parse(localStorage.getItem("takrarsathi.session") || sessionStorage.getItem("takrarsathi.session")).token);
   await page.goto(WEB);
   await page.getByRole("button", { name: words.language, exact: true }).click();
-  await page.locator(".vp-report").click(); // The form waits behind the one button of the front page.
+  // Reporting and tracking are the first things on a phone, and neither waits for the 3D map.
+  for (const name of [".vp-report", ".vp-track"]) {
+    const box = await page.locator(name).boundingBox();
+    check(box && box.y + box.height <= 640 && box.height >= 48, `${name} is not on the first screen: ${JSON.stringify(box)}`);
+  }
+  await person.shot("0-front");
+  await page.locator(".vp-track").click();
+  await page.locator(".vp-note").waitFor();
+  await person.shot("0-track");
+  await page.locator(".vp-form > div:first-child button").click();
+  const tracks = way === "unsent"; // One of the ways comes in by "Track my complaint".
+  await page.locator(tracks ? ".vp-track" : ".vp-report").click(); // The form waits behind both buttons of the front page.
   await page.getByLabel(words.name).fill("Asha");
   await page.getByLabel(words.phone).fill("9876543210");
   await person.fits("The start screen");
@@ -202,6 +216,11 @@ async function start(page, language, way) {
   const paint = await page.getByRole("button", { name: words.go, exact: true }).evaluate((button) => getComputedStyle(button).backgroundColor);
   check(paint === "rgb(17, 31, 25)", `The button of the form is painted ${paint}`);
   await page.getByRole("button", { name: words.go, exact: true }).click();
+  if (tracks) {
+    await page.getByRole("heading", { name: words.list }).first().waitFor();
+    await person.shot("2-list-first");
+    await page.getByRole("button", { name: words.back, exact: true }).click();
+  }
   await page.getByText("Asha").first().waitFor();
   await page.waitForTimeout(400);
   await person.shot("2-hello");
@@ -224,6 +243,7 @@ async function tell(person, way) {
     const chooser = page.waitForEvent("filechooser");
     await page.getByRole("button", { name: words.photo, exact: true }).click();
     await (await chooser).setFiles(PHOTO);
+    await page.getByRole("button", { name: words.describe, exact: true }).click();
     await person.answered(undefined);
     await person.shot("3-photo");
     if (person.ids().includes("yes")) await person.tap("yes");
@@ -303,6 +323,37 @@ async function question(person) {
   return `${kept.grievance_id} (${kept.category_id})`;
 }
 
+/** A light and a threat in one sentence: help first, the report stays protected, and the light goes alone when the person wants it. */
+async function separate(person) {
+  const { page, words } = person;
+  const toCard = async () => {
+    for (let i = 0; i < 6 && !person.last.draft; i++) await person.tap(["taluka", "elsewhere", "unknown"].find((id) => person.ids().includes(id)));
+    check(person.last.draft, "No card");
+    return person.last.draft;
+  };
+  await person.write(words.both);
+  check(person.last.help.some((help) => help.number === "112"), "No help number in the first answer");
+  await person.shot("3-help-first");
+  check((await toCard()).private, "Not protected");
+  await person.tap("yes");
+  check(person.ids().join() === "separate", `Buttons after the report: ${person.ids()}`);
+  await person.shot("4-offer");
+  const token = await person.token();
+  const mine = () => call("/api/grievances/my", { token });
+  check((await mine()).length === 1, "A second request was filed by itself");
+  await person.tap("separate");
+  await person.write(words.onlyLight);
+  const card = await toCard();
+  check(card.sent && card.name_hidden && !card.private && !card.sent.includes(words.secret), `The card: ${JSON.stringify(card)}`);
+  await page.getByText(words.reads).last().waitFor();
+  await person.shot("5-what-they-read");
+  await person.fits("The card of the separate request");
+  await person.tap("yes");
+  const cases = await mine();
+  check(cases.length === 2 && cases.filter((c) => c.sensitive).length === 1, `Cases: ${cases.map((c) => c.sensitive)}`);
+  return "help first, the report protected, and the light filed on its own";
+}
+
 /** Words and a photo without internet: both are there after a restart, in order, encrypted, sent once, and gone after "Log out". */
 async function unsent(person) {
   const { page, words } = person;
@@ -337,6 +388,10 @@ async function unsent(person) {
   const chooser = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: words.photo, exact: true }).click();
   await (await chooser).setFiles({ name: "photo.png", mimeType: "image/png", buffer: picture });
+  await page.getByRole("button", { name: words.proof, exact: true }).waitFor();
+  await person.shot("3-photo-choice");
+  check((await rows()).length === 1, "The photo was kept before the person chose what may happen with it");
+  await page.getByRole("button", { name: words.proof, exact: true }).click();
   await until(2);
   for (const row of await rows()) check(row.keys === "at,data,id,iv,scope" && !row.text.includes(words.problem) && !row.text.includes("data:image"), "The outbox can be read");
 
@@ -347,10 +402,17 @@ async function unsent(person) {
   await page.reload();
   await page.getByText(words.problem).first().waitFor();
   await person.shot("3-both-waiting");
+  // Another language before the internet returns: what waits keeps the language it was said in.
+  await page.getByRole("button", { name: words.menu, exact: true }).click();
+  await page.getByRole("radio", { name: words.other, exact: true }).click();
   await page.context().unroute(blocked);
   await until(0);
   const arrived = [...new Map(sent.map((body) => [body.message_id, body])).values()];
   check(arrived.length === 2 && arrived[0].text === words.problem && arrived[1].attachment_id, `Sent: ${JSON.stringify(arrived)}`);
+  check(arrived.every((body) => body.language === person.language && !("lat" in body)), `Language or place changed: ${JSON.stringify(arrived)}`);
+  check(arrived[1].describe_photo === false, "The AI may look at a photo that is only proof");
+  await page.getByRole("radio", { name: words.language, exact: true }).click();
+  await page.getByRole("button", { name: words.back, exact: true }).click(); // From the profile to the chat.
   const said = (await call("/api/chat?language=en", { token })).messages.filter((m) => m.from === "me").map((m) => m.id);
   check(arrived.every(({ message_id }) => said.filter((id) => id === message_id).length === 1), `In the chat: ${said}`);
 
@@ -447,7 +509,8 @@ async function followAndClose(person) {
   check(!(await page.getByText("C009", { exact: true }).count()), "A code stands where the name of the problem belongs");
   await arrow.click();
   await heading.waitFor();
-  await arrow.click();
+  check(!(await arrow.count()), "The list is a place of its own and needs no Back arrow");
+  await page.getByRole("button", { name: words.back, exact: true }).click();
   await page.getByLabel(words.type).waitFor();
   check(!(await arrow.count()), "The chat has a Back arrow that leads nowhere");
   await page.getByRole("button", { name: words.more, exact: true }).last().click();
@@ -469,6 +532,7 @@ async function journey(page, language, way) {
   person = await start(page, language, way);
   if (way === "question") return question(person);
   if (way === "unsent") return unsent(person);
+  if (way === "separate") return separate(person);
   if (way === "talk") await talk(person);
   else {
     await tell(person, way);

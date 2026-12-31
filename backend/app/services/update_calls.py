@@ -20,6 +20,7 @@ import httpx
 
 from app.config import Settings
 from app.db import DatabaseRepository
+from app.extensions import clock
 from app.security import clean_place, mask_contact, scrub_pii
 from app.services import ai_log, chat_words, voice_store
 from app.services.audit_service import record_audit_events
@@ -84,12 +85,12 @@ def why_not(repo: DatabaseRepository, settings: Settings, case: dict[str, Any], 
     return None
 
 
-def words_of(case: dict[str, Any], category: dict[str, Any], language: str) -> list[str]:
+def words_of(case: dict[str, Any], category: dict[str, Any], language: str, *, now: datetime) -> list[str]:
     hello = chat_words.pick("call_hello", language, [], district=getattr(DISTRICT.name, language))
     ask = question_of(case)
     if ask in ("place", "since"):
         return [hello, chat_words.pick(f"officer_asks_{ask}", language, [], service=service_name(category, language))]
-    news = update_sentence(case, category, language)
+    news = update_sentence(case, category, language, now=now)
     return [hello, news, chat_words.pick("call_keys" if ask == "fixed" else "call_bye", language, [])]
 
 
@@ -105,7 +106,7 @@ def call(repo: DatabaseRepository, settings: Settings, case: dict[str, Any]) -> 
     category = repo.get_category(case["category_id"])
     if not category:
         raise CallRefused("The complaint type could not be found, so nobody was called.")
-    words = "\n".join(words_of(case, category, language))
+    words = "\n".join(words_of(case, category, language, now=clock.now(repo)))
     key = f"{gid}:{CHANNEL}:{stage_of(case)}:{ask}:{int(case.get('dispute_count') or 0)}"
     with repo.transaction():
         # Saved before it rings, so a crash or a second press can never call twice.

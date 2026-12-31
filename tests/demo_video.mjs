@@ -115,7 +115,7 @@ try {
     last = null;
   };
   const nextPerson = async (number) => {
-    await phone.getByRole("button", { name: "मेनू" }).click();
+    await phone.getByRole("button", { name: "प्रोफाइल आणि सेटिंग्ज" }).click();
     await phone.getByRole("button", { name: "लॉग आउट" }).click();
     await read(500);
     await signIn(number);

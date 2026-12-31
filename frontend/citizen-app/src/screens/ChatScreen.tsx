@@ -17,7 +17,7 @@ import {
 } from "react-native";
 import type { CategoryItem, ChatMessage } from "../api/client";
 import { MicrophoneDenied, startRecording, type Recording } from "../chat/recorder";
-import type { Chat, Outgoing, Saying } from "../chat/useChat";
+import type { Chat, Outgoing, Photo, Saying } from "../chat/useChat";
 import { useReader, useTalk } from "../chat/useTalk";
 import { useBack } from "../components/Back";
 import { Icon, type IconName } from "../components/Icon";
@@ -53,6 +53,7 @@ export function ChatScreen({
   const [text, setText] = useState("");
   const [note, setNote] = useState<string | null>(null);
   const [choosingPhoto, setChoosingPhoto] = useState(false);
+  const [picked, setPicked] = useState<Photo | null>(null); // Nothing is uploaded before the person has chosen what may happen with it.
   const recording = useRef<Recording | null>(null);
   const [seconds, setSeconds] = useState<number | null>(null); // Null: not recording.
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
@@ -116,8 +117,9 @@ export function ChatScreen({
   };
 
   const isRecording = seconds !== null;
-  useBack(active && (choosingPhoto || isRecording || talking), () => {
-    if (choosingPhoto) setChoosingPhoto(false);
+  useBack(active && (picked !== null || choosingPhoto || isRecording || talking), () => {
+    if (picked) setPicked(null);
+    else if (choosingPhoto) setChoosingPhoto(false);
     else if (isRecording) dropRecording();
     else stopTalking();
   });
@@ -145,7 +147,7 @@ export function ChatScreen({
       const options: ImagePicker.ImagePickerOptions = { mediaTypes: ["images"], quality: 0.6, exif: false };
       const result = camera ? await ImagePicker.launchCameraAsync(options) : await ImagePicker.launchImageLibraryAsync(options);
       const asset = result.assets?.[0];
-      if (asset) say({ photo: { uri: asset.uri, mimeType: asset.mimeType || "image/jpeg" } });
+      if (asset) setPicked({ uri: asset.uri, mimeType: asset.mimeType || "image/jpeg" });
     } catch {
       setNote(t.photoDenied);
     }
@@ -192,6 +194,10 @@ export function ChatScreen({
     </>
   );
   // A phone's browser offers the camera itself.
+  const sendPhoto = (describe: boolean) => {
+    if (picked) say({ photo: { ...picked, describe } });
+    setPicked(null);
+  };
   const photoAction = (big: boolean) => (
     <Action big={big} icon="camera" label={t.photo} disabled={busyMic} onPress={() => (Platform.OS === "web" ? void pickPhoto(false) : setChoosingPhoto(true))} />
   );
@@ -215,14 +221,15 @@ export function ChatScreen({
             <View style={wide && [styles.helloWide, low && styles.helloLow]}>
             <View style={[styles.hello, wide && styles.fill]}>
             <Text style={styles.helloText}>
-              <Text accessibilityRole="header" maxFontSizeMultiplier={1.2} style={[styles.helloTitle, tall(wide ? (low ? 64 : 88) : 44)]}>{first.text.slice(0, title)}</Text>
+              <Text accessibilityRole="header" maxFontSizeMultiplier={1.2} style={[styles.helloTitle, tall(wide ? (low ? 64 : 88) : 36)]}>{first.text.slice(0, title)}</Text>
               {`\n${first.text.slice(title).trim()}`}
             </Text>
             <View style={styles.bigActions}>
               {actions(true)}
               {photoAction(true)}
+              {wide ? null : <Action big icon={reader.reading === first.id ? "stop" : "speaker"} label={reader.reading === first.id ? t.stopPlay : t.listen} disabled={busyMic} onPress={() => void reader.read(first.id, first.say || first.text)} />}
             </View>
-            <ListenButton on={reader.reading === first.id} onPress={() => void reader.read(first.id, first.say || first.text)} t={t} />
+            {wide ? <ListenButton on={reader.reading === first.id} onPress={() => void reader.read(first.id, first.say || first.text)} t={t} /> : null}
             </View>
             {wide ? <Image aria-hidden source={require("../../assets/district.webp")} resizeMode="contain" style={[styles.district, low && styles.districtLow]} /> : null}
             </View>
@@ -312,6 +319,21 @@ export function ChatScreen({
                 <Button kind="primary" label={t.sendVoice} onPress={() => void finishRecording()} style={[styles.fill, styles.tall]} />
               </View>
             </>
+          ) : picked ? (
+            <View accessibilityLiveRegion="polite" style={styles.picked}>
+              <View style={styles.row}>
+                <Image accessibilityLabel={t.photoBefore} source={{ uri: picked.uri }} style={styles.pickedPhoto} />
+                <View style={[styles.fill, styles.shrink]}>
+                  <Text style={ui.strong}>{t.photoAsk}</Text>
+                  <Text style={ui.small}>{t.photoAskNote}</Text>
+                </View>
+              </View>
+              <Button kind="primary" label={t.photoProof} onPress={() => sendPhoto(false)} />
+              <View style={styles.row}>
+                <Button label={t.photoDescribe} onPress={() => sendPhoto(true)} style={styles.fill} />
+                <Button kind="quiet" label={t.photoRemove} onPress={() => setPicked(null)} />
+              </View>
+            </View>
           ) : choosingPhoto ? (
             <View style={styles.row}>
               <Button label={t.takePhoto} onPress={() => void pickPhoto(true)} style={[styles.fill, styles.tall]} />
@@ -376,7 +398,8 @@ function Action({ icon, label, onPress, big, main = false, disabled }: { icon: I
       ]}
     >
       {main && big ? null : <Icon name={icon} size={24} tint={tint} />}
-      <Text maxFontSizeMultiplier={big ? 1.3 : 1.1} style={[styles.actionText, big && styles.actionTextBig, main && big && styles.mainText, { color: main && big ? color.onPaint : color.ink }]}>{label}</Text>
+      {/* Beside the text field a picture is enough. With words under them there was no room left to write. */}
+      {!big ? null : <Text maxFontSizeMultiplier={big ? 1.3 : 1.1} style={[styles.actionText, big && styles.actionTextBig, main && big && styles.mainText, { color: main && big ? color.onPaint : color.ink }]}>{label}</Text>}
       {main && big ? <View style={styles.sun}><Icon name={icon} size={40} tint={color.ink} /></View> : null}
     </Pressable>
   );
@@ -460,6 +483,7 @@ function Bubble({
             <Fact label={t.cardSince} value={draft.since} />
             <Fact label={t.cardUrgency} value={draft.urgency ? t[`urgency${draft.urgency}`] : ""} />
             <Fact label={t.cardMissing} value={(draft.missing ?? []).map((name) => t[`missing_${name}`]).join(", ")} />
+            <Fact label={t.cardSent} value={draft.sent ?? ""} />
             <Fact label={t.cardPhoto} value={draft.photo ? t.cardPhotoYes : ""} />
             <Fact label={t.cardName} value={draft.name_hidden ? t.cardNameHidden : ""} />
           </View>
@@ -527,6 +551,14 @@ function Pending({
             <Button kind="quiet" label={t.deleteItem} onPress={onRemove} />
           </View>
         </View>
+      ) : item.state === "confirm" ? (
+        <View style={styles.failed}>
+          <Notice tone="attention">{t.placeAsk}</Notice>
+          <View style={styles.row}>
+            <Button label={t.placeSend} onPress={onAgain} />
+            <Button kind="quiet" label={t.deleteItem} onPress={onRemove} />
+          </View>
+        </View>
       ) : (
         <View accessibilityLiveRegion="polite" style={styles.waiting}>
           {busy ? <ActivityIndicator color={color.ink} /> : null}
@@ -539,8 +571,8 @@ function Pending({
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  messages: { width: "100%", maxWidth: 720, alignSelf: "center", padding: 12, gap: 14 },
-  start: { paddingHorizontal: 12 },
+  messages: { width: "100%", maxWidth: 720, alignSelf: "center", paddingHorizontal: 16, paddingTop: 4, paddingBottom: 16, gap: 16 },
+  start: { paddingHorizontal: 16, paddingBottom: 16 },
   bubble: { maxWidth: "88%", borderRadius: round.card, paddingHorizontal: 16, paddingVertical: 12, gap: 8 },
   mine: { alignSelf: "flex-end", backgroundColor: color.paint, borderBottomRightRadius: 6 },
   onInk: { color: color.onPaint },
@@ -548,6 +580,8 @@ const styles = StyleSheet.create({
   helper: { gap: 12 },
   under: { flexDirection: "row", alignItems: "center", gap: 16 },
   words: { fontFamily: bodyFont, fontSize: 18, lineHeight: 29, color: color.ink },
+  picked: { gap: 10 },
+  pickedPhoto: { width: 96, height: 96, borderRadius: 14, backgroundColor: color.line },
   photo: { width: 200, height: 150, borderRadius: 14, backgroundColor: color.line },
   card: { ...pane, padding: 18, gap: 14 },
   middle: { width: "100%", maxWidth: 720, alignSelf: "center" },
@@ -561,13 +595,13 @@ const styles = StyleSheet.create({
   startWide: { flexGrow: 1, justifyContent: "center", paddingTop: 24, paddingHorizontal: 24 },
   tileLow: { minHeight: 104, padding: 12 },
   tileWide: { flexBasis: "14%", minHeight: 136, padding: 16 },
-  under1: { paddingTop: 20, paddingBottom: 16 },
+  under1: { paddingTop: 24 },
   beside: { flexDirection: "row", alignItems: "center", gap: 14 },
   cardWords: { flex: 1, gap: 2 },
   common: { gap: 10 },
-  tiles: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
-  tile: { ...pane, flexGrow: 1, flexBasis: "30%", minWidth: 100, minHeight: 112, justifyContent: "space-between", gap: 10, padding: 12 },
-  tileText: { fontFamily: bodyFont, fontSize: 17, lineHeight: 23, fontWeight: "600", color: color.ink },
+  tiles: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  tile: { ...pane, flexGrow: 1, flexBasis: "30%", minWidth: 96, minHeight: 104, justifyContent: "space-between", gap: 8, padding: 12 },
+  tileText: { fontFamily: bodyFont, fontSize: 16, lineHeight: 22, fontWeight: "600", color: color.ink },
   pressed: { backgroundColor: color.amberTint, transform: [{ scale: 0.98 }] },
   pushed: { opacity: 0.9, transform: [{ scale: 0.98 }] },
   choices: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
@@ -584,16 +618,16 @@ const styles = StyleSheet.create({
   input: { flex: 1, minWidth: 0, borderRadius: 26, paddingHorizontal: 14, maxHeight: 120, fontSize: 18, lineHeight: 26, paddingVertical: 12, outlineColor: color.paint },
   send: { width: 52, height: 52, borderRadius: 26, backgroundColor: color.ink, alignItems: "center", justifyContent: "center" },
   bigActions: { flexDirection: "row", flexWrap: "wrap", gap: 10, marginTop: 8 },
-  action: { minWidth: 52, maxWidth: 76, minHeight: 56, alignItems: "center", justifyContent: "center", gap: 2, borderRadius: 24 },
-  actionBig: { flexGrow: 1, flexBasis: "40%", maxWidth: "100%", minHeight: 60, borderRadius: 30, flexDirection: "row", gap: 8, paddingHorizontal: 10 },
-  main: { minWidth: 68, paddingHorizontal: 6 },
-  mainBig: { flexBasis: "100%", minHeight: 92, borderRadius: 46, justifyContent: "space-between", paddingLeft: 32, paddingRight: 10 },
+  action: { width: 48, minHeight: 52, alignItems: "center", justifyContent: "center", gap: 2, borderRadius: 24 },
+  actionBig: { width: "auto", flexGrow: 1, flexBasis: 88, minHeight: 72, borderRadius: 24, gap: 4, paddingHorizontal: 6, paddingVertical: 8 },
+  main: { width: 52, borderRadius: 26 },
+  mainBig: { flexBasis: "100%", flexDirection: "row", minHeight: 80, borderRadius: 40, justifyContent: "space-between", paddingLeft: 28, paddingRight: 8 },
   black: { backgroundColor: color.ink },
-  sun: { width: 72, height: 72, borderRadius: 36, alignItems: "center", justifyContent: "center", backgroundColor: color.yellow },
+  sun: { width: 64, height: 64, borderRadius: 32, alignItems: "center", justifyContent: "center", backgroundColor: color.yellow },
   gold: { backgroundColor: color.yellow },
   outlined: { borderWidth: 1, borderColor: color.ink },
   actionText: { fontFamily: bodyFont, fontSize: 13, lineHeight: 17, fontWeight: "600", textAlign: "center" },
-  actionTextBig: { flexShrink: 1, fontSize: 17, lineHeight: 24 },
+  actionTextBig: { flexShrink: 1, fontSize: 15, lineHeight: 20 },
   mainText: { fontSize: 28, lineHeight: 38, fontWeight: "700" },
   recording: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 56, paddingHorizontal: 6 },
   shrink: { flexShrink: 1 },

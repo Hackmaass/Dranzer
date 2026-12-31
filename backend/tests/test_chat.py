@@ -653,7 +653,7 @@ def photo(client, headers) -> str:
 
 def test_a_photo_alone_is_described_and_the_person_decides(client, talk, settings, monkeypatch):
     use_fake_gemini(monkeypatch, settings, lambda _c: "PROBLEM: yes\nSEES: रस्त्यावर मोठा खड्डा\nENGLISH: A large pothole on a road")
-    reply = talk.send(attachment_id=photo(client, talk.headers))
+    reply = talk.send(attachment_id=photo(client, talk.headers), describe_photo=True)
     assert "मोठा खड्डा" in reply["text"] and buttons(reply) == ["yes", "no"] and not reply["draft"]
     assert buttons(talk.tap("yes")) == ["here", "elsewhere"]
     talk.tap("here", **NANDED)
@@ -668,8 +668,20 @@ def test_a_photo_alone_is_described_and_the_person_decides(client, talk, setting
 
 def test_a_photo_without_a_problem_leads_to_a_question(client, talk, settings, monkeypatch):
     use_fake_gemini(monkeypatch, settings, lambda _c: "PROBLEM: no\nSEES: एक मांजर\nENGLISH: A cat")
-    reply = talk.send(attachment_id=photo(client, talk.headers))
+    reply = talk.send(attachment_id=photo(client, talk.headers), describe_photo=True)
     assert not reply["draft"] and "काय झालंय" in reply["text"]
+
+
+def test_no_ai_sees_a_photo_without_permission(client, talk, monkeypatch):
+    """Also an older app that knows no such choice. The photo is still kept as proof, and the complaint goes on."""
+    from app.services.gemini_service import GeminiService
+
+    looked = []
+    monkeypatch.setattr(GeminiService, "look_at", lambda *_: looked.append(1))
+    for choice in ({}, {"describe_photo": False}):
+        reply = talk.send(attachment_id=photo(client, talk.headers), **choice)
+        assert "काय झालंय" in reply["text"] and "AI" in reply["text"]
+    assert looked == []
 
 
 def test_a_photo_during_the_talk_is_added(client, talk):

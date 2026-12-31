@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 from datetime import date, timedelta
+from functools import lru_cache
 import json
 from pathlib import Path
 
@@ -500,6 +501,7 @@ def test_a_type_with_an_officer_note_needs_no_photo(client, repo, citizen_header
 
 
 # ------------------------------------------------------------------ the 8,000 examples of each version, a sample of them
+@lru_cache
 def rows_of(name):
     with open(name, encoding="utf-8-sig", newline="") as file:
         return list(csv.DictReader(file))
@@ -542,7 +544,8 @@ def test_the_examples_of_the_organisers(repo, version):
     fields = {r["field_id"]: r for r in rows_of(folder / PACK[3])}
     examples = rows_of(HERE / f"policy_cases_{version}.csv")
     assert {row["state"] for row in examples} == {"NEW", "OPEN"}
-    for row in examples[::2]:
+    assert len(examples) == 400
+    for row in examples:
         assert outcome(snapshot, row) == by_the_readme(folder, row, fields), row["test_id"]
 
 
@@ -584,3 +587,103 @@ def test_a_new_seed_does_not_bring_the_old_rules_back(repo, settings, use):
         use("V2")
     with psycopg.connect(settings.database_url) as conn:
         assert policy_is_live(conn)
+
+
+# ------------------------------------------------------------------ the preview
+def look(client, headers, version, want=200, **more):
+    answer = client.post(f"{BASE}/preview", headers=headers, json={"version": version, **more})
+    assert answer.status_code == want, answer.text
+    return answer.json()
+
+
+def everything(repo, gid):
+    return json.dumps([
+        repo.get_grievance(gid), repo.list_work_orders(gid), repo.list_audit_logs(gid), repo.list_notifications(gid),
+        {kind: store.find(repo, kind) for kind in (policy.LOG, policy.CASE, policy.PLAN, policy_link.ACTIVE, policy_link.SNAPSHOT)},
+        repo.get_categories(),
+    ], default=str, sort_keys=True)
+
+
+def test_the_preview_tells_what_the_update_then_does(client, repo, officer_headers, use, pothole, monkeypatch):
+    gid, filed = pothole["grievance_id"], repo.get_grievance(pothole["grievance_id"])["created_at"]
+    client.patch(f"/api/grievances/{gid}/status", headers=officer_headers, json={"status": "In Progress"})
+    client.post("/api/extensions/clock", headers=officer_headers, json={"advance_hours": 108})  # 4 days and 12 hours.
+    before, told = everything(repo, gid), []
+    monkeypatch.setattr(policy.get_event_bus(), "publish", lambda *a, **k: told.append(a))
+    seen_now = [look(client, officer_headers, "V2") for _ in range(3)][-1]
+    assert everything(repo, gid) == before and told == []  # Looking three times saved nothing and told nobody.
+
+    assert (seen_now["active"], seen_now["version"], seen_now["checked"], seen_now["affected"]) == ("V1", "V2", 1, 1)
+    assert seen_now["counts"] == {
+        "moves": 1, "shorter": 1, "longer": 0, "newly_overdue": 1, "new_questions": 1, "review": 0, "protected": 0,
+        "kept_by_officer": 0, "withdrawn": 0}
+    row, = seen_now["rows"]
+    assert (row["department"], row["sla_days"], [q["field_id"] for q in row["asks"]]) == (["D001", "D021"], [5, 4], ["landmark"])
+    assert "pothole" not in json.dumps(seen_now)  # No word of the citizen.
+
+    done = use("V2", plan=seen_now["plan"])
+    assert done["reconciled"] == {"version": "V2", "planned": 1, "applied": 1, "pending": 0, "changed_since": 0}
+    case = repo.get_grievance(gid)
+    assert (case["grievance_id"], case["created_at"], case["due_at"].isoformat()) == (gid, filed, row["due_at"][1])
+    assert open_orders(repo, gid) == [("D021", "SIMULATED_SENT")]
+    again = use("V2", plan=seen_now["plan"])  # Pressed twice.
+    assert again["result"] == "repeated" and open_orders(repo, gid) == [("D021", "SIMULATED_SENT")]
+    assert look(client, officer_headers, "V2")["same"] and look(client, officer_headers, "V2")["affected"] == 0
+
+
+@pytest.mark.parametrize("version", ["V2", "V3", "V4"])
+def test_preview_and_update_agree_for_every_type(client, repo, citizen_headers, officer_headers, use, version):
+    kinds = [c["category_id"] for c in repo.get_categories()][:12]
+    for kind, taluka in ((k, t) for k in kinds for t in ("Nanded", "Bhokar")):
+        assert submit(client, citizen_headers, f"Problem {kind} {taluka}", kind, broad_location_taluka=taluka).status_code == 201
+    plan = look(client, officer_headers, version)
+    done = use(version, plan=plan["plan"])
+    changed = {row["grievance_id"]: row for row in plan["rows"] if row["changes"]}
+    assert set(done["cases_changed"]) == set(changed) and done["reconciled"]["applied"] == len(changed)
+    for gid, row in changed.items():
+        case = repo.get_grievance(gid)
+        assert (case["department_id"], case["due_at"].isoformat()) == (row["department"][1], row["due_at"][1])
+        assert (case["status"] == "In Review") or "review" not in row["changes"]
+
+
+def test_an_old_preview_changes_nothing(client, repo, citizen_headers, officer_headers, use, pothole):
+    plan = look(client, officer_headers, "V2")["plan"]
+    submit(client, citizen_headers, "Another pothole", "C001")
+    refused = use("V2", want=409, plan=plan)
+    assert refused["active"] == "V1" and "Preview again" in refused["detail"]
+    assert repo.get_grievance(pothole["grievance_id"])["department_id"] == "D001"
+    use("V2", want=409, plan=look(client, officer_headers, "V3")["plan"])  # The plan of another version.
+    use("V2", plan=look(client, officer_headers, "V2")["plan"])
+
+
+def test_what_the_check_does_later_is_reconciled_too(client, repo, settings, citizen_headers, officer_headers, monkeypatch):
+    for n in range(3):
+        submit(client, citizen_headers, f"Large pothole number {n}", "C001")
+    plan = look(client, officer_headers, "V2")["plan"]
+    with monkeypatch.context() as patch:
+        patch.setattr(policy, "_SECONDS", -1)
+        done = client.post(f"{BASE}/activate", headers=officer_headers, json={"version": "V2", "plan": plan}).json()
+    assert (done["reconciled"]["applied"], done["reconciled"]["pending"]) == (0, 3)
+    run_checks(repo, settings)
+    assert client.get(f"{BASE}/reconcile", headers=officer_headers).json()["reconciled"]["applied"] == 3
+
+
+def test_the_preview_refuses_what_the_update_refuses(client, repo, login, citizen_headers, officer_headers, pothole):
+    version, names = next(iter(policy.bad_masters(repo.settings).items()))
+    bad = look(client, officer_headers, version, want=422, bad_master=names[0])
+    assert bad["faults"] and bad["active"] == "V1" and policy.log_of(repo) == []
+    look(client, officer_headers, "V99", want=404)
+    look(client, citizen_headers, "V2", want=403)
+    look(client, login("department_officer", department_id="D001"), "V2", want=403)
+    form = {name: (f"{name}.csv", files_of("V2")[file]) for name, file in zip(("departments", "categories", "local_rules", "fields"), PACK)}
+    own = client.post(f"{BASE}/preview/upload", headers=officer_headers, data={"version": "V7"}, files=form).json()
+    assert (own["version"], own["counts"]["moves"]) == ("V7", 1)
+
+
+def test_the_preview_leaves_finished_cases_and_the_choice_of_an_officer_alone(client, repo, officer_headers, pothole):
+    gid = pothole["grievance_id"]
+    repo.update_grievance(gid, {"department_id": "D005"})
+    seen_now = look(client, officer_headers, "V2")
+    assert (seen_now["counts"]["moves"], seen_now["counts"]["kept_by_officer"]) == (0, 1)
+    repo.update_grievance(gid, {"status": "Closed"})
+    assert look(client, officer_headers, "V2")["checked"] == 0

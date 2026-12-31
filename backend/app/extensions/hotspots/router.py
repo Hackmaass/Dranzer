@@ -8,7 +8,8 @@ from pydantic import BaseModel, Field
 from app.config import Settings, get_settings
 from app.db import DatabaseRepository, get_repo
 from app.extensions import clock, hotspots, store
-from app.security import AuthenticatedUser, require_officer, scrub_pii
+from app.extensions.hotspots import inspections
+from app.security import AuthenticatedUser, require_field_worker, require_officer, scrub_pii
 from app.services.access import require_may
 
 router = APIRouter(tags=["extensions"])
@@ -17,6 +18,20 @@ router = APIRouter(tags=["extensions"])
 class Decision(BaseModel):
     decision: Literal["accept", "refuse"]
     reason: str = Field(min_length=3, max_length=500)
+    # Accepting with these two gives the inspection to somebody at once. They can also follow later, with the same decision.
+    officer_id: str | None = Field(default=None, max_length=64)
+    days: int = Field(default=7, ge=1, le=90)
+
+
+class Note(BaseModel):
+    note: str = Field(min_length=3, max_length=1000)
+
+
+class Check(Note):
+    result: Literal["verified", "returned"]
+
+
+Language = Literal["mr", "hi", "en"]
 
 
 @router.get("/")
@@ -57,12 +72,63 @@ def decide(key: str, body: Decision, repo: DatabaseRepository = Depends(get_repo
     require_may(officer, "supervise")
     if len(body.reason.strip()) < 3:
         raise HTTPException(422, "Give a reason.")
-    if not any(f["key"] == key for f in hotspots.findings(repo)):
+    finding = next((f for f in hotspots.findings(repo) if f["key"] == key), None)
+    if not finding:
         raise HTTPException(404, "This proposal is no longer available.")
+    if body.officer_id and body.decision == "refuse":
+        raise HTTPException(422, "A refused proposal has no work to give.")
     data = dict(decision=body.decision, reason=scrub_pii(body.reason.strip()),
                 officer_id=officer.user_id, at=clock.now(repo).isoformat())
-    store.put_once(repo, "inspection", key, data)
-    saved = store.get(repo, "inspection", key)["data"]
-    if saved["decision"] != body.decision:
-        raise HTTPException(409, "An officer has already decided.")
-    return saved
+    with repo.transaction():  # The decision and the work belong together: both are saved, or none.
+        store.put_once(repo, "inspection", key, data)
+        saved = store.get(repo, "inspection", key)["data"]
+        if saved["decision"] != body.decision:
+            raise HTTPException(409, "An officer has already decided.")
+        if not body.officer_id:
+            return saved
+        return {**saved, "inspection": inspections.give(repo, finding, saved, body.officer_id, body.days, officer)}
+
+
+@router.get("/lasting")
+def lasting(repo: DatabaseRepository = Depends(get_repo), officer: AuthenticatedUser = Depends(require_officer)):
+    """How often the same damage was reported again within 30, 60 and 90 days after a repair."""
+    require_may(officer, "supervise")
+    live = repo.list_grievances(limit=None)
+    return {"notice": "Reported again is not the same as badly repaired, and silence does not prove that a repair holds.",
+            **hotspots.lasting([*hotspots.past_cases(repo), *live], clock.now(repo), {r["grievance_id"] for r in live})}
+
+
+@router.get("/inspections")
+def all_inspections(repo: DatabaseRepository = Depends(get_repo), officer: AuthenticatedUser = Depends(require_officer)):
+    require_may(officer, "supervise")
+    now = clock.now(repo)
+    return [inspections.shown(work, now) for work in inspections.all_of(repo)]
+
+
+@router.post("/inspections/{number}/check")
+def check(number: str, body: Check, repo: DatabaseRepository = Depends(get_repo), officer: AuthenticatedUser = Depends(require_officer)):
+    """The supervisor looks at what the worker wrote. The person who did the work never checks it."""
+    require_may(officer, "supervise")
+    return inspections.move(repo, number, body.result, scrub_pii(body.note.strip()), officer)
+
+
+@router.get("/my-inspections")
+def mine(language: Language = "mr", repo: DatabaseRepository = Depends(get_repo),
+         worker: AuthenticatedUser = Depends(require_field_worker)):
+    now = clock.now(repo)
+    return [inspections.for_worker(repo, work, language, now) for work in inspections.all_of(repo)
+            if work["officer_id"] == worker.user_id and work["state"] != "verified"]
+
+
+@router.post("/my-inspections/{number}/start")
+def start(number: str, language: Language = "mr", repo: DatabaseRepository = Depends(get_repo),
+          worker: AuthenticatedUser = Depends(require_field_worker)):
+    work = inspections.move(repo, number, "started", "", worker)
+    return inspections.for_worker(repo, work, language, clock.now(repo))
+
+
+@router.post("/my-inspections/{number}/done")
+def done(number: str, body: Note, language: Language = "mr", repo: DatabaseRepository = Depends(get_repo),
+         worker: AuthenticatedUser = Depends(require_field_worker)):
+    work = inspections.move(repo, number, "submitted", scrub_pii(body.note.strip()), worker)
+    return inspections.for_worker(repo, work, language, clock.now(repo))

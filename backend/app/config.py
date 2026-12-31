@@ -31,6 +31,8 @@ class Settings(BaseSettings):
     backend_port: int = 8000
     jwt_secret: str = DEFAULT_DEV_JWT_SECRET
     demo_officer_passcode: str = ""  # The first password of the first officer login, "collector".
+    # After a protected report the app offers to tell a public problem on its own. False takes the offer away.
+    separate_request_enabled: bool = True
     officer_session_hours: int = 8  # A working day. Then the officer signs in again.
     # A complaint can take weeks, and nobody should lose sight of it because a session ran out.
     citizen_token_expire_hours: int = 24 * 90
@@ -168,6 +170,8 @@ class Settings(BaseSettings):
     duplicate_similarity_threshold: float = 0.82
     duplicate_time_window_days: int = 14
     sla_sweep_interval_seconds: int = 300
+    # How often the official pages of the government schemes are read again. 0: never.
+    scheme_watch_hours: float = 6
 
     @property
     def data_dir(self) -> Path:

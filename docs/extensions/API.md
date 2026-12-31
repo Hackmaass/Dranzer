@@ -14,7 +14,9 @@ Routes for the citizen are marked **citizen**. All other routes need an officer.
 | `GET /` | officer | `{active, since, types, departments, local_rules, questions, supplied: ["V1","V2","V3","V4"], bad_masters: {"V3": [...]}, may_activate}` |
 | `GET /log` | officer | newest first: `[{at, by, version, result: "activated"/"repeated"/"refused", active, before, faults}]` |
 | `POST /activate` | supervisor | `{"version": "V2"}`. `V1` brings the original rules back. `{"version": "V3", "bad_master": "unknown_field"}` shows a refusal |
-| `POST /preview` | supervisor | same body as `activate`, saves nothing: `{version, active, open_cases, cases_changed, shorter, longer, late_at_once, review_added, moves: [{from, to, cases}], examples}` |
+| `POST /preview?offset=&limit=` | supervisor | same body as `activate`, saves nothing: `{active, version, same, plan, as_of, checked, affected, counts: {moves, shorter, longer, newly_overdue, new_questions, review, protected, kept_by_officer, withdrawn}, rows, departments}`. Send `plan` back with `activate`: if a complaint or the rules changed since, it is refused with 409 |
+| `POST /preview/upload` | supervisor | the same for four files that nobody has seen before |
+| `GET /reconcile` | supervisor | the approved preview against what happened: `{version, planned, applied, pending, changed_since}` or null |
 | `POST /upload` | supervisor | form with `version` and the files `departments, categories, local_rules, fields`: all four count, or none |
 | `GET /questions?category_id=&taluka=&language=` | everybody | what the active rules ask for this type: `{version, department, sla_days, questions}` |
 | `GET /mine/{case}?language=` | **citizen** | `{version, department_id, due_at, missing: [question], next}` |
@@ -107,9 +109,12 @@ One of `tasks` in a `POST`: `{task_id, title, department_id, days, waits_for: [t
 
 ## Extension 6: `/api/extensions/hotspots` (supervisors)
 `GET /`: `{notice, findings}`. A finding: `key, category_id, place, taluka, incident_count, report_count, incidents: [[{id, date, place, repaired}]], related,
-cause, against, strength (low, medium, strong), proposal, decision, repair_held_days, trend (shorter, longer, steady or null), again_by, open_now, urgency`.
+cause, against, strength (low, medium, strong), proposal, decision, repair_held_days, trend (shorter, longer, steady or null), again_by, open_now, urgency, departments, live, inspection`.
 The most urgent stands first.
-`POST /{key}/decision`: `{decision: "accept" | "refuse", reason}`. `GET /demo` (development): one leak against returning leaks.
+`POST /{key}/decision`: `{decision: "accept" | "refuse", reason, officer_id?, days?}`. With `officer_id` a field worker gets the inspection at once.
+`GET /lasting`: how often a repair came back within 30, 60 and 90 days. `GET /demo` (development): one leak against returning leaks.
+`GET /inspections`, `POST /inspections/{number}/check` `{result: "verified" | "returned", note}`: the supervisor. `GET /my-inspections`,
+`POST /my-inspections/{number}/start` and `/done` `{note}`: the field worker. Nobody checks their own work.
 
 ## Extension 7: `/api/extensions/escalation`
 `GET ?mine=true`: `[{grievance_id, status, level, owner, due_at, needs_person}]`, where `needs_person` is true or false. `level` is 0 (duty

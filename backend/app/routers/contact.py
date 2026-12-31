@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.config import Settings, get_settings
 from app.db import DatabaseRepository, get_repo
+from app.extensions import clock
 from app.routers.grievances import CHANGED
 from app.schemas import CallMade, DetailQuestion, GmailRequest, OpenLink
 from app.security import AuthenticatedUser, require_officer
@@ -53,7 +54,7 @@ def open_in_gmail(
     if not one_address(to):
         raise HTTPException(status_code=422, detail="Write one email address, for example roads@example.org.")
     category, department = repo.get_category(case["category_id"]), repo.get_department(case["department_id"])
-    subject, text = email_text(cfg, case, category, department, body.kind)
+    subject, text = email_text(cfg, case, category, department, body.kind, now=clock.now(repo))
     names = {"work_order": "a work order", "reminder": "a reminder", "question": "a question"}
     _opened(repo, case, officer, "OPENED_IN_GMAIL", f"Opened {names[body.kind]} in Gmail.")
     return {"url": gmail_link(to, subject, text)}
@@ -76,7 +77,7 @@ def open_in_whatsapp(
             detail="WhatsApp is only for a number that was checked with a code, and never for a private case or a hidden name.",
         )
     category, department = repo.get_category(case["category_id"]), repo.get_department(case["department_id"])
-    link = whatsapp_link(cfg, case, category, department, vault["phone"])
+    link = whatsapp_link(cfg, case, category, department, vault["phone"], now=clock.now(repo))
     _opened(repo, case, officer, "OPENED_IN_WHATSAPP", "Opened a ready message for the citizen in WhatsApp.")
     return {"url": link}
 

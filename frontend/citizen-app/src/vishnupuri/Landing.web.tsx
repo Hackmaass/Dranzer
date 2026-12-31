@@ -4,6 +4,7 @@ import { Stone, Way } from "../components/Milestone";
 import { KindIcon } from "../components/Plate";
 import { PROBLEMS, TRANSLATIONS, type AppLanguage } from "../i18n/translations";
 import { LANDING, limitOf } from "../landing/copy";
+import { wantList } from "../destination";
 import { MARK } from "../landing/logo";
 import { createSound } from "./sound";
 import { PIN_IDS, useVillage, type Phase, type Wish } from "./useVillage.web";
@@ -31,6 +32,7 @@ export function Landing({ language, onChangeLanguage, categories, children }: Pr
   const page = useRef<HTMLDivElement>(null), form = useRef<HTMLDialogElement>(null), about = useRef<HTMLDialogElement>(null);
   const slot = useRef<HTMLDivElement>(null);
   const [phase, setPhase] = useState<Phase>("greet");
+  const [tracking, setTracking] = useState(false); // The same form, and afterwards the list instead of the chat.
   const [ready, setReady] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [open, setOpen] = useState<string>();
@@ -117,6 +119,11 @@ export function Landing({ language, onChangeLanguage, categories, children }: Pr
     wish.current.still = true;
     dialog.current?.showModal();
   };
+  const begin = (track: boolean) => {
+    setTracking(track);
+    wantList(track);
+    raise(form);
+  };
   const lower = () => (wish.current.still = !!form.current?.open || !!about.current?.open);
   const outside = (event: React.MouseEvent<HTMLDialogElement>) => event.target === event.currentTarget && event.currentTarget.close();
 
@@ -143,7 +150,7 @@ export function Landing({ language, onChangeLanguage, categories, children }: Pr
       </div>
       <div className="vp-corner vp-doors">
         <a href={OFFICERS}>{old.officers}</a>
-        <button type="button" className="vp-report" onClick={() => raise(form)}>{w.report}</button>
+        {phase === "greet" ? null : <button type="button" className="vp-report" onClick={() => begin(false)}>{w.report}</button>}
       </div>
 
       {phase === "greet" ? (
@@ -153,6 +160,11 @@ export function Landing({ language, onChangeLanguage, categories, children }: Pr
             <div className="vp-slot" ref={slot} aria-hidden="true" />
             <span className="vp-word"><i>{w.place}</i></span>
           </h1>
+          {/* Help comes first. Neither button waits for the 3D map. */}
+          <div className="vp-start">
+            <button type="button" className="vp-report" onClick={() => begin(false)}>{w.report}</button>
+            <button type="button" className="vp-track" onClick={() => begin(true)}>{w.track}</button>
+          </div>
           <button type="button" className="vp-enter" disabled={!ready || leaving} onClick={enter}>
             <span>{ready ? w.enter : w.loading}</span>
             <i aria-hidden="true" />
@@ -295,8 +307,9 @@ export function Landing({ language, onChangeLanguage, categories, children }: Pr
         </footer>
       </dialog>
 
-      <dialog ref={form} className="vp-form" aria-label={w.report} onClose={lower} onClick={outside}>
-        <div><h2>{w.report}</h2><button type="button" onClick={() => form.current?.close()} aria-label={old.close}><Cross /></button></div>
+      <dialog ref={form} className="vp-form" aria-label={tracking ? w.track : w.report} onClose={lower} onClick={outside}>
+        <div><h2>{tracking ? w.track : w.report}</h2><button type="button" onClick={() => form.current?.close()} aria-label={old.close}><Cross /></button></div>
+        {tracking ? <p className="vp-note">{w.trackNote}</p> : null}
         {children}
       </dialog>
     </div>

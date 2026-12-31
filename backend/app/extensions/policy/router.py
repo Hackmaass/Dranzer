@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -27,6 +27,8 @@ class Update(BaseModel):
     version: str = Field(max_length=10)
     # Only to show a refusal: this faulty file of the organisers takes the place of the master in a copy.
     bad_master: str | None = Field(default=None, max_length=60)
+    # The fingerprint of the approved preview. Without it the update goes ahead unchecked, as before.
+    plan: str | None = Field(default=None, max_length=64)
 
 
 class Answers(BaseModel):
@@ -34,9 +36,9 @@ class Answers(BaseModel):
     language: str = Field(default="en", max_length=2)
 
 
-def _run(repo: DatabaseRepository, cfg: Settings, version: str, files: Any, who: str) -> Any:
+def _run(repo: DatabaseRepository, work: Any) -> Any:
     try:
-        return policy.activate(repo, cfg, version, files() if callable(files) else files, who=who)
+        return work()
     except policy.PolicyError as exc:
         return JSONResponse(status_code=exc.code, content={
             "detail": str(exc), "faults": exc.faults, "active": policy.current(repo)["version"]})
@@ -71,25 +73,53 @@ def activate_supplied(
 ) -> Any:
     """One of the versions in ``data/policy_updates``, or V1 for the original rules. The same one again changes nothing."""
     require_supervisor(officer)
-    files = None if body.version == ORIGINAL and not body.bad_master else lambda: policy.supplied_files(cfg, body.version, body.bad_master)
-    return _run(repo, cfg, body.version, files, officer.signature)
+    return _run(repo, lambda: policy.activate(repo, cfg, body.version, _supplied(cfg, body), who=officer.signature, plan=body.plan))
+
+
+def _supplied(cfg: Settings, body: Update) -> dict[str, bytes] | None:
+    return None if body.version == ORIGINAL and not body.bad_master else policy.supplied_files(cfg, body.version, body.bad_master)
 
 
 @router.post("/preview")
 def preview_supplied(
     body: Update,
+    offset: int = Query(default=0, ge=0), limit: int = Query(default=50, ge=1, le=200),
     officer: AuthenticatedUser = Depends(require_officer),
     cfg: Settings = Depends(get_settings),
     repo: DatabaseRepository = Depends(get_repo),
 ) -> Any:
-    """What a version would change, before anybody activates it. Saves nothing."""
+    """What a supplied version would do to the open complaints now. Saves nothing. ``plan`` goes back with ``/activate``."""
     require_supervisor(officer)
-    try:
-        files = None if body.version == ORIGINAL and not body.bad_master else policy.supplied_files(cfg, body.version, body.bad_master)
-        return policy.preview(repo, body.version, files)
-    except policy.PolicyError as exc:
-        return JSONResponse(status_code=exc.code, content={
-            "detail": str(exc), "faults": exc.faults, "active": policy.current(repo)["version"]})
+    return _run(repo, lambda: policy.preview(repo, body.version, _supplied(cfg, body), scope=officer.scope, offset=offset, limit=limit))
+
+
+@router.post("/preview/upload")
+def preview_upload(
+    version: str = Form(max_length=10),
+    departments: UploadFile = File(),
+    categories: UploadFile = File(),
+    local_rules: UploadFile = File(),
+    fields: UploadFile = File(),
+    offset: int = Query(default=0, ge=0), limit: int = Query(default=50, ge=1, le=200),
+    officer: AuthenticatedUser = Depends(require_officer),
+    repo: DatabaseRepository = Depends(get_repo),
+) -> Any:
+    """The same for four files that nobody has seen before."""
+    require_supervisor(officer)
+    files = _uploaded(departments, categories, local_rules, fields)
+    return _run(repo, lambda: policy.preview(repo, version, files, scope=officer.scope, offset=offset, limit=limit))
+
+
+@router.get("/reconcile")
+def reconciled(officer: AuthenticatedUser = Depends(require_officer), repo: DatabaseRepository = Depends(get_repo)) -> dict:
+    """The approved preview against what really happened, also for the cases that the regular check did later."""
+    require_supervisor(officer)
+    return {"reconciled": policy.reconcile(repo)}
+
+
+def _uploaded(departments: UploadFile, categories: UploadFile, local_rules: UploadFile, fields: UploadFile) -> dict[str, bytes]:
+    given = {DEPARTMENTS: departments, CATEGORIES: categories, RULES: local_rules, FIELDS: fields}
+    return {name: file.file.read(MOST_BYTES + 1) for name, file in given.items()}
 
 
 @router.post("/upload")
@@ -99,14 +129,15 @@ def activate_upload(
     categories: UploadFile = File(),
     local_rules: UploadFile = File(),
     fields: UploadFile = File(),
+    plan: str | None = Form(default=None, max_length=64),
     officer: AuthenticatedUser = Depends(require_officer),
     cfg: Settings = Depends(get_settings),
     repo: DatabaseRepository = Depends(get_repo),
 ) -> Any:
     """A new version that nobody has seen before. The four files count together or not at all."""
     require_supervisor(officer)
-    given = {DEPARTMENTS: departments, CATEGORIES: categories, RULES: local_rules, FIELDS: fields}
-    return _run(repo, cfg, version, {name: file.file.read(MOST_BYTES + 1) for name, file in given.items()}, officer.signature)
+    files = _uploaded(departments, categories, local_rules, fields)
+    return _run(repo, lambda: policy.activate(repo, cfg, version, files, who=officer.signature, plan=plan))
 
 
 @router.get("/questions")

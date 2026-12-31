@@ -17,6 +17,7 @@ import httpx
 
 from app.config import Settings, get_settings
 from app.db import DatabaseRepository
+from app.extensions import clock
 from app.services.open_links import email_text
 
 logger = logging.getLogger(__name__)
@@ -76,7 +77,7 @@ def _email_order(repo: DatabaseRepository, work_order: dict[str, Any], settings:
     mail = EmailMessage()
     mail["From"], mail["To"] = settings.gmail_address.strip(), settings.work_order_email_to.strip()
     payload = work_order["webhook_payload"]
-    mail["Subject"], text = email_text(settings, case, category, department, payload.get("kind", "work_order"))
+    mail["Subject"], text = email_text(settings, case, category, department, payload.get("kind", "work_order"), now=clock.now(repo))
     text = f"{payload['ask']}\n\n{text}" if payload.get("ask") else text
     mail["Message-ID"] = f"<{work_order.get('message_key') or work_order['work_order_id']}@takrarsathi>"
     mail.set_content(text)

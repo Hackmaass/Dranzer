@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 import hashlib
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 import hmac
 import logging
 from typing import Any, Literal
@@ -18,7 +18,7 @@ from app.agents.graph import run_grievance_pipeline
 from app.agents.nodes.action_explain import write_explanation
 from app.config import Settings, get_settings
 from app.db import DatabaseRepository, get_repo
-from app.extensions import hooks, join, policy, policy_link, security, tasks
+from app.extensions import clock, hooks, join, policy, policy_link, security, tasks
 from app.extensions.escalation import for_citizen
 from app.schemas import (
     AssignUpdateRequest,
@@ -196,15 +196,16 @@ def create_intake_draft(
     img_mime: str | None = None
     if body.attachment_id:
         attachment = resolve_owned_attachment(repo, body.attachment_id, user, claim=False)
-        img_bytes = repo.read_attachment_bytes(
-            attachment["storage_backend"], attachment["object_key"]
-        )
-        if img_bytes is None:
+        if body.describe_photo:
+            img_bytes = repo.read_attachment_bytes(
+                attachment["storage_backend"], attachment["object_key"]
+            )
+        if body.describe_photo and img_bytes is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Attachment content could not be retrieved.",
             )
-        img_mime = str(attachment["content_type"])
+        img_mime = str(attachment["content_type"]) if img_bytes else None
 
     answer = (body.follow_up_answer or "").strip()
     # Sarvam listens first. If it cannot, the recording goes to Gemini with the rest of the draft.
@@ -976,7 +977,7 @@ def update_grievance_status(
     if body.status == "Resolved":
         updates["resolution_actor"] = "HUMAN_OFFICER"
         updates["ai_auto_closed"] = False
-        updates["resolved_at"] = datetime.now(timezone.utc)
+        updates["resolved_at"] = clock.now(repo)
 
     if body.after_image_url and (
         body.after_attachment_id or body.after_image_url != existing.get("after_image_url")

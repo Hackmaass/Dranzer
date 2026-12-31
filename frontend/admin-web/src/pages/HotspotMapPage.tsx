@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { AttributionControl, CircleMarker, ImageOverlay, MapContainer, Popup, TileLayer, Tooltip, useMapEvents } from "react-leaflet";
 import { PICTURE } from "../components/DistrictMap";
 import { LoadFailed, PageSkeleton } from "../components/ui";
+import { LastingRepairs } from "../components/LastingRepairs";
 import { RecurringPlaces } from "../components/RecurringPlaces";
 import { api, type Category, type HotspotTaluka, type Officer } from "../lib/api";
 
@@ -173,7 +174,12 @@ export function HotspotMapPage({ token, officer, categories, notify }: HotspotMa
         </div>
       </div>
       <div className="sheet py-4">
-      {officer.may.includes("supervise") && <RecurringPlaces token={token} categories={categories} notify={notify} />}
+      {officer.may.includes("supervise") && (
+        <>
+          <LastingRepairs token={token} categories={categories} />
+          <RecurringPlaces token={token} categories={categories} notify={notify} />
+        </>
+      )}
       </div>
     </div>
   );

@@ -97,3 +97,111 @@ def test_the_demo_shows_both_patterns_and_saves_nothing(client, officer_headers,
     assert repo.list_grievances(limit=None) == []
     monkeypatch.setattr(settings, "app_env", "production")
     assert client.get("/api/extensions/hotspots/demo", headers=officer_headers).status_code == 404
+
+
+# ------------------------------------------------------------------ the office changes, the broken thing stays
+def pothole(now, days, number, **extra):
+    return leak(now-timedelta(days=days), number, category_id="C001", department_id="D001",
+                raw_complaint_text="Pothole beside Itwara Market", **extra)
+
+
+def test_a_new_office_does_not_erase_the_history(repo):
+    now = clock.now(repo)
+    first, second = pothole(now, 90, 1), pothole(now, 30, 2)
+    same, = hotspots.analyse([first, second], now)
+    moved, = hotspots.analyse([second | {"department_id": "D021"}, first, first], now)
+    for finding in (same, moved):
+        assert (finding["incident_count"], finding["report_count"]) == (2, 2)
+        assert [event[0]["id"] for event in finding["incidents"]] == ["L1", "L2"]
+    assert (same["departments"], moved["departments"], same["key"]) == (["D001"], ["D001", "D021"], moved["key"])
+
+
+def test_other_places_things_and_closures_stay_apart(repo):
+    now = clock.now(repo)
+    first = pothole(now, 90, 1)
+    for change in (dict(broad_location_taluka="Bhokar"), dict(category_id="C002"), dict(sensitive=True)):
+        assert not hotspots.analyse([first, pothole(now, 30, 2) | change], now), change
+    assert not hotspots.analyse([first | {"ai_auto_closed": True}, pothole(now, 30, 2)], now)
+    light = dict(raw_complaint_text="Light off, pole no. 12"), dict(raw_complaint_text="Light off, pole 47")
+    assert not hotspots.analyse([first | light[0], pothole(now, 30, 2) | light[1]], now)
+    assert hotspots.analyse([first | light[0], pothole(now, 30, 2) | light[0]], now)
+    several = [pothole(now, 90-n, 10+n) | {"department_id": office} for n, office in enumerate(("D001", "D021", "D001"))]
+    finding, = hotspots.analyse([*several, pothole(now, 30, 2)], now)
+    assert (finding["incident_count"], finding["report_count"]) == (2, 4)
+
+
+# ------------------------------------------------------------------ did the repair last?
+def repair(now, age, number, place, **extra):
+    """A complaint whose repair the citizen confirmed ``age`` days ago."""
+    return pothole(now, age+7, number) | dict(status="Closed", broad_location_locality=place, raw_complaint_text="Deep pothole") | extra
+
+
+def test_the_share_of_repairs_that_came_back(repo):
+    now = clock.now(repo)
+    rows = [repair(now, 100, 1, "Itwara"), repair(now, 45, 2, "Vazirabad"), repair(now, 10, 3, "Taroda"),
+            pothole(now, 80, 4) | dict(status="In Progress", resolved_at=None, broad_location_locality="Itwara", raw_complaint_text="Deep pothole", department_id="D021")]
+    live = {row["grievance_id"] for row in rows}
+    found = hotspots.lasting(rows[::-1] + rows, now, live)
+    assert [(w["came_back"], w["repairs"], w["too_early"]) for w in found["confirmed"]["windows"]] == [(1, 2, 1), (1, 1, 2), (1, 1, 2)]
+    assert found["confirmed"]["repairs"][0]["next_reports"][0]["id"] == "L4"
+    exactly = [rows[0], rows[3] | {"created_at": (now-timedelta(days=70)).isoformat()}]
+    assert hotspots.lasting(exactly, now, live)["confirmed"]["windows"][0]["came_back"] == 1  # Day 30 counts.
+    officer_only = [row | {"status": "Resolved"} for row in rows[:1]]
+    assert hotspots.lasting(officer_only, now, live)["confirmed"]["windows"][0]["repairs"] == 0
+    assert hotspots.lasting(rows, now, set())["practice"]["windows"][0]["repairs"] == 2
+    old = [repair(now, 380, 1, "Itwara"), repair(now, 340, 2, "Itwara")]
+    assert hotspots.lasting(old, now, live)["confirmed"]["windows"][1] == dict(days=60, came_back=1, repairs=2, too_early=0)
+    assert hotspots.lasting([rows[0] | {"sensitive": True}], now, live)["private_left_out"] == 1
+
+
+# ------------------------------------------------------------------ an inspection is work with an owner
+def test_an_inspection_lives_through_a_third_report_and_is_checked(client, officer_headers, login, repo, monkeypatch):
+    now, url = clock.now(repo), "/api/extensions/hotspots/"
+    rows = [pothole(now, 90, 1), pothole(now, 30, 2) | {"department_id": "D021"}]
+    monkeypatch.setattr(repo, "list_grievances", lambda **kwargs: rows)
+    monkeypatch.setattr(repo, "list_historical_grievances", lambda **kwargs: [])
+    worker, mine = login("field_worker", department_id="D001", want="both")
+    _, theirs = login("field_worker", department_id="D001", want="both")
+    find = lambda: client.get(url, headers=officer_headers).json()["findings"][0]  # noqa: E731
+    key = find()["key"]
+    accept = dict(decision="accept", reason="Open the road and look at the pipe", officer_id=str(worker["officer_id"]), days=5)
+    numbers = {client.post(f"{url}{key}/decision", headers=officer_headers, json=accept).json()["inspection"]["number"] for _ in range(2)}
+    assert len(numbers) == 1 and len(store.find(repo, "inspection_work")) == 1
+    number, = numbers
+
+    rows.append(pothole(now, 3, 3) | dict(status="In Progress", resolved_at=None))  # It breaks a third time.
+    third = find()
+    assert third["key"] != key and third["incident_count"] == 3 and third["inspection"]["number"] == number
+    client.post(f"{url}{third['key']}/decision", headers=officer_headers, json=accept)
+    assert len(store.find(repo, "inspection_work")) == 1
+
+    work, = client.get(f"{url}my-inspections?language=en", headers=mine).json()
+    assert work["state"] == "assigned" and not work["late"] and "L1" not in str(work) and "beside" not in str(work)
+    assert client.get(f"{url}my-inspections", headers=theirs).json() == []
+    step = lambda headers, what, body=None: client.post(f"{url}{what}", headers=headers, json=body or {})  # noqa: E731
+    assert step(theirs, f"my-inspections/{number}/start").status_code == 404
+    assert step(officer_headers, f"inspections/{number}/check", dict(result="verified", note="Too early")).status_code == 409
+    assert step(mine, f"my-inspections/{number}/start").json()["state"] == "started"
+    assert step(mine, f"inspections/{number}/check", dict(result="verified", note="My own work")).status_code == 403
+    assert step(mine, f"my-inspections/{number}/done", dict(note="Pipe joint leaks")).json()["state"] == "submitted"
+    assert step(officer_headers, f"inspections/{number}/check", dict(result="returned", note="Which joint?")).status_code == 200
+    assert client.get(f"{url}my-inspections", headers=mine).json()[0]["returned"] == "Which joint?"
+    step(mine, f"my-inspections/{number}/done", dict(note="The joint at the corner, replaced"))
+    assert step(officer_headers, f"inspections/{number}/check", dict(result="verified", note="Seen on site")).json()["state"] == "verified"
+    saved, = client.get(f"{url}inspections", headers=officer_headers).json()
+    assert [s["state"] for s in saved["history"]] == ["assigned", "started", "submitted", "returned", "submitted", "verified"]
+    assert client.get(f"{url}inspections", headers=mine).status_code == 403
+
+
+def test_nobody_is_sent_out_for_made_up_cases_or_after_a_refusal(client, officer_headers, login, repo, monkeypatch):
+    now, url = clock.now(repo), "/api/extensions/hotspots/"
+    rows = [pothole(now, 90, 1), pothole(now, 30, 2)]
+    monkeypatch.setattr(repo, "list_historical_grievances", lambda **kwargs: rows)
+    worker = login("field_worker", department_id="D001", want="officer")
+    key = client.get(url, headers=officer_headers).json()["findings"][0]["key"]
+    body = dict(decision="accept", reason="Look at it", officer_id=str(worker["officer_id"]))
+    assert client.post(f"{url}{key}/decision", headers=officer_headers, json=body).status_code == 409
+    assert store.find(repo, "inspection") == [] and store.find(repo, "inspection_work") == []  # All or nothing.
+    refuse = dict(decision="refuse", reason="Another road")
+    assert client.post(f"{url}{key}/decision", headers=officer_headers, json=refuse).status_code == 200
+    assert client.post(f"{url}{key}/decision", headers=officer_headers, json=body).status_code == 409

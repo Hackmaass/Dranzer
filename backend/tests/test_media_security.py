@@ -368,7 +368,7 @@ def test_attachment_ownership_tampering_and_anonymous_lifecycle(
     draft = client.post(
         "/api/grievances/intake-draft",
         headers=citizen_headers,
-        json={"complaint_text": "Deep pothole near Vazirabad.", "attachment_id": att_id},
+        json={"complaint_text": "Deep pothole near Vazirabad.", "attachment_id": att_id, "describe_photo": True},
     )
     assert draft.status_code == 200
     assert draft.json()["ai_image_assessment"] is not None
@@ -1296,3 +1296,16 @@ def test_postgres_sql_branch_media_attachments_transactions_and_concurrency() ->
     assert u2 and u2["after_media_version"] == after2
     assert state["media"][after1]["status"] == "REPLACED"
     assert state["media"][after2]["status"] == "ATTACHED"
+
+
+def test_the_draft_route_shows_no_ai_a_photo_without_permission(client: TestClient, citizen_headers: dict[str, str], monkeypatch) -> None:
+    from app.services.gemini_service import GeminiService
+
+    given = []
+    real = GeminiService.analyze_intake
+    monkeypatch.setattr(GeminiService, "analyze_intake", lambda self, **said: given.append(said["image_bytes"]) or real(self, **said))
+    up = client.post("/api/media/upload", headers=citizen_headers, files={"file": ("p.jpg", _make_jpeg(), "image/jpeg")})
+    body = {"complaint_text": "Deep pothole near Vazirabad.", "attachment_id": up.json()["attachment_id"]}
+    for more in ({}, {"describe_photo": True}):
+        assert client.post("/api/grievances/intake-draft", headers=citizen_headers, json={**body, **more}).status_code == 200
+    assert given[0] is None and given[1]
