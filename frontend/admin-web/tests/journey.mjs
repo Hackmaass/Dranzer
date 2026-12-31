@@ -591,7 +591,7 @@ try {
       await page.reload();
       await page.locator(".switch").getByText("Electricity Distribution Department").waitFor();
       await open("Department officer", "Department", "Water Supply Department");
-      await page.getByRole("heading", { name: "No complaints yet" }).or(page.locator("[data-case-row]").first()).first().waitFor();
+      await page.getByText("No complaints yet").or(page.locator("[data-case-row]").first()).first().waitFor();
       check(!(await row.count()), "The water office sees the complaint of the electricity office");
       await open("Grievance officer");
       await row.first().waitFor();
@@ -604,7 +604,12 @@ try {
       if (await later.count()) await later.click(); // The first password is still in use, and the page was loaded again.
       await page.locator("summary.account").waitFor();
       check(!(await page.locator(".switch").count()), "Still the page of somebody else");
-      if (size === DESK) check((await page.menu()).includes("Logins"), "The head has lost pages");
+      if (size === DESK) {
+        for (const name of ["Logins", "Rules"]) {
+          await page.openPage("Office", name);
+          await page.getByRole("heading", { name, exact: true }).first().waitFor();
+        }
+      }
       await page.done();
     }
     const log = await call(`/api/admin/grievances/${wire.id}/full`, { token: head });
