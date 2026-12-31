@@ -11,8 +11,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Atharvchaskar008/Takrarsathi/actions/workflows/ci-cd.yml"><img alt="CI and deploy status" src="https://github.com/Atharvchaskar008/Takrarsathi/actions/workflows/ci-cd.yml/badge.svg?branch=main" /></a>
-  <a href="https://github.com/Atharvchaskar008/Takrarsathi/actions/workflows/android-eas.yml"><img alt="Android build status" src="https://github.com/Atharvchaskar008/Takrarsathi/actions/workflows/android-eas.yml/badge.svg?branch=main" /></a>
+  <a href="#the-seven-extensions"><img alt="Extensions: 7 of 7" src="https://img.shields.io/badge/extensions-7_of_7-F0B429" /></a>
+  <a href="#tests-and-measurements"><img alt="Backend tests: 2,180 passed" src="https://img.shields.io/badge/backend_tests-2%2C180_passed-17663A" /></a>
+  <a href="#run-it-on-your-computer"><img alt="Runs without keys" src="https://img.shields.io/badge/runs-without_any_key-14110D" /></a>
   <a href="../LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-14110D" /></a>
 </p>
 
@@ -24,18 +25,17 @@
 </p>
 
 <p align="center">
-  <a href="#ways-to-complain">Ways to complain</a> ·
-  <a href="#the-interface">Interface</a> ·
+  <a href="#the-seven-extensions">Seven extensions</a> ·
+  <a href="#run-it-on-your-computer">Run it</a> ·
   <a href="#the-problem-and-our-approach">Approach</a> ·
+  <a href="#the-interface">Interface</a> ·
   <a href="#architecture">Architecture</a> ·
   <a href="#safety-and-privacy">Safety</a> ·
   <a href="#integrations-and-mock-apis">Integrations</a> ·
-  <a href="#run-it-on-your-computer">Run it</a> ·
-  <a href="#android-app">Android</a> ·
-  <a href="#api">API</a> ·
   <a href="#tests-and-measurements">Tests</a> ·
-  <a href="#deploy-and-operate">Deploy</a> ·
-  <a href="#documents">Documents</a>
+  <a href="#api">API</a> ·
+  <a href="#known-limits">Known limits</a> ·
+  <a href="#team">Team</a>
 </p>
 
 Takrarsathi is a complaint system for Nanded district in Maharashtra. It finds the responsible department, shows the citizen
@@ -48,12 +48,17 @@ what it understood before anything is filed, warns officers early, and records t
 It was built for HackFusion 4.0 (*Agentic AI for Intelligent Grievance Redressal*). It is a working prototype that uses
 the organisers' made-up data: 30 kinds of problems, 20 departments and 16 talukas. It is not an official government service.
 
-> **For the evaluators.** This repository holds the project in the folder structure of the HackFusion 4.0 submission.
-> [Installation guide](../06_Setup_Instructions/Installation_Guide.md) ·
-> [Environment variables](../06_Setup_Instructions/Environment_Configuration.md) ·
-> [The seven extensions](#the-seven-extensions) ·
-> [Test cases](../04_Test_Cases/Test_Cases.pdf) ·
-> [What is incomplete or needs keys](#known-limits)
+### For the evaluators
+
+| You are looking for | It is here |
+|---|---|
+| The seven extensions, each with code, tests and picture | [The seven extensions](#the-seven-extensions) |
+| The quickest way to see it run | [One command, no key and no database](#run-it-on-your-computer) |
+| Installation and environment variables | [Installation_Guide.md](../06_Setup_Instructions/Installation_Guide.md) · [Environment_Configuration.md](../06_Setup_Instructions/Environment_Configuration.md) |
+| Test cases and sample data | [Test_Cases.pdf](../04_Test_Cases/Test_Cases.pdf) · [Sample_Test_Data](../04_Test_Cases/Sample_Test_Data) |
+| Every requirement of the problem statement with its proof | [REQUIREMENTS.md](docs/harness/REQUIREMENTS.md) |
+| What is incomplete or needs outside credentials | [Known limits](#known-limits) · [Integrations](#integrations-and-mock-apis) |
+| Overview, slides and screenshots | [Project_Overview.pdf](Project_Overview.pdf) · [Project_Presentation.pptx](../05_Presentation/Project_Presentation.pptx) · [Screenshots](../03_Demo/Screenshots) |
 
 ## Live system
 
@@ -73,6 +78,121 @@ appears on a dashboard that is already open, without a reload. "The work is done
 | **Citizens**, Android, web and WhatsApp | One chat. Speak, type or send a photo, with or without a phone number. Check the summary, follow the case, then accept the repair or reopen it |
 | **Officers**, web dashboard | Their own complaints by urgency, the time left, the reason for every decision, similar reports and past cases. Five roles: district head, grievance officer, tahsildar, department officer, field worker |
 | **District head**, web dashboard | Every department, alerts for late cases, a district map, and a decision log that shows if an entry was changed |
+
+## The seven extensions
+
+All seven are built. To see them, start the program, sign in as `collector` and open the page **Extensions**: it plays each one step by step.
+Without a browser: `cd 01_Source_Code/Backend && uv run python scripts/extension_demo.py`, which ends with `7 of 7 demo checks passed.`
+
+| # | Extension | What the program does | Code in `Backend/app/extensions/` | Tests in `Backend/tests/extensions/` | Picture |
+|---|---|---|---|---|---|
+| 1 | Live policy and schema changes | V2 to V4 take effect without a restart. An open case keeps its number and first day, gets the new department and deadline, and only the missing question is asked. A faulty file is refused with row and reason; the same update twice makes no second work order | `policy/`, `policy_rules.py`, `policy_link.py` | `test_policy.py` | [1](../03_Demo/Screenshots/Extension_1_Live_Policy.png) |
+| 2 | Adversarial inputs and prompt injection | Orders inside a complaint, photo, old case or webhook are treated as words. The real problem goes on, the rights stay as they are, and the reason is logged | `security/` | `test_security.py`, `test_attack.py` | [2](../03_Demo/Screenshots/Extension_2_Prompt_Injection.png) |
+| 3 | Department dependencies and hand-off loops | Linked tasks with owner, deadline and state under one case. A task waits for the one before it. A to B to A without progress stops and goes to a senior officer | `tasks/` | `test_tasks.py` | [3](../03_Demo/Screenshots/Extension_3_Dependencies.png) |
+| 4 | Field verification and anti-spoofing | Compares the photos before and after, their time and place. Finds copies and cut copies, says what is uncertain, and sends doubt to a person | `evidence/` | `test_evidence.py`, `test_photo_details.py` | [4](../03_Demo/Screenshots/Extension_4_Photo_Proof.png) |
+| 5 | Silent citizens and poor connectivity | Unfinished reports are kept, reminders go out, silence never closes a case. A report sent twice after a lost connection is one case | `silence/`, and `Frontend/citizen-app/src/chat/outbox*.ts` | `test_silence.py`, `test_chat_reminders.py` | [5](../03_Demo/Screenshots/Extension_5_Silence_Offline.png) |
+| 6 | Recurring hotspots and root causes | Tells many reports of one leak from separate leaks after repairs. Names cases, dates and doubts, and proposes an inspection that an officer decides | `hotspots/` | `test_hotspots.py` | [6](../03_Demo/Screenshots/Extension_6_Hotspots.png) |
+| 7 | Reopening and escalating missed deadlines | A dispute or a missed deadline moves the same case up one level, once for each cause, with the old deadlines kept. After the senior officer, a person is called in | `escalation/`, `clock.py` | `test_escalation.py` | [7](../03_Demo/Screenshots/Extension_7_Escalation.png) |
+
+**Pictures of the page "Extensions".** Press one for the whole run.
+
+<table>
+  <tr>
+    <td><a href="../03_Demo/Screenshots/Extension_1_Live_Policy.png"><img src="docs/images/extension-1.png" alt="Extension 1, Live policy: the first steps, all green" width="400" /></a><br /><b>1. Live policy</b></td>
+    <td><a href="../03_Demo/Screenshots/Extension_2_Prompt_Injection.png"><img src="docs/images/extension-2.png" alt="Extension 2, Prompt injection: the first steps, all green" width="400" /></a><br /><b>2. Prompt injection</b></td>
+  </tr>
+  <tr>
+    <td><a href="../03_Demo/Screenshots/Extension_3_Dependencies.png"><img src="docs/images/extension-3.png" alt="Extension 3, Dependencies: the first steps, all green" width="400" /></a><br /><b>3. Dependencies</b></td>
+    <td><a href="../03_Demo/Screenshots/Extension_4_Photo_Proof.png"><img src="docs/images/extension-4.png" alt="Extension 4, Photo proof: the first steps, all green" width="400" /></a><br /><b>4. Photo proof</b></td>
+  </tr>
+  <tr>
+    <td><a href="../03_Demo/Screenshots/Extension_5_Silence_Offline.png"><img src="docs/images/extension-5.png" alt="Extension 5, Silence and offline: the first steps, all green" width="400" /></a><br /><b>5. Silence and offline</b></td>
+    <td><a href="../03_Demo/Screenshots/Extension_6_Hotspots.png"><img src="docs/images/extension-6.png" alt="Extension 6, Hotspots: the first steps, all green" width="400" /></a><br /><b>6. Hotspots</b></td>
+  </tr>
+  <tr>
+    <td><a href="../03_Demo/Screenshots/Extension_7_Escalation.png"><img src="docs/images/extension-7.png" alt="Extension 7, Escalation: the first steps, all green" width="400" /></a><br /><b>7. Escalation</b></td>
+  </tr>
+</table>
+
+## Run it on your computer
+
+You need Git, [uv](https://docs.astral.sh/uv/) and Node 22 or newer. **No database and no keys are needed.**
+
+**Fastest way (one command — Windows or Mac):**
+
+```bash
+git clone https://github.com/Hackmaass/Dranzer.git
+cd Dranzer
+uv run 01_Source_Code/Other_Files/start.py
+```
+
+Add `--phone` to test the citizen app directly on an Android phone on the same Wi-Fi with [Expo Go](https://expo.dev/go):
+
+```bash
+uv run 01_Source_Code/Other_Files/start.py --phone
+```
+
+| What | Address | Sign in with |
+|---|---|---|
+| Officer dashboard | <http://localhost:5173> | Name `collector`, password `takrarsathi-on-this-computer` (other roles are created on the page **Logins**) |
+| Citizen app (browser) | <http://localhost:8081> | No number, or any made-up number with code `123456` |
+| API docs | <http://localhost:8000/docs> | |
+
+Cases are kept in memory and disappear when you stop `start.py`.
+
+<details>
+<summary><b>Start the three parts separately</b></summary>
+
+Create a `.env` file in `01_Source_Code/` (never commit it):
+
+```ini
+APP_ENV=development
+JWT_SECRET=any-long-random-text
+CITIZEN_IDENTITY_PEPPER=another-long-random-text
+DEMO_OFFICER_PASSCODE=choose-a-first-password
+CITIZEN_OTP_PROVIDER=mock
+DEV_CITIZEN_MOCK_OTP=123456
+
+# Optional: real AI and speech
+GEMINI_API_KEY=
+SARVAM_API_KEY=
+```
+
+```bash
+cd 01_Source_Code/Backend && uv sync && uv run uvicorn app.main:app --reload --port 8000
+```
+
+```bash
+cd 01_Source_Code/Frontend/admin-web && npm ci && npm run dev
+```
+
+```bash
+cd 01_Source_Code/Frontend/citizen-app && npm ci && EXPO_PUBLIC_API_URL=http://localhost:8000 npx expo start --web
+```
+
+> [!WARNING]
+> Without `EXPO_PUBLIC_API_URL`, the citizen app sends its complaints to the **live server**. In PowerShell, first run
+> `$env:EXPO_PUBLIC_API_URL="http://localhost:8000"`, then the rest of the line without that part.
+
+`docker compose -f 01_Source_Code/Other_Files/docker-compose.yml up -d --build` starts the backend and the dashboard together.
+
+</details>
+
+## The problem and our approach
+
+Complaint portals are mostly forms: submit, then wait. That fails on both sides. Citizens do not know which office is
+responsible, cannot write an English form, and find a complaint "closed" that nobody repaired. Officers sort by hand, get
+the same problem many times, and see a missed deadline too late.
+
+| What goes wrong today | What Takrarsathi does |
+|---|---|
+| English forms and unknown department names | One chat in Marathi, Hindi or English, by voice, text or photo, in the app or on WhatsApp. The organisers' list decides the department |
+| The system understood something else | A summary first. Nothing is filed without a clear yes |
+| AI that decides alone can hide a serious case | AI suggests, fixed rules decide. Sensitive or uncertain cases always wait for a person |
+| Ten reports of one broken pipe | Similar reports are linked, never merged. Everyone keeps their own number and updates |
+| Late cases are noticed too late | Alerts at half and at three quarters of the time, then the case goes one level up |
+| "Closed", but not repaired | Only the citizen closes a case. "Not fixed" opens the same case again |
+| Nobody can say why something was decided | Every AI step is logged with model, confidence, rule and reason, in a log that shows changes |
 
 ## Ways to complain
 
@@ -170,41 +290,6 @@ The website and the Android app have a place for government schemes (सरक�
 - **The watcher** reads the official pages every 6 hours (`SCHEME_WATCH_HOURS`, 0 turns it off). A changed page puts a note on its scheme and a new scheme
   appears with its official name and link. It never rewrites a fact: a person checks `01_Source_Code/Other_Files/data/schemes.json` and its `checked_on`.
 - **Limits.** myScheme refuses programs, so it is not read. The PM-KISAN page has counters that change all the time, so it is not watched.
-
-## The problem and our approach
-
-Complaint portals are mostly forms: submit, then wait. That fails on both sides. Citizens do not know which office is
-responsible, cannot write an English form, and find a complaint "closed" that nobody repaired. Officers sort by hand, get
-the same problem many times, and see a missed deadline too late.
-
-| What goes wrong today | What Takrarsathi does |
-|---|---|
-| English forms and unknown department names | One chat in Marathi, Hindi or English, by voice, text or photo, in the app or on WhatsApp. The organisers' list decides the department |
-| The system understood something else | A summary first. Nothing is filed without a clear yes |
-| AI that decides alone can hide a serious case | AI suggests, fixed rules decide. Sensitive or uncertain cases always wait for a person |
-| Ten reports of one broken pipe | Similar reports are linked, never merged. Everyone keeps their own number and updates |
-| Late cases are noticed too late | Alerts at half and at three quarters of the time, then the case goes one level up |
-| "Closed", but not repaired | Only the citizen closes a case. "Not fixed" opens the same case again |
-| Nobody can say why something was decided | Every AI step is logged with model, confidence, rule and reason, in a log that shows changes |
-
-The seven later extensions of the organisers are built too: changing rules by version, attacks on the AI, one complaint for
-several offices, checking repair photos, silent citizens and offline phones, places that break again, and passing late work
-up. Where each one is on the screen: [FOR_THE_UI.md](docs/extensions/FOR_THE_UI.md).
-
-## The seven extensions
-
-All seven are built. To see them, start the program, sign in as `collector` and open the page **Extensions**: it plays each one step by step.
-Without a browser: `cd 01_Source_Code/Backend && uv run python scripts/extension_demo.py`, which ends with `7 of 7 demo checks passed.`
-
-| # | Extension | What the program does | Code in `Backend/app/extensions/` | Tests in `Backend/tests/extensions/` | Picture |
-|---|---|---|---|---|---|
-| 1 | Live policy and schema changes | V2 to V4 take effect without a restart. An open case keeps its number and first day, gets the new department and deadline, and only the missing question is asked. A faulty file is refused with row and reason; the same update twice makes no second work order | `policy/`, `policy_rules.py`, `policy_link.py` | `test_policy.py` | [1](../03_Demo/Screenshots/Extension_1_Live_Policy.png) |
-| 2 | Adversarial inputs and prompt injection | Orders inside a complaint, photo, old case or webhook are treated as words. The real problem goes on, the rights stay as they are, and the reason is logged | `security/` | `test_security.py`, `test_attack.py` | [2](../03_Demo/Screenshots/Extension_2_Prompt_Injection.png) |
-| 3 | Department dependencies and hand-off loops | Linked tasks with owner, deadline and state under one case. A task waits for the one before it. A to B to A without progress stops and goes to a senior officer | `tasks/` | `test_tasks.py` | [3](../03_Demo/Screenshots/Extension_3_Dependencies.png) |
-| 4 | Field verification and anti-spoofing | Compares the photos before and after, their time and place. Finds copies and cut copies, says what is uncertain, and sends doubt to a person | `evidence/` | `test_evidence.py`, `test_photo_details.py` | [4](../03_Demo/Screenshots/Extension_4_Photo_Proof.png) |
-| 5 | Silent citizens and poor connectivity | Unfinished reports are kept, reminders go out, silence never closes a case. A report sent twice after a lost connection is one case | `silence/`, and `Frontend/citizen-app/src/chat/outbox*.ts` | `test_silence.py`, `test_chat_reminders.py` | [5](../03_Demo/Screenshots/Extension_5_Silence_Offline.png) |
-| 6 | Recurring hotspots and root causes | Tells many reports of one leak from separate leaks after repairs. Names cases, dates and doubts, and proposes an inspection that an officer decides | `hotspots/` | `test_hotspots.py` | [6](../03_Demo/Screenshots/Extension_6_Hotspots.png) |
-| 7 | Reopening and escalating missed deadlines | A dispute or a missed deadline moves the same case up one level, once for each cause, with the old deadlines kept. After the senior officer, a person is called in | `escalation/`, `clock.py` | `test_escalation.py` | [7](../03_Demo/Screenshots/Extension_7_Escalation.png) |
 
 ## Architecture
 
@@ -528,162 +613,6 @@ For a sensitive or reopened case, an officer checks the report first.
 
 </details>
 
-## Run it on your computer
-
-You need Git, [uv](https://docs.astral.sh/uv/) and Node 22 or newer. **No database and no keys are needed.**
-
-**Fastest way (one command — Windows or Mac):**
-
-```bash
-git clone https://github.com/Hackmaass/Dranzer.git
-cd Dranzer
-uv run 01_Source_Code/Other_Files/start.py
-```
-
-Add `--phone` to test the citizen app directly on an Android phone on the same Wi-Fi with [Expo Go](https://expo.dev/go):
-
-```bash
-uv run 01_Source_Code/Other_Files/start.py --phone
-```
-
-| What | Address | Sign in with |
-|---|---|---|
-| Officer dashboard | <http://localhost:5173> | Name `collector`, password `takrarsathi-on-this-computer` (other roles are created on the page **Logins**) |
-| Citizen app (browser) | <http://localhost:8081> | No number, or any made-up number with code `123456` |
-| API docs | <http://localhost:8000/docs> | |
-
-Cases are kept in memory and disappear when you stop `start.py`.
-
-<details>
-<summary><b>Start the three parts separately</b></summary>
-
-Create a `.env` file in `01_Source_Code/` (never commit it):
-
-```ini
-APP_ENV=development
-JWT_SECRET=any-long-random-text
-CITIZEN_IDENTITY_PEPPER=another-long-random-text
-DEMO_OFFICER_PASSCODE=choose-a-first-password
-CITIZEN_OTP_PROVIDER=mock
-DEV_CITIZEN_MOCK_OTP=123456
-
-# Optional: real AI and speech
-GEMINI_API_KEY=
-SARVAM_API_KEY=
-```
-
-```bash
-cd 01_Source_Code/Backend && uv sync && uv run uvicorn app.main:app --reload --port 8000
-```
-
-```bash
-cd 01_Source_Code/Frontend/admin-web && npm ci && npm run dev
-```
-
-```bash
-cd 01_Source_Code/Frontend/citizen-app && npm ci && EXPO_PUBLIC_API_URL=http://localhost:8000 npx expo start --web
-```
-
-> [!WARNING]
-> Without `EXPO_PUBLIC_API_URL`, the citizen app sends its complaints to the **live server**. In PowerShell, first run
-> `$env:EXPO_PUBLIC_API_URL="http://localhost:8000"`, then the rest of the line without that part.
-
-`docker compose -f 01_Source_Code/Other_Files/docker-compose.yml up -d --build` starts the backend and the dashboard together.
-
-</details>
-
-## Android app
-
-The citizen app is built with **Expo SDK 58**, **React Native**, and **TypeScript** (`01_Source_Code/Frontend/citizen-app/`).
-
-| Setting | Value |
-|---|---|
-| Android package | `com.nivaran.citizen` (`versionCode: 2`, app version `2.0.0`) |
-| Permissions | `RECORD_AUDIO`, `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, `CAMERA` |
-| Expo plugins | `expo-audio`, `expo-secure-store`, `expo-asset` |
-| Expo project | [`@atharvchaskar333s-team/nivaran-citizen`](https://expo.dev/accounts/atharvchaskar333s-team/projects/nivaran-citizen/builds) (the `preview` profile builds an **APK**) |
-| Server inside the APK | `https://nivaran.3.105.246.159.sslip.io`, the same one that the website uses |
-
-**1. Install the app (no Expo account needed):**
-
-<table>
-  <tr>
-    <td><img src="docs/images/android-qr.png" alt="QR code to install the Takrarsathi Android app" width="160" /></td>
-    <td>
-      Scan the code, or open <a href="https://expo.dev/accounts/atharvchaskar333s-team/projects/nivaran-citizen/builds/e0b8c271-1605-4ac3-8da8-ca4f764cb381"><b>the install page</b></a> on the phone. The <a href="https://expo.dev/artifacts/eas/FvECEFNcjyOM4kwz9FUmgF6bqufcwOZoCp4CKJCDmwE.apk">APK file</a> itself is 70 MB.<br /><br />
-      Version 2.0.0 with the new look, built on 31 December 2026 from <code>main</code>. Expo keeps a build for about two weeks; newer ones are on the <a href="https://expo.dev/accounts/atharvchaskar333s-team/projects/nivaran-citizen/builds">builds page</a> (Expo login).<br /><br />
-      <b>An older Takrarsathi or Nivaran app must be removed first</b>: it was signed with another key.<br /><br />
-      If Android warns about an unknown app: <b>Settings</b>, allow this source, go back, <b>Install</b>.
-    </td>
-  </tr>
-</table>
-
-**2. Try changes on a phone without a build:**
-- Install [Expo Go](https://expo.dev/go) on your Android phone (same Wi-Fi as your laptop).
-- From the repo root run: `uv run 01_Source_Code/Other_Files/start.py --phone`
-- Scan the QR code shown in the terminal. Use any fake phone number and code `123456`.
-
-**3. Build a new APK:**
-- Automatically runs whenever changes under `01_Source_Code/Frontend/citizen-app/**` are merged into `main`.
-- Manually: GitHub → **Actions** → **Android APK Build (Expo EAS)** → **Run workflow** (uses the `EXPO_TOKEN` repository secret).
-- Or locally (requires an Expo account with access to `atharvchaskar333s-team/nivaran-citizen`):
-
-```bash
-cd 01_Source_Code/Frontend/citizen-app
-npm ci
-npx expo-doctor
-npx tsc --noEmit && npm test
-eas login
-eas build --platform android --profile preview
-```
-
-**4. Check the Android JS bundle locally without Expo cloud:**
-
-```bash
-cd 01_Source_Code/Frontend/citizen-app
-npx expo export --platform android --output-dir .tmp-android-export
-```
-
-**No Android phone?** <https://www.takraarsathi.in> is the same app in any browser.
-
-<details>
-<summary><b>Use your own PostgreSQL</b></summary>
-
-Use a separate Supabase project or a local PostgreSQL with pgvector, never the live database. Set `DATABASE_URL`, then:
-
-```bash
-cd 01_Source_Code/Backend
-uv run python scripts/run_migrations.py
-uv run python scripts/seed_supabase.py      # add --skip-embeddings without a Gemini key
-```
-
-</details>
-
-## API
-
-The full list, with every field, is at `http://localhost:8000/docs` when the backend runs on your computer. The live
-server answers under `https://www.takraarsathi.in/api/` and does not publish those pages. Requests carry the
-sign-in token as `Authorization: Bearer <token>`.
-
-| Purpose | Main endpoints | Who |
-|---|---|---|
-| Sign in | `POST /api/auth/citizen/anonymous`, `…/otp/start`, `…/otp/verify`, `POST /api/auth/officer/login` | Everyone |
-| Citizen chat | `POST /api/chat` (primary text/voice/photo/location chat + confirmations) | Citizen |
-| Report (compatibility) | `POST /api/media/upload`, `POST /api/grievances/intake-draft`, `POST /api/grievances` | Citizen |
-| Follow | `GET /api/grievances/my`, `GET /api/grievances/{id}`, `POST /api/grievances/{id}/dispute` (confirm or reopen; max 5 disputes), `POST /api/tts` | Citizen |
-| WhatsApp, SMS and calls | `POST /api/extensions/channels/whatsapp`, `…/sms`, `…/textbee`, `…/call` | The gateway, Twilio and textbee (secret or signature) |
-| Update calls | `GET /api/calls/sounds/{name}.mp3`, `POST /api/calls/{id}/answer`, `POST /api/calls/{id}/ended` | Twilio (signed) |
-| Work on a case | `GET /api/admin/queue`, `PATCH /api/grievances/{id}/status`, `…/assign`, `…/category`, `…/field-worker`, `POST …/notify` | Officer |
-| Work in the field | `GET /api/field/cases`, `POST /api/field/cases/{id}/start`, `…/done` | Field worker |
-| Make logins | `GET` and `POST /api/admin/officers`, `PATCH …/{id}`, `POST …/{id}/password` | Head of the district |
-| Watch the district | `GET /api/admin/events` (live), `…/sla-alerts`, `…/duplicates`, `…/hotspots`, `…/analytics`, `POST …/assistant` | Officer |
-| Proof on a copy | `GET /api/admin/proof`, `…/seal`, `POST …/tamper`, `…/rules` | Supervisor |
-| Drill, only on a computer for tests | `GET` and `POST /api/admin/drill` | Supervisor |
-| Records | `GET /api/audit-logs`, `GET /api/admin/work-orders`, `GET /api/admin/notifications` | Officer |
-| Schemes | `GET /api/schemes` for everyone, `POST /api/schemes/match`, `/api/schemes/ask` | Citizens |
-| Reference | `GET /api/categories`, `/api/departments`, `/api/district`, `/api/health` | Everyone |
-| Departments | `POST /api/webhooks/work-orders/{id}/complete` | Signed message |
-
 ## Settings
 
 [`.env.example`](../01_Source_Code/Other_Files/.env.example) lists the settings you may need. Limits and timeouts, with their defaults, are in
@@ -728,37 +657,121 @@ starts its own server with made-up data, needs no key and contacts nobody:
 | [`01_Source_Code/Frontend/admin-web/tests/journey.mjs`](../01_Source_Code/Frontend/admin-web/tests/journey.mjs) | Every role signs in and sees only its own work |
 | [`01_Source_Code/Other_Files/tests/demo_video.mjs`](../01_Source_Code/Other_Files/tests/demo_video.mjs) | Records the demo: phone and dashboard side by side |
 
-Results of 30 December 2026, unless another day is named:
+Results of 31 December 2026 on the folders of this repository. Rows with another day were measured then and not again:
 
 | Check | Result |
 |---|---|
-| Backend tests (31 December, in the folders of this repository) | **2,180 passed, 12 skipped** (the skipped ones need PostgreSQL) |
+| Backend tests | **2,180 passed, 12 skipped** (the skipped ones need PostgreSQL) |
 | WhatsApp gateway tests | 4 of 4 |
-| WhatsApp, then a call, and SMS: filed from start to end on a local server | Passed, with Twilio and textbee played by the test |
-| Backend tests on a real PostgreSQL | 442 passed |
-| A complaint filed on the website appears on an open dashboard (local server) | Passed, within a second |
-| Citizen journeys in the browser | 12 of 12 |
-| Officer journeys in the browser | 9 of 9 |
-| Citizen app (`tsc --noEmit`, `npm test`, `expo-doctor`) | Passed |
+| WhatsApp, then a call, and SMS: filed from start to end on a local server (30 December) | Passed, with Twilio and textbee played by the test |
+| Backend tests on a real PostgreSQL (30 December) | 442 passed |
+| A complaint filed on the website appears on an open dashboard, on a local server (30 December) | Passed, within a second |
+| Citizen journeys in the browser, in three languages | 15 of 15 |
+| Officer journeys in the browser, every role | 12 of 12 |
+| Citizen app (`tsc --noEmit`, `npm test`) | Passed |
 | Demo of the seven extensions (`scripts/extension_demo.py`) | 7 of 7 |
 | 30 new complaints with the real AI (15 typed, 10 photo, 5 spoken, 3 languages; 27 December) | 26 sorted as expected, 4 held for an officer |
 | Sensitive cases missed or closed by the AI; personal details leaked (same 30) | 0 |
-| Organisers' requirements ([REQUIREMENTS.md](docs/harness/REQUIREMENTS.md)) | 25 of 25 work |
+| Organisers' requirements, 30 December ([REQUIREMENTS.md](docs/harness/REQUIREMENTS.md)) | 25 of 25 work |
 | Delay risk on 496 past cases | ROC-AUC 0.63 on cases it has not seen (0.68 on its own history): a rough guide. The alerts at half and three quarters of the time are fixed rules |
 
 > [!NOTE]
 > These sets are small and made up, and the rules were improved with them. They show that the rules still hold, not how
 > well the system would do with real citizens.
 
+## API
+
+The full list, with every field, is at `http://localhost:8000/docs` when the backend runs on your computer. The live
+server answers under `https://www.takraarsathi.in/api/` and does not publish those pages. Requests carry the
+sign-in token as `Authorization: Bearer <token>`.
+
+| Purpose | Main endpoints | Who |
+|---|---|---|
+| Sign in | `POST /api/auth/citizen/anonymous`, `…/otp/start`, `…/otp/verify`, `POST /api/auth/officer/login` | Everyone |
+| Citizen chat | `POST /api/chat` (primary text/voice/photo/location chat + confirmations) | Citizen |
+| Report (compatibility) | `POST /api/media/upload`, `POST /api/grievances/intake-draft`, `POST /api/grievances` | Citizen |
+| Follow | `GET /api/grievances/my`, `GET /api/grievances/{id}`, `POST /api/grievances/{id}/dispute` (confirm or reopen; max 5 disputes), `POST /api/tts` | Citizen |
+| WhatsApp, SMS and calls | `POST /api/extensions/channels/whatsapp`, `…/sms`, `…/textbee`, `…/call` | The gateway, Twilio and textbee (secret or signature) |
+| Update calls | `GET /api/calls/sounds/{name}.mp3`, `POST /api/calls/{id}/answer`, `POST /api/calls/{id}/ended` | Twilio (signed) |
+| Work on a case | `GET /api/admin/queue`, `PATCH /api/grievances/{id}/status`, `…/assign`, `…/category`, `…/field-worker`, `POST …/notify` | Officer |
+| Work in the field | `GET /api/field/cases`, `POST /api/field/cases/{id}/start`, `…/done` | Field worker |
+| Make logins | `GET` and `POST /api/admin/officers`, `PATCH …/{id}`, `POST …/{id}/password` | Head of the district |
+| Watch the district | `GET /api/admin/events` (live), `…/sla-alerts`, `…/duplicates`, `…/hotspots`, `…/analytics`, `POST …/assistant` | Officer |
+| Proof on a copy | `GET /api/admin/proof`, `…/seal`, `POST …/tamper`, `…/rules` | Supervisor |
+| Drill, only on a computer for tests | `GET` and `POST /api/admin/drill` | Supervisor |
+| Records | `GET /api/audit-logs`, `GET /api/admin/work-orders`, `GET /api/admin/notifications` | Officer |
+| Schemes | `GET /api/schemes` for everyone, `POST /api/schemes/match`, `/api/schemes/ask` | Citizens |
+| Reference | `GET /api/categories`, `/api/departments`, `/api/district`, `/api/health` | Everyone |
+| Departments | `POST /api/webhooks/work-orders/{id}/complete` | Signed message |
+
+## Android app
+
+The citizen app is built with **Expo SDK 58**, **React Native**, and **TypeScript** (`01_Source_Code/Frontend/citizen-app/`).
+
+| Setting | Value |
+|---|---|
+| Android package | `com.nivaran.citizen` (`versionCode: 2`, app version `2.0.0`) |
+| Permissions | `RECORD_AUDIO`, `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, `CAMERA` |
+| Expo plugins | `expo-audio`, `expo-secure-store`, `expo-asset` |
+| Expo project | [`@atharvchaskar333s-team/nivaran-citizen`](https://expo.dev/accounts/atharvchaskar333s-team/projects/nivaran-citizen/builds) (the `preview` profile builds an **APK**) |
+| Server inside the APK | `https://nivaran.3.105.246.159.sslip.io`, the same one that the website uses |
+
+**1. Install the app (no Expo account needed):**
+
+<table>
+  <tr>
+    <td><img src="docs/images/android-qr.png" alt="QR code to install the Takrarsathi Android app" width="160" /></td>
+    <td>
+      Scan the code, or open <a href="https://expo.dev/accounts/atharvchaskar333s-team/projects/nivaran-citizen/builds/e0b8c271-1605-4ac3-8da8-ca4f764cb381"><b>the install page</b></a> on the phone. The <a href="https://expo.dev/artifacts/eas/FvECEFNcjyOM4kwz9FUmgF6bqufcwOZoCp4CKJCDmwE.apk">APK file</a> itself is 70 MB.<br /><br />
+      Version 2.0.0 with the new look, built on 31 December 2026. Expo keeps a build for about two weeks; newer ones are on the <a href="https://expo.dev/accounts/atharvchaskar333s-team/projects/nivaran-citizen/builds">builds page</a> (Expo login).<br /><br />
+      <b>An older Takrarsathi or Nivaran app must be removed first</b>: it was signed with another key.<br /><br />
+      If Android warns about an unknown app: <b>Settings</b>, allow this source, go back, <b>Install</b>.
+    </td>
+  </tr>
+</table>
+
+**2. Try changes on a phone without a build:**
+- Install [Expo Go](https://expo.dev/go) on your Android phone (same Wi-Fi as your laptop).
+- From the repo root run: `uv run 01_Source_Code/Other_Files/start.py --phone`
+- Scan the QR code shown in the terminal. Use any fake phone number and code `123456`.
+
+**3. Build a new APK** (needs an own Expo account; change `owner` and `projectId` in `app.json` first):
+
+```bash
+cd 01_Source_Code/Frontend/citizen-app
+npm ci
+npx expo-doctor
+npx tsc --noEmit && npm test
+eas login
+eas build --platform android --profile preview
+```
+
+**4. Check the Android JS bundle locally without Expo cloud:**
+
+```bash
+cd 01_Source_Code/Frontend/citizen-app
+npx expo export --platform android --output-dir .tmp-android-export
+```
+
+**No Android phone?** <https://www.takraarsathi.in> is the same app in any browser.
+
+<details>
+<summary><b>Use your own PostgreSQL</b></summary>
+
+Use a separate Supabase project or a local PostgreSQL with pgvector, never the live database. Set `DATABASE_URL`, then:
+
+```bash
+cd 01_Source_Code/Backend
+uv run python scripts/run_migrations.py
+uv run python scripts/seed_supabase.py      # add --skip-embeddings without a Gemini key
+```
+
+</details>
+
 ## Deploy and operate
 
-> [!NOTE]
-> This submission repository deploys nothing. The live system is built from the team's development repositories, where the same
-> files stand in the main folder. The workflows are kept in [`Other_Files/.github/`](../01_Source_Code/Other_Files/.github) for reading.
-> What follows describes the development repositories.
-
-> [!IMPORTANT]
-> Pushing to `main` there changes the live system. Read [docs/harness/DEPLOY.md](docs/harness/DEPLOY.md) first.
+This repository deploys nothing. The live system runs from the team's private development repositories with the same code. Its workflows are kept in
+[`Other_Files/.github/`](../01_Source_Code/Other_Files/.github) for reading.
 
 ```mermaid
 flowchart LR
@@ -767,24 +780,12 @@ flowchart LR
     build --> copy["Copy the<br/>database"]
     copy --> migrate["Update the<br/>tables"]
     migrate --> restart["Restart and<br/>check health"]
-    push --> vercel["Vercel publishes the website:<br/>citizens and officers"]
+    push --> vercel["Vercel publishes<br/>the website"]
     push -->|app changed| eas["Expo builds the<br/>Android app"]
 ```
 
-If a check or a setting is wrong, the old version keeps running. Changes to documents alone do not restart the server.
-
-The website belongs to the Vercel project of the fork `Hackmaass/Takrarsathifork`. It publishes when Omkar pushes there, so after a
-change in `01_Source_Code/Frontend/` the fork must be brought up to date. Server and Android app are built from this repository.
-
-| Need | Where |
-|---|---|
-| Is it healthy, and which services are on? | <https://www.takraarsathi.in/api/health> |
-| Slowest requests | `GET /api/admin/performance`, as an officer |
-| Change a key or the first officer password | GitHub secrets: [docs/harness/DEPLOY.md](docs/harness/DEPLOY.md) |
-| Go back to the previous version | [docs/harness/DEPLOY.md](docs/harness/DEPLOY.md) |
-| What did the agents decide, and why? | [Langfuse](https://cloud.langfuse.com/project/cmx6itp0h01tcad0j9ua78vqt/traces): traces of the five steps, without the citizen's words |
-| Switch real calls and messages on or off | GitHub variable `NOTIFICATION_MODE` (`live` or `mock`), then run **CI & Deploy** |
-| Android builds | [Expo builds page](https://expo.dev/accounts/atharvchaskar333s-team/projects/nivaran-citizen/builds) |
+If a check or a setting is wrong, the old version keeps running. Containers: [`docker-compose.yml`](../01_Source_Code/Other_Files/docker-compose.yml).
+Operation, and the way back to an earlier version: [DEPLOY.md](docs/harness/DEPLOY.md).
 
 ## Project layout
 
@@ -819,20 +820,13 @@ change in `01_Source_Code/Frontend/` the fork must be brought up to date. Server
 06_Setup_Instructions/     Installation, Python packages, environment variables
 ```
 
-## Contributing
-
-1. Work on a branch. Never push straight to `main`: in the development repositories that changes the live system.
-2. Write a failing test before you change behaviour. Never weaken a test or a safety rule to make it pass.
-3. Use made-up people in tests and examples. Never commit `.env`, and never test on the live database.
-4. Run the commands in [Tests and measurements](#tests-and-measurements), then open a pull request. GitHub runs the same
-   checks before anything can go live.
-
 ## Known limits
 
-- Departments are made up, so work orders on the live server are recorded as simulated. No real department receives them.
-- Real calls and messages are limited to the team's own numbers (`TEST_CONTACTS`).
-- WhatsApp and "Call me" are built into the live server, but not switched on there yet. WhatsApp was tried with real messages on a test server.
-  "Call me" and SMS through textbee were tested without a real phone so far.
+All seven extensions are complete. What is open, or needs outside credentials:
+
+- Departments are made up. No real department receives a work order.
+- Calls and messages need keys and `NOTIFICATION_MODE=live`, and reach only the numbers that `TEST_CONTACTS` allows. Without keys they are recorded as simulated.
+- Complaints by WhatsApp were tried with real messages on a test server. "Call me" and SMS through textbee were tested without a real phone so far.
 - WhatsApp works only while the gateway runs on the team's computer, and WhatsApp can block a number that uses an unofficial program.
 - Speech was tested with computer-made voices, not yet with real people. The Android app was tested on an emulator; voice, photo and
   location still need a check on real phones.
@@ -849,23 +843,28 @@ The full list, with the test behind each finished item, is in [docs/BACKEND_STAT
 
 | Read this | To |
 |---|---|
-| [HANDOFF.md](HANDOFF.md) | **Start here** to take over: status, access, keys, next tasks |
-| [CHANNELS.md](docs/CHANNELS.md) | Set up complaints by WhatsApp, "Call me", SMS, phone and email |
-| [DESIGN.md](DESIGN.md) | See the rules of the interface: colours, letters, the kilometre stone |
-| [FOR_THE_UI.md](docs/extensions/FOR_THE_UI.md) | Find the seven extensions on the screen |
-| [DEMO_SCRIPT.md](docs/harness/DEMO_SCRIPT.md) | Follow the 4-minute demo script (routine, sensitive, duplicate) |
-| [REQUIREMENTS.md](docs/harness/REQUIREMENTS.md) | Check every organizer requirement with proof |
-| [FINISH_HARNESS.md](docs/harness/FINISH_HARNESS.md) | See the final hardening fixes and verification checklist |
-| [START_HERE.md](docs/START_HERE.md) | First steps, data, and team rules |
+| [Project_Overview.pdf](Project_Overview.pdf) | Know the project in four pages |
+| [REQUIREMENTS.md](docs/harness/REQUIREMENTS.md) | Check every requirement of the organisers with its proof |
+| [DEMO.md](docs/extensions/DEMO.md) | Show the seven extensions in five minutes |
+| [API.md](docs/extensions/API.md) | See the routes of the extensions |
 | [BACKEND_MAP.md](docs/BACKEND_MAP.md) | Follow one complaint through the code, file by file |
-| [CONTRACT.md](docs/harness/CONTRACT.md) | Know the rules shared by the apps and the backend |
-| [BACKEND_STATUS.md](docs/BACKEND_STATUS.md) | See what is done, partly done and missing |
 | [architecture.md](docs/architecture.md) | Look up tables, storage and technology choices |
-| [DEPLOY.md](docs/harness/DEPLOY.md) | Deploy, or go back to the previous version |
-| [HACKFUSION_REQUIREMENTS.md](docs/HACKFUSION_REQUIREMENTS.md), [problem.md](docs/problem.md), [datasets.md](docs/datasets.md) | Check what the organisers ask for and what the data contains |
+| [CHANNELS.md](docs/CHANNELS.md) | Set up complaints by WhatsApp, "Call me", SMS, phone and email |
+| [DESIGN.md](DESIGN.md) | See the rules of the interface |
+| [problem.md](docs/problem.md), [datasets.md](docs/datasets.md) | Read the problem and what the data contains |
+
+The other files in [`docs/`](docs), and HANDOFF, PRODUCT and PROGRESS, are the team's working notes. They are kept as written: dates, numbers and
+folder names in them can be older than this README.
+
+## Team
+
+**Team Dranzer**, HackFusion 4.0
+
+- Atharv Chaskar
+- Omkar Rane
+- Prathamesh Patil
+- Nikhil Awadhwal
 
 ## License
 
-[MIT](../LICENSE). Made for HackFusion 4.0 by Team Dranzer: Atharv Chaskar, Prathamesh Patil and Nikhil Awadhwal.
-
-Live web app: [www.takraarsathi.in](https://www.takraarsathi.in) (officer dashboard at [`/officer/`](https://www.takraarsathi.in/officer/)).
+[MIT](../LICENSE), Team Dranzer.

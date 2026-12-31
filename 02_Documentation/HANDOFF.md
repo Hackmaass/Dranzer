@@ -1,5 +1,7 @@
 # Takrarsathi: hand-over
 
+> Working note of the team, kept as written on 27 December 2026. For the current state read [README.md](README.md).
+
 For Omkar, who takes over the development. State of 27 December 2026.
 
 The project is yours to work on: design, code, features and services. Change what you like. Only the rules in

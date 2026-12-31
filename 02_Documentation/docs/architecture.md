@@ -10,7 +10,7 @@ Compact technical specification of Takrarsathi's runtime topology, data structur
 flowchart TB
     subgraph Clients["Client Surfaces"]
         Mob["Citizen Android (.apk / Expo SDK 58)"]
-        Web["Officer Command Centre (React 19 + Vite)\nVercel CDN: nivaran-command-centre.vercel.app"]
+        Web["Officer Command Centre (React 19 + Vite)\nVercel CDN: www.takraarsathi.in/officer/"]
     end
 
     subgraph EC2["AWS EC2 (t3.small · 3.105.246.159 · 24/7 Awake)"]

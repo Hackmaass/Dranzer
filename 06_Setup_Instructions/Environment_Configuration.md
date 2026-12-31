@@ -71,3 +71,25 @@ To see which AI keys work, without printing them: `cd 01_Source_Code/Backend && 
 | `AUTO_RESOLVE_CONFIDENCE_THRESHOLD` | `0.85` | Below it an officer decides |
 | `DUPLICATE_SIMILARITY_THRESHOLD` | `0.82` | From here on two reports may be the same problem |
 | `DUPLICATE_TIME_WINDOW_DAYS` | `14` | How far back similar reports are searched |
+
+## All other settings of the template
+
+The defaults are good for a first run. Leave these out unless you need them.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `DEV_CITIZEN_MOCK_OTP` | empty | Test code for the phone login. Works only with `APP_ENV=development` and `CITIZEN_OTP_PROVIDER=mock` |
+| `CITIZEN_OTP_MAX_ATTEMPTS`, `CITIZEN_OTP_WINDOW_SECONDS` | `5`, `300` in the template | Limit of tries for a code, in this time |
+| `OFFICER_SESSION_HOURS`, `ANONYMOUS_TOKEN_EXPIRE_HOURS` | `8`, `8` in the template | How long a login lasts |
+| `TRUSTED_PROXY_IPS` | empty | Addresses of an own reverse proxy, so that limits see the real visitor |
+| `BACKEND_PORT` | `8000` | Port of the server |
+| `CITIZEN_APP_URL`, `DASHBOARD_URL` | the team's websites | Links inside messages. Set your own when you send real messages |
+| `SIMULATE_UPDATES` | `false` | `true`: write down which updates would go out, marked as simulated |
+| `DEMO_SERVER_URL` | empty | A second server with made-up cases for the guided demo |
+| `SUPABASE_ANON_KEY` | empty | Public key of the Supabase project |
+| `GEMINI_MODEL`, `GEMINI_EMBEDDING_MODEL`, `EMBEDDING_DIMENSIONS` | as in the template, `768` | Models of Google. The number must fit the vector columns of the database |
+| `ELEVENLABS_VOICE_ID`, `ELEVENLABS_MODEL_ID` | as in the template | Voice and model of the second voice |
+| `ALLOW_CLOUD_MEDIA` | `false` | Allows the optional routes for speech that need the citizen's consent |
+| `REDIS_REST_URL`, `REDIS_REST_TOKEN` | empty | Optional cache for the public directory |
+| `MODAL_ML_ENDPOINT`, `MODAL_API_TOKEN` | empty | Optional own models on Modal. **Not part of the finished project**: nothing depends on them |
+| `MODAL_TIMEOUT_SECONDS`, `MODAL_CB_FAILURE_THRESHOLD`, `MODAL_CB_RECOVERY_SECONDS` | `4.0`, `3`, `60` | When Modal is skipped because it is slow or away |

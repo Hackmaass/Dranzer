@@ -22,3 +22,5 @@ uv run 01_Source_Code/Other_Files/start.py
 
 **The seven extensions:** [what each does, its code, tests and picture](02_Documentation/README.md#the-seven-extensions).
 **Incomplete, or needs outside keys:** [known limits](02_Documentation/README.md#known-limits) and [environment variables](06_Setup_Instructions/Environment_Configuration.md).
+
+**Team Dranzer:** Atharv Chaskar, Omkar Rane, Prathamesh Patil, Nikhil Awadhwal. [MIT licence](LICENSE).
