@@ -22,8 +22,7 @@ export function RecurringPlaces({ token, categories, notify }: { token: string; 
   const load = useCallback(async () => {
     try {
       const { findings } = await extensions.recurring(token);
-      const weight = { strong: 0, medium: 1, low: 2 };
-      setPlaces(findings.sort((a, b) => turn(a) - turn(b) || weight[a.strength] - weight[b.strength] || b.incident_count - a.incident_count));
+      setPlaces(findings.sort((a, b) => turn(a) - turn(b) || b.urgency - a.urgency));
       setFailed(false);
     } catch {
       setFailed(true);
@@ -70,6 +69,13 @@ export function RecurringPlaces({ token, categories, notify }: { token: string; 
                     })}
                   </ol>
                   {place.unclear.length > 0 && <p>Reported before the repair, maybe the same damage: <Ids ids={place.unclear.map((r) => r.id)} /></p>}
+                  {place.repair_held_days.length > 0 && (
+                    <p className="prose-line">
+                      <strong className="font-semibold">How long the repairs held:</strong> {place.repair_held_days.join(", then ")} days.
+                      {place.trend === "shorter" && " Each one holds for a shorter time."}
+                      {place.again_by && ` At this pace it breaks again around ${date(place.again_by)}. This is only an estimate.`}
+                    </p>
+                  )}
                   {place.related.length > 0 && <p>Other damage at the same place: <Ids ids={place.related.map((r) => r.id)} /></p>}
                   <p className="prose-line"><strong className="font-semibold">Possible cause:</strong> {place.cause}</p>
                   <p className="prose-line"><strong className="font-semibold">What speaks against it:</strong> {place.against}</p>

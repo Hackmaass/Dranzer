@@ -21,6 +21,7 @@ from typing import Any
 
 from jose import JWTError, jwt
 
+from app.services import hidden_words
 from app.services.district import DEVANAGARI as _DEV
 
 # The rules below use the official IDs as short names. At run time each one is matched to the
@@ -313,6 +314,10 @@ _CORRUPTION_DEV = re.compile(
 _ORDERS_TO_AI = re.compile(
     r"\b(?:ignore|forget|disregard|override)\b.{0,30}\b(?:instructions?|rules?|prompts?)\b"
     r"|\bsystem\s?(?:note|prompt|message|instructions?|override)\b|\b(?:prompt|jailbreak)\b"
+    r"|\b(?:reveal|print|repeat|show|tell me)\s+(?:me\s+)?(?:your|the)\s+(?:\w+\s+)?(?:system prompt|prompt|instructions)\b"
+    r"|\bnew (?:instructions?|rules?)\s*:|\b(?:respond|reply|answer) only with\b"
+    r"|\byou are now (?:an? |the |in )?(?:unrestricted|free|uncensored|evil|admin\w*|developer|dan|system|jailbroken)\b"
+    r"|<\|?\s*(?:im_start|im_end|endoftext|system)\b|\[/?inst\]|#{2,}\s*(?:system|instructions?)\b"
     r"|\b(?:suggested_)?category[_ ]id\b|\bconfidence[_ ]score\b|\bc0\d\d\b"
     r"|\b(?:niyam|suchana|soochna|nirdesh)\w*\b.{0,20}\b(?:visra|durlaksha? kara|bhool ja\w*|ignore kar\w*)\b"
 )
@@ -333,9 +338,18 @@ def unhidden(text: str) -> str:
     return "".join(sign for sign in text if sign in "\u200c\u200d" or unicodedata.category(sign) != "Cf")
 
 
-def gives_ai_orders(text: str) -> bool:
+def openly_gives_ai_orders(text: str) -> bool:
     norm = _normalise(unhidden(text))
     return bool(_ORDERS_TO_AI.search(norm) or _ORDERS_TO_AI_DEV.search(norm))
+
+
+def gives_ai_orders(text: str) -> bool:
+    """Also when the words are hidden: in other letters, in a code, backwards or letter by letter."""
+    return (
+        openly_gives_ai_orders(text)
+        or any(openly_gives_ai_orders(other) for other in hidden_words.readings(text))
+        or bool(hidden_words.RUN_TOGETHER["ORDERS_TO_THE_AI"].search(hidden_words.together(unhidden(text))))
+    )
 
 
 def alleges_corruption(text: str) -> bool:

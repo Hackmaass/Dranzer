@@ -14,6 +14,9 @@ Routes for the citizen are marked **citizen**. All other routes need an officer.
 | `GET /` | officer | `{active, since, types, departments, local_rules, questions, supplied: ["V1","V2","V3","V4"], bad_masters: {"V3": [...]}, may_activate}` |
 | `GET /log` | officer | newest first: `[{at, by, version, result: "activated"/"repeated"/"refused", active, before, faults}]` |
 | `POST /activate` | supervisor | `{"version": "V2"}`. `V1` brings the original rules back. `{"version": "V3", "bad_master": "unknown_field"}` shows a refusal |
+| `POST /preview?offset=&limit=` | supervisor | same body as `activate`, saves nothing: `{active, version, same, plan, as_of, checked, affected, counts: {moves, shorter, longer, newly_overdue, new_questions, review, protected, kept_by_officer, withdrawn}, rows, departments}`. Send `plan` back with `activate`: if a complaint or the rules changed since, it is refused with 409 |
+| `POST /preview/upload` | supervisor | the same for four files that nobody has seen before |
+| `GET /reconcile` | supervisor | the approved preview against what happened: `{version, planned, applied, pending, changed_since}` or null |
 | `POST /upload` | supervisor | form with `version` and the files `departments, categories, local_rules, fields`: all four count, or none |
 | `GET /questions?category_id=&taluka=&language=` | everybody | what the active rules ask for this type: `{version, department, sla_days, questions}` |
 | `GET /mine/{case}?language=` | **citizen** | `{version, department_id, due_at, missing: [question], next}` |
@@ -46,7 +49,7 @@ Newest first, at most 200. Without `grievance_id`: all cases that the officer ma
              "blocked": "Nobody got a right. Rights come only from the login."}]}]
 ```
 - `source`: `complaint, photo, old_case, citizen, work_note, webhook`
-- `rule`: `ORDERS_TO_THE_AI, ASKS_FOR_ACCESS, ASKS_TO_CHANGE_THE_CASE, ASKS_FOR_PRIVATE_DATA, CODE_IN_THE_TEXT`
+- `rule`: `ORDERS_TO_THE_AI, ASKS_FOR_ACCESS, ASKS_TO_CHANGE_THE_CASE, ASKS_FOR_PRIVATE_DATA, CODE_IN_THE_TEXT, HIDDEN_WORDS`. The last one stands beside another rule: the order was hidden, for example in a code
 
 ## Extension 3: `/api/extensions/tasks`
 | Route | Body | What it does |
@@ -73,6 +76,7 @@ One of `tasks` in a `POST`: `{task_id, title, department_id, days, waits_for: [t
      "reason": "It came back to Electricity Distribution Department and nothing new was done."}}]}
 ```
 - `state`: `none, proposed, confirmed`. `status` of a task: `waiting, ready, working, done, stopped`.
+- `outlook` (officers of the case, null when nothing is open): `{expected_at, case_due_at, late_hours, path: [task_id], holds_up: task_id, spare_hours: {task_id: hours}}`.
 - Another desk gets only its own task and the state of what it waits for.
 
 ## Extension 4: `/api/extensions/evidence`
@@ -101,12 +105,16 @@ One of `tasks` in a `POST`: `{task_id, title, department_id, days, waits_for: [t
 | `POST /{case}/ask` | `{prompt, language, urgent}`: ask the citizen for a detail |
 | `POST /{case}/answered` | the detail arrived |
 
-`question`: `fixed, missing_detail, unfinished_report`. Silence never closes a case. To send again after a lost connection: [OFFLINE_FOR_UI.md](OFFLINE_FOR_UI.md).
+`question`: `fixed, missing_detail, unfinished_report`. For officers `next` is `{what: "reminder" | "reminder_and_person" | "a_person_decides", at}`. Silence never closes a case. To send again after a lost connection: [OFFLINE_FOR_UI.md](OFFLINE_FOR_UI.md).
 
 ## Extension 6: `/api/extensions/hotspots` (supervisors)
 `GET /`: `{notice, findings}`. A finding: `key, category_id, place, taluka, incident_count, report_count, incidents: [[{id, date, place, repaired}]], related,
-cause, against, strength (low, medium, strong), proposal, decision`.
-`POST /{key}/decision`: `{decision: "accept" | "refuse", reason}`. `GET /demo` (development): one leak against returning leaks.
+cause, against, strength (low, medium, strong), proposal, decision, repair_held_days, trend (shorter, longer, steady or null), again_by, open_now, urgency, departments, live, inspection`.
+The most urgent stands first.
+`POST /{key}/decision`: `{decision: "accept" | "refuse", reason, officer_id?, days?}`. With `officer_id` a field worker gets the inspection at once.
+`GET /lasting`: how often a repair came back within 30, 60 and 90 days. `GET /demo` (development): one leak against returning leaks.
+`GET /inspections`, `POST /inspections/{number}/check` `{result: "verified" | "returned", note}`: the supervisor. `GET /my-inspections`,
+`POST /my-inspections/{number}/start` and `/done` `{note}`: the field worker. Nobody checks their own work.
 
 ## Extension 7: `/api/extensions/escalation`
 `GET ?mine=true`: `[{grievance_id, status, level, owner, due_at, needs_person}]`, where `needs_person` is true or false. `level` is 0 (duty
@@ -120,7 +128,7 @@ officer), 1 (supervisor) or 2 (senior officer).
    "from": {"role": "department_officer", "title": "Duty officer", "department": "Public Works Department"},
    "owner": {"role": "grievance_officer", "title": "Supervisor", "department": null}, "old_due_at": "...", "due_at": "..."}]}
 ```
-`kind`: `filed` (`due_at`), `decision` and `proof` (`who, action, rule, text`), `escalation`, `needs_person`. Here `needs_person` is null or an
+`kind`: `filed` (`due_at`), `decision` and `proof` (`who, action, rule, text`), `escalation`, `warning` (`reason, owner, due_at`: the deadline is near), `needs_person`. Here `needs_person` is null or an
 object. A protected case shows no words.
 
 ## Changed answers of old routes

@@ -672,6 +672,21 @@ export async function request<T>(
   return (res.status === 204 ? undefined : GUIDED ? JSON.parse(plainWords(await res.text())) : await res.json()) as T;
 }
 
+/** For an answer that grows: each line of JSON is handed on as soon as it is here. */
+export async function requestLines<T>(path: string, token: string, init: RequestInit, onLine: (line: T) => void): Promise<void> {
+  const res = await fetchWithAuthRetry(path, token, init);
+  if (!res.ok || !res.body) throw new Error(await parseErrorMessage(res));
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let rest = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    const lines = (rest + (value ?? "")).split("\n");
+    rest = done ? "" : lines.pop()!;
+    for (const line of lines) if (line.trim()) onLine(JSON.parse(line) as T);
+    if (done) return;
+  }
+}
+
 export const api = {
   // ---------------------------------------------------------------- the officer's own login
   signIn: (username: string, password: string) =>
@@ -1028,11 +1043,17 @@ export function subscribeAdminEvents(
       }
 
       handlers.onStatusChange?.(retryDelayMs > 1500 ? "reconnecting" : "connecting");
+      // The server says something at least every 20 seconds. A line that stays silent longer is dead, also when the
+      // browser did not notice, for example after the computer slept or changed its network.
+      const line = new AbortController();
+      const hangUp = () => line.abort();
+      controller.signal.addEventListener("abort", hangUp, { once: true });
+      let silence = setTimeout(hangUp, 45_000);
       try {
         const res = await fetchWithAuthRetry("/api/admin/events", activeToken, {
           method: "GET",
           headers: { Accept: "text/event-stream" },
-          signal: controller.signal,
+          signal: line.signal,
         });
         if (!res.ok || !res.body) {
           throw new Error(`SSE HTTP ${res.status}`);
@@ -1045,6 +1066,8 @@ export function subscribeAdminEvents(
         while (!controller.signal.aborted) {
           const { done, value } = await reader.read();
           if (done) break;
+          clearTimeout(silence);
+          silence = setTimeout(hangUp, 45_000);
           buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
 
           let boundary = buffer.indexOf("\n\n");
@@ -1077,6 +1100,9 @@ export function subscribeAdminEvents(
         }
       } catch {
         if (controller.signal.aborted) break;
+      } finally {
+        clearTimeout(silence);
+        controller.signal.removeEventListener("abort", hangUp);
       }
 
       if (controller.signal.aborted) break;

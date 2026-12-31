@@ -27,7 +27,7 @@ _PASSED_ON = re.compile(
     r"|audit-logs|work-orders|admin|extensions/(escalation|evidence|hotspots|policy|security|silence|tasks))(/|$)"
 )
 # What would change the demo for everybody else, or belongs to a phone line.
-_KEPT_BACK = re.compile(r"api/admin/(officers|drill|demo-scenarios)(/|$)|api/grievances/[^/]+/voice-gather$")
+_KEPT_BACK = re.compile(r"api/admin/(officers|drill|demo-scenarios|extension-show)(/|$)|api/grievances/[^/]+/voice-gather$")
 _PLAIN = re.compile(r"[A-Za-z0-9_.:-]+(/[A-Za-z0-9_.:-]+)*/?")
 _ASKS_WITH = ("authorization", "content-type", "accept")
 _ANSWERS_WITH = ("content-type", "content-disposition", "cache-control", "retry-after", "x-tts-provider", "x-tts-language")

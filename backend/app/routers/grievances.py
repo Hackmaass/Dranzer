@@ -671,17 +671,18 @@ def _file_grievance(
         raise
 
     persisted = final_state["persisted_grievance"]
+    # The case is saved, so officers see it now. The extensions add to it a moment later.
+    get_event_bus().publish_grievance_event(
+        "grievance_created",
+        persisted,
+        f"New citizen grievance {persisted['grievance_id']} ({persisted['broad_location_taluka']}) logged.",
+    )
     policy.keep_answers(repo, persisted, body.details)
     hooks.fire("case_filed", repo, cfg, persisted)
     if explain_later:
         explain_later(lambda: _after_filing(repo, cfg, final_state))
     else:
         case_officer.wake(repo, cfg, persisted["grievance_id"], case_officer.FILED)
-    get_event_bus().publish_grievance_event(
-        "grievance_created",
-        persisted,
-        f"New citizen grievance {persisted['grievance_id']} ({persisted['broad_location_taluka']}) logged.",
-    )
     return persisted
 
 

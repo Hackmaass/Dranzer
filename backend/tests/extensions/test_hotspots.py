@@ -65,6 +65,7 @@ def test_officer_proposal(client, officer_headers, citizen_headers, repo, monkey
     assert client.get(url, headers=officer_headers).status_code == 200
     monkeypatch.setattr(repo, "list_grievances", lambda **kwargs: rows)
     monkeypatch.setattr(repo, "list_historical_grievances", lambda **kwargs: [])
+    repo.forget("old_cases")
     finding, = client.get(url, headers=officer_headers).json()["findings"]
     body = dict(decision="accept", reason="Inspect the pipe")
     for _ in range(2):

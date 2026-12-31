@@ -93,6 +93,21 @@ def _cite(row):
                 repaired=row["fixed"].date().isoformat() if row["fixed"] else None)
 
 
+def _rhythm(events, strong):
+    """How long each repair lasted, and what that means for the next one. An estimate for an inspection, never a promise."""
+    mended = [max((r["fixed"] for r in event if r["fixed"]), default=None) for event in events]
+    held = [(event[0]["at"] - fixed).days for fixed, event in zip(mended, events[1:]) if fixed]
+    trend = None
+    if len(held) > 1:
+        trend = "shorter" if held[-1] <= .8 * held[0] else "longer" if held[-1] >= 1.25 * held[0] else "steady"
+    # A repair that is still good: the last one held this long, and a little less each time when they get shorter.
+    fade = min(1, max(.4, held[-1] / held[-2])) if trend == "shorter" and held[-2] else 1
+    again = mended[-1] + timedelta(days=round(held[-1] * fade)) if held and mended[-1] else None
+    urgency = min(100, 15 * len(events) + 3 * sum(map(len, events)) + 20 * (trend == "shorter") + 15 * strong + 10 * (not mended[-1]))
+    return dict(repair_held_days=held, trend=trend, again_by=again.date().isoformat() if again else None,
+                open_now=not mended[-1], urgency=urgency)
+
+
 def _same_things(rows, now, start):
     """The reports, and the same reports in groups: one type of damage at one place, whichever office had it."""
     reports = sorted(_reports(rows, now, start), key=lambda r: (r["at"], r["grievance_id"]))
@@ -137,18 +152,25 @@ def analyse(rows, now):
                 departments=list(dict.fromkeys(r["department_id"] for r in group)),
                 against="The reports may concern different assets. A recorded repair can be incomplete.",
                 strength=("strong" if len(events) >= 3 else "medium") if strong else "low",
-                proposal="Preventive inspection"))
-    return findings
+                proposal="Preventive inspection", **_rhythm(events, strong)))
+    return sorted(findings, key=lambda finding: -finding["urgency"])
+
+
+def past_cases(repo):
+    """They never change, so 800 of them need not travel from the database for every look at the map."""
+    def load():
+        return repo.list_historical_grievances(limit=800)
+
+    return load() if repo._pool is None else repo.remembered("old_cases", load, 600)
 
 
 def findings(repo):
-    history = repo.list_historical_grievances(limit=800)
     live = repo.list_grievances(limit=None)
-    result = analyse([*history, *live], clock.now(repo))
+    result = analyse([*past_cases(repo), *live], clock.now(repo))
     mine, work = {row["grievance_id"] for row in live}, inspections.all_of(repo)
+    decided = {row["key"]: row["data"] for row in store.find(repo, "inspection")}
     for item in result:
-        saved = store.get(repo, "inspection", item["key"])
-        item["decision"] = saved["data"] if saved else None
+        item["decision"] = decided.get(item["key"])
         cited = {row["id"] for event in item["incidents"] for row in event}
         item["live"] = bool(cited & mine)  # The past cases are made up: nobody is sent out for them alone.
         item["inspection"], item["unclear_inspections"] = inspections.matching(work, item, cited)

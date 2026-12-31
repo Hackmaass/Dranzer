@@ -69,7 +69,7 @@ export function CitizenAuthProvider({ children }: { children: React.ReactNode })
         const nextId = sessionRef.current.id + 1;
         sessionRef.current = { id: nextId, token: saved.token };
         setSessionId(nextId);
-        setBaseUrl(saved.baseUrl);
+        if (__DEV__) setBaseUrl(saved.baseUrl); // The released app always uses its own address, also after an update.
         setToken(saved.token);
         setAuthMode(saved.authMode);
         setCitizenName(saved.name);

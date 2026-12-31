@@ -16,6 +16,8 @@ from psycopg.types.json import Jsonb
 from app.db import DatabaseRepository
 
 Record = dict[str, Any]
+# Read many times for every case and changed almost never, so they stay in memory (see ``repo.remembered``).
+_REMEMBERED = {"clock", "policy_active"}
 _FIELDS = "kind, key, grievance_id, data, created_at, updated_at"
 
 
@@ -33,11 +35,14 @@ def put_once(repo: DatabaseRepository, kind: str, key: str, data: dict[str, Any]
     data = _plain(data)
     if repo._pool is not None:
         with repo._connection() as conn:
-            return conn.execute(
+            new = conn.execute(
                 "INSERT INTO extension_records (kind, key, grievance_id, data) VALUES (%s, %s, %s, %s)"
                 " ON CONFLICT (kind, key) DO NOTHING",
                 (kind, key, grievance_id, Jsonb(data)),
             ).rowcount == 1
+        if new and kind in _REMEMBERED:
+            repo.forget(f"{kind}|{key}")
+        return new
     with repo._lock:
         if (kind, key) in repo._extension_records:
             return False
@@ -59,6 +64,8 @@ def put(repo: DatabaseRepository, kind: str, key: str, data: dict[str, Any], *, 
                 " grievance_id = COALESCE(EXCLUDED.grievance_id, extension_records.grievance_id)",
                 (kind, key, grievance_id, Jsonb(data)),
             )
+        if kind in _REMEMBERED:
+            repo.forget(f"{kind}|{key}")
         return
     with repo._lock:
         if not put_once(repo, kind, key, data, grievance_id=grievance_id):
@@ -78,6 +85,8 @@ def _read(repo: DatabaseRepository, kind: str, key: str, *, lock: bool = False) 
 
 
 def get(repo: DatabaseRepository, kind: str, key: str) -> Record | None:
+    if kind in _REMEMBERED and repo._pool is not None:
+        return _out(repo.remembered(f"{kind}|{key}", lambda: _read(repo, kind, key)))
     return _read(repo, kind, key)
 
 

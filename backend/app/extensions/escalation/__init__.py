@@ -23,6 +23,7 @@ LEVELS = ("department_officer", "grievance_officer", "district_head")
 TITLES = {"department_officer": "Duty officer", "grievance_officer": "Supervisor", "district_head": "Senior officer"}
 TOP = len(LEVELS) - 1
 FINISHED = FIXED_STATUSES | {"Closed"}
+WARN_AT = 0.75  # When this part of the time of a level is gone, its owner hears about it, before the deadline is missed.
 STATE, STEP, FIRST = "escalation", "escalation_step", "first_deadline"
 
 
@@ -73,7 +74,7 @@ def raise_level(
             return needs_person(repo, case, trigger_key=trigger_key, reason=reason)
         if not store.put_once(repo, STEP, trigger_key, step, grievance_id=gid):
             return False
-        store.put(repo, STATE, gid, {**old, "level": level, "due_at": due_at}, grievance_id=gid)
+        store.put(repo, STATE, gid, {**old, "level": level, "due_at": due_at, "since": now.isoformat()}, grievance_id=gid)
         if trigger != "dispute":  # The log line of a dispute already says that the case was escalated.
             record_audit_events(repo, gid, [ai_log.line(
                 ai_log.DEADLINE, "ESCALATED_ONE_LEVEL",
@@ -82,6 +83,24 @@ def raise_level(
             )])
         _tell(repo, case, f"{gid} is now with the {TITLES[LEVELS[level]].lower()}.")
     return True
+
+
+def _warn(repo: DatabaseRepository, case: dict[str, Any], state: dict[str, Any], now: datetime) -> None:
+    """The time is nearly over. Once for each deadline, and nothing moves: the owner can still make it."""
+    gid, role, due_at = case["grievance_id"], LEVELS[state["level"]], state["due_at"]
+    with repo.transaction():
+        if not store.put_once(repo, STEP, f"{gid}|soon|{due_at}", {
+            "at": now.isoformat(), "trigger": "due_soon", "owner_role": role, "level": state["level"], "due_at": due_at,
+            "reason": f"Three quarters of the time are gone. The {TITLES[role].lower()} was reminded.",
+        }, grievance_id=gid):
+            return
+        record_audit_events(repo, gid, [ai_log.line(
+            ai_log.DEADLINE, "DEADLINE_IS_NEAR", f"The deadline is near. I reminded the {TITLES[role].lower()}.",
+            model=ai_log.RULES, rule="ESCALATION_LEVELS", level=state["level"], due_at=due_at,
+        )])
+        repo.after_commit(lambda: get_event_bus().publish(
+            "supervisor_alert", {"grievance_id": gid, "level": "ESCALATED", "message": f"{gid}: the deadline of the {TITLES[role].lower()} is near."}
+        ))
 
 
 def needs_person(repo: DatabaseRepository, case: dict[str, Any], *, trigger_key: str, reason: str) -> bool:
@@ -148,6 +167,12 @@ def _check(repo: DatabaseRepository, cfg: Settings, now: datetime) -> None:
         gid = row["grievance_id"]
         reopened = row["status"] == "Disputed" and f"{gid}|dispute|{int(row.get('dispute_count') or 0)}" not in used
         due_at = datetime.fromisoformat(states[gid]["due_at"]) if gid in states else due_of(row)
+        state = states.get(gid) or {}
+        if not reopened and state.get("since") and due_at > now and f"{gid}|soon|{state['due_at']}" not in used:
+            since = datetime.fromisoformat(state["since"])
+            if now >= since + WARN_AT * (due_at - since):
+                _warn(repo, row, state, now)
+                continue
         if not reopened and (due_at > now or f"{gid}|missed|{due_at.isoformat()}" in used):
             continue
         with repo.transaction():  # Look again: a person or another check may have been faster.

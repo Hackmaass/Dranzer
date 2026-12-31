@@ -1,4 +1,4 @@
-import { request } from "./api";
+import { request, requestLines } from "./api";
 
 /** The seven extensions of the organisers. Every address is in docs/extensions/API.md. */
 export interface Fault {
@@ -124,6 +124,8 @@ export interface TaskPlan {
   tasks: FullTask[];
   waits_for: Task[];
   can_be_resolved: boolean | null;
+  /** When all of it can be finished, and which tasks decide that. */
+  outlook?: { expected_at: string; case_due_at: string; late_hours: number; path: string[]; holds_up: string; spare_hours: Record<string, number> } | null;
 }
 export interface OpenTask extends Task {
   grievance_id: string;
@@ -148,6 +150,8 @@ export interface Silence {
   stopped: boolean;
   escalated_for_person: boolean;
   prompt: string;
+  /** What happens by itself if the citizen goes on saying nothing. */
+  next?: { what: "reminder" | "reminder_and_person" | "a_person_decides"; at: string | null };
   reminders: Array<{ number: number; sent_at: string; text: string }>;
 }
 export interface SilentCitizens {
@@ -167,7 +171,7 @@ export interface Escalated {
 }
 export interface TimelineItem {
   at: string;
-  kind: "filed" | "decision" | "proof" | "escalation" | "needs_person";
+  kind: "filed" | "decision" | "proof" | "escalation" | "warning" | "needs_person";
   trigger?: string;
   reason?: string;
   text?: string;
@@ -206,6 +210,10 @@ export interface RecurringPlace {
   against: string;
   strength: "low" | "medium" | "strong";
   proposal: string;
+  repair_held_days: number[];
+  trend: "shorter" | "longer" | "steady" | null;
+  again_by: string | null;
+  urgency: number;
   decision: { decision: "accept" | "refuse"; reason: string; at: string } | null;
   departments: string[];
   /** Only made-up past cases: nobody is sent out. */
@@ -247,6 +255,20 @@ export interface Lasting {
   practice: RepairSet;
 }
 
+/** One step of a demonstration, with what the server really answered. */
+export interface ShowStep {
+  title: string;
+  ok: boolean;
+  says: string;
+  rows?: Array<[string, string]>;
+  table?: { head: string[]; rows: string[][] };
+  photos?: Array<{ src: string; label: string }>;
+  credit?: string;
+  /** How long the server worked on it. */
+  ms: number;
+}
+export type ShowLine = { extension: number; step?: ShowStep; end?: boolean };
+
 const at = (path: string) => `/api/extensions${path}`;
 const get = <T,>(token: string, path: string) => request<T>(at(path), token);
 const post = <T,>(token: string, path: string, body?: unknown) =>
@@ -254,6 +276,12 @@ const post = <T,>(token: string, path: string, body?: unknown) =>
 const id = encodeURIComponent;
 
 export const extensions = {
+  /** What each extension will check. The server also loads the program now, so that the first click need not wait. */
+  getReady: (token: string) => request<{ plan: Record<number, string[]> }>("/api/admin/extension-show", token),
+  /** Plays one extension, or with 0 all seven, on an empty server. The real cases are not touched. */
+  show: (token: string, extension: number, words: string, signal: AbortSignal, onLine: (line: ShowLine) => void) =>
+    requestLines<ShowLine>("/api/admin/extension-show", token, { method: "POST", body: JSON.stringify({ extension, words }), signal }, onLine),
+
   rules: (token: string) => get<PolicyOverview>(token, "/policy"),
   rulesLog: (token: string) => get<PolicyTry[]>(token, "/policy/log"),
   useRules: (token: string, version: string, bad_master?: string, plan?: string) =>

@@ -413,3 +413,17 @@ def test_the_ways_in_are_shown_to_the_head(client, officer_headers, live):
     assert client.get(f"{BASE}/status", headers=officer_headers).json() == {
         "live": True, "whatsapp": True, "sms": True, "call": True, "email": True}
     assert client.get(f"{BASE}/status").status_code == 401
+
+
+@pytest.mark.parametrize("line, pool", [(channels, channels._worker), (messages, messages._sender)])
+def test_finish_waits_for_slow_work_and_for_what_that_work_starts(line, pool):
+    done = []
+
+    def slow():
+        time.sleep(0.3)
+        pool.submit(lambda: (time.sleep(0.1), done.append("second")))
+        done.append("first")
+
+    pool.submit(slow)
+    line.finish()
+    assert done == ["first", "second"]
