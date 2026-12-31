@@ -210,19 +210,7 @@ clear yes. Where there are no buttons, the choices become a numbered list.
 | **Phone call to our number** | A voice asks, the citizen speaks or presses keys | Needs a Twilio number |
 | **Email** | Write to the address, get the questions back as answers | Once an address is set |
 
-```mermaid
-flowchart LR
-    app["Android app<br/>and website"] --> chat
-    wa["WhatsApp"] --> chat["One chat<br/>asks what is missing"]
-    wa -->|"writes: call"| ring["We ring back<br/>the same complaint by voice"]
-    ring --> chat
-    sms["SMS"] --> chat
-    mail["Email"] --> chat
-    chat --> yes{"The citizen<br/>says yes?"}
-    yes -->|no| chat
-    yes -->|yes| filed["Filed: number and deadline<br/>officers see it at once"]
-    filed --> news["News goes back the way<br/>the citizen last wrote"]
-```
+![How the ways to complain lead to one chat](docs/diagrams/ways.png)
 
 - WhatsApp, SMS and "Call me" use the account of the phone number, the same as in the app. A person who calls our number, or writes
   an email, is treated as not checked, because a caller's number and a sender can be faked.
@@ -299,40 +287,7 @@ The website and the Android app have a place for government schemes (सरक�
 
 ### The system
 
-```mermaid
-flowchart LR
-    citizen(["Citizen"]) --> app["Citizen app<br/>Android and web"]
-    citizen --> ways["WhatsApp, SMS,<br/>phone call, email"]
-    officer(["Officer"]) --> dash["Officer dashboard<br/>web, /officer/"]
-
-    subgraph server["Backend: AWS EC2, Docker Compose"]
-        direction TB
-        caddy["Caddy<br/>HTTPS"] --> api["FastAPI<br/>login, access, limits"]
-        api --> pipeline["Five-step pipeline<br/>LangGraph"]
-        pipeline --> rules["Fixed rules<br/>routing, policy, case life"]
-        watch["Every 5 minutes<br/>late cases, unsent orders"] --> rules
-    end
-
-    subgraph data["Supabase"]
-        direction TB
-        pg[("PostgreSQL<br/>with pgvector")]
-        photos[("Private photo<br/>storage")]
-    end
-
-    subgraph outside["Outside services, each optional"]
-        direction TB
-        gemini["Gemini<br/>reads, compares"] ~~~ langfuse["Langfuse<br/>decision traces"]
-        langfuse ~~~ mail["Gmail<br/>email"]
-        speech["Sarvam, ElevenLabs<br/>speech"] ~~~ dept["Departments<br/>signed webhooks"]
-        dept ~~~ twilio["Twilio, textbee<br/>login codes, calls, SMS"]
-    end
-
-    app -->|HTTPS| server
-    ways -->|the same chat| server
-    dash -->|HTTPS, live updates| server
-    server --> data
-    server --> outside
-```
+![The system: apps, backend, data and outside services](docs/diagrams/system.png)
 
 | Part | Built with | Job |
 |---|---|---|
@@ -349,39 +304,7 @@ flowchart LR
 
 ### From report to closed case
 
-```mermaid
-sequenceDiagram
-    actor C as Citizen
-    participant A as Citizen app
-    participant B as Backend
-    participant AI as Sarvam and Gemini
-    participant D as Department
-    actor O as Officer
-
-    C->>A: Speaks, types or adds a photo
-    A->>B: Ask for a draft
-    B->>AI: Speech to text, then meaning
-    AI-->>B: Category, place, summary
-    B-->>A: Signed draft, nothing filed yet
-    A->>C: Is this right?
-    C->>A: Yes, send it
-    A->>B: File the complaint
-    B->>B: Five steps, saved together
-    B-->>A: Case number and deadline
-    alt Routine case
-        B->>D: Work order
-        D-->>B: Work is done
-    else A person must look first
-        B->>O: Waits in the officer's list
-        O->>B: Starts the work, later marks it done
-    end
-    B-->>C: Is it really fixed?
-    alt Yes
-        C->>B: Confirm: the case is closed
-    else No
-        C->>B: Dispute: the same case reopens
-    end
-```
+![From report to closed case](docs/diagrams/pipeline.png)
 
 ### The five steps
 
@@ -397,18 +320,7 @@ LangGraph runs the steps in a fixed order. No model can skip one.
 
 The policy step asks four questions, in this order:
 
-```mermaid
-flowchart TD
-    start(["Citizen confirmed the draft"]) --> q1{"Sensitive, private,<br/>danger or bribery?"}
-    q1 -->|yes| review["In Review<br/>an officer decides"]
-    q1 -->|no| q2{"Only a question about<br/>which department?"}
-    q2 -->|yes| answer["Auto-Resolved<br/>answer from the directory"]
-    q2 -->|no| q3{"Confidence<br/>at least 0.85?"}
-    q3 -->|no| review
-    q3 -->|yes| q4{"Same problem<br/>already reported?"}
-    q4 -->|yes| review
-    q4 -->|no| work["In Progress<br/>work order goes out"]
-```
+<p align="center"><img src="docs/diagrams/policy.png" alt="How the policy gate decides" width="460" /></p>
 
 High AI confidence alone is never enough. The confidence is held at 0.60 or lower, so an officer looks, when:
 
@@ -419,43 +331,14 @@ High AI confidence alone is never enough. The confidence is held at 0.60 or lowe
 
 ### The life of a case
 
-```mermaid
-stateDiagram-v2
-    state "In Review" as Review
-    state "In Progress" as Progress
-    state "Auto-Resolved" as Auto
-    [*] --> Review: a person must look
-    [*] --> Progress: routine work
-    [*] --> Auto: simple question
-    Review --> Progress: officer starts the work
-    Progress --> Resolved: work reported as done
-    Resolved --> Closed: citizen confirms
-    Auto --> Closed: citizen accepts
-    Resolved --> Disputed: citizen disagrees
-    Auto --> Disputed: citizen disagrees
-    Closed --> Disputed: citizen reopens
-    Disputed --> Progress: officer restarts the work
-```
+<p align="center"><img src="docs/diagrams/case-life.png" alt="The life of a case" width="600" /></p>
 
 An officer can also mark a case as Escalated. Nobody except the citizen can close one. After "not fixed", the officer who
 reported the repair cannot do so again: another officer or the district head must.
 
 ### The data
 
-```mermaid
-erDiagram
-    departments ||--o{ categories : "is responsible for"
-    categories ||--o{ grievances : "sets the rules for"
-    departments ||--o{ grievances : "works on"
-    categories ||--o{ historical_grievances : "groups"
-    citizen_vault |o--o{ grievances : "contact details, by alias"
-    duplicate_groups |o--o{ grievances : "links similar reports"
-    grievances ||--o{ work_orders : "sends"
-    grievances ||--o{ audit_logs : "records"
-    grievances ||--o{ notifications_outbox : "informs"
-    grievances ||--o{ media_attachments : "shows"
-    grievances ||--o{ supervisor_alerts : "warns"
-```
+![The tables and how they belong together](docs/diagrams/data.png)
 
 The **Category Master** (`categories`) is the only source for departments, deadlines and privacy rules. Changing a rule
 means changing data, not code. Three smaller tables are not shown: `citizen_accounts` (phone login, stores only a keyed
@@ -775,16 +658,7 @@ uv run python scripts/seed_supabase.py      # add --skip-embeddings without a Ge
 This repository deploys nothing. The live system runs from the team's private development repositories with the same code. Its workflows are kept in
 [`Other_Files/.github/`](../01_Source_Code/Other_Files/.github) for reading.
 
-```mermaid
-flowchart LR
-    push(["Push to main"]) --> checks["Four checks<br/>secrets, tests,<br/>dashboard, app"]
-    checks -->|all pass| build["Build, then<br/>check settings"]
-    build --> copy["Copy the<br/>database"]
-    copy --> migrate["Update the<br/>tables"]
-    migrate --> restart["Restart and<br/>check health"]
-    push --> vercel["Vercel publishes<br/>the website"]
-    push -->|app changed| eas["Expo builds the<br/>Android app"]
-```
+![How a new version goes live](docs/diagrams/deploy.png)
 
 If a check or a setting is wrong, the old version keeps running. Containers: [`docker-compose.yml`](../01_Source_Code/Other_Files/docker-compose.yml).
 Operation, and the way back to an earlier version: [DEPLOY.md](docs/harness/DEPLOY.md).

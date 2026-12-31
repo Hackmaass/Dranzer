@@ -198,23 +198,7 @@ The code stands in [`Backend/app/extensions/`](01_Source_Code/Backend/app/extens
 
 ## How it works
 
-```mermaid
-flowchart LR
-    say(["Citizen speaks,<br/>types or sends a photo"]) --> chat["Chat asks<br/>what is missing"]
-    chat --> yes{"Citizen<br/>says yes?"}
-    yes -->|no| chat
-    yes -->|yes| intake["1 Intake"]
-    intake --> memory["2 Memory"]
-    memory --> gate{"3 Policy gate"}
-    gate -->|sensitive or uncertain| person["An officer decides"]
-    gate -->|routine| deadline["4 Deadline"]
-    person --> deadline
-    deadline --> action["5 Action<br/>work order and log"]
-    action --> fixed{"Citizen:<br/>is it fixed?"}
-    fixed -->|yes| closed(["Closed"])
-    fixed -->|no| again["Same case opens again,<br/>one level up"]
-    again --> action
-```
+![A complaint from the first word to the closed case](02_Documentation/docs/diagrams/overview.png)
 
 | Step | What it does |
 |---|---|

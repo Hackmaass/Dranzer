@@ -1,0 +1,8 @@
+flowchart LR
+    push(["Push to main"]) --> checks["Four checks<br/>secrets, tests,<br/>dashboard, app"]
+    checks -->|all pass| build["Build, then<br/>check settings"]
+    build --> copy["Copy the<br/>database"]
+    copy --> migrate["Update the<br/>tables"]
+    migrate --> restart["Restart and<br/>check health"]
+    push --> vercel["Vercel publishes<br/>the website"]
+    push -->|app changed| eas["Expo builds the<br/>Android app"]

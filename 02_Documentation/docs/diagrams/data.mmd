@@ -1,0 +1,12 @@
+erDiagram
+    departments ||--o{ categories : "is responsible for"
+    categories ||--o{ grievances : "sets the rules for"
+    departments ||--o{ grievances : "works on"
+    categories ||--o{ historical_grievances : "groups"
+    citizen_vault |o--o{ grievances : "contact details, by alias"
+    duplicate_groups |o--o{ grievances : "links similar reports"
+    grievances ||--o{ work_orders : "sends"
+    grievances ||--o{ audit_logs : "records"
+    grievances ||--o{ notifications_outbox : "informs"
+    grievances ||--o{ media_attachments : "shows"
+    grievances ||--o{ supervisor_alerts : "warns"

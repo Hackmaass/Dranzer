@@ -1,0 +1,20 @@
+flowchart TB
+    subgraph report["The citizen reports"]
+        direction LR
+        say(["Speaks, types<br/>or sends a photo"]) --> chat["The chat asks<br/>what is missing"] --> yes{"Is this<br/>right?"}
+        yes -->|no| chat
+        yes -->|yes| filed["Filed"]
+    end
+    subgraph steps["Five steps, each one logged"]
+        direction LR
+        intake["1 Intake"] --> memory["2 Memory"] --> gate{"3 Policy<br/>gate"}
+        gate -->|routine| deadline["4 Deadline"] --> action["5 Action"]
+        gate -->|sensitive or uncertain| person["An officer<br/>decides"] --> deadline
+    end
+    subgraph repair["Only the citizen closes"]
+        direction LR
+        work["The department<br/>repairs"] --> fixed{"Is it<br/>fixed?"}
+        fixed -->|yes| closed(["Closed"])
+        fixed -->|no| again["The same case<br/>opens again"] --> work
+    end
+    report --> steps --> repair

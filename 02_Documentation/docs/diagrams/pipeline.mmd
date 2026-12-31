@@ -1,0 +1,31 @@
+sequenceDiagram
+    actor C as Citizen
+    participant A as Citizen app
+    participant B as Backend
+    participant AI as Sarvam and Gemini
+    participant D as Department
+    actor O as Officer
+
+    C->>A: Speaks, types or adds a photo
+    A->>B: Ask for a draft
+    B->>AI: Speech to text, then meaning
+    AI-->>B: Category, place, summary
+    B-->>A: Signed draft, nothing filed yet
+    A->>C: Is this right?
+    C->>A: Yes, send it
+    A->>B: File the complaint
+    B->>B: Five steps, saved together
+    B-->>A: Case number and deadline
+    alt Routine case
+        B->>D: Work order
+        D-->>B: Work is done
+    else A person must look first
+        B->>O: Waits in the officer's list
+        O->>B: Starts the work, later marks it done
+    end
+    B-->>C: Is it really fixed?
+    alt Yes
+        C->>B: Confirm: the case is closed
+    else No
+        C->>B: Dispute: the same case reopens
+    end

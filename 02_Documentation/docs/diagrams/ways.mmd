@@ -1,0 +1,11 @@
+flowchart LR
+    app["Android app<br/>and website"] --> chat
+    wa["WhatsApp"] --> chat["One chat<br/>asks what is missing"]
+    wa -->|"writes: call"| ring["We ring back<br/>the same complaint by voice"]
+    ring --> chat
+    sms["SMS"] --> chat
+    mail["Email"] --> chat
+    chat --> yes{"The citizen<br/>says yes?"}
+    yes -->|no| chat
+    yes -->|yes| filed["Filed: number and deadline<br/>officers see it at once"]
+    filed --> news["News goes back the way<br/>the citizen last wrote"]

@@ -1,0 +1,32 @@
+flowchart LR
+    citizen(["Citizen"]) --> app["Citizen app<br/>Android and web"]
+    citizen --> ways["WhatsApp, SMS,<br/>phone call, email"]
+    officer(["Officer"]) --> dash["Officer dashboard<br/>web, /officer/"]
+
+    subgraph server["Backend: AWS EC2, Docker Compose"]
+        direction TB
+        caddy["Caddy<br/>HTTPS"] --> api["FastAPI<br/>login, access, limits"]
+        api --> pipeline["Five-step pipeline<br/>LangGraph"]
+        pipeline --> rules["Fixed rules<br/>routing, policy, case life"]
+        watch["Every 5 minutes<br/>late cases, unsent orders"] --> rules
+    end
+
+    subgraph data["Supabase"]
+        direction TB
+        pg[("PostgreSQL<br/>with pgvector")]
+        photos[("Private photo<br/>storage")]
+    end
+
+    subgraph outside["Outside services, each optional"]
+        direction TB
+        gemini["Gemini<br/>reads, compares"] ~~~ langfuse["Langfuse<br/>decision traces"]
+        langfuse ~~~ mail["Gmail<br/>email"]
+        speech["Sarvam, ElevenLabs<br/>speech"] ~~~ dept["Departments<br/>signed webhooks"]
+        dept ~~~ twilio["Twilio, textbee<br/>login codes, calls, SMS"]
+    end
+
+    app -->|HTTPS| server
+    ways -->|the same chat| server
+    dash -->|HTTPS, live updates| server
+    server --> data
+    server --> outside

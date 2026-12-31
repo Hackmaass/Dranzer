@@ -1,0 +1,15 @@
+stateDiagram-v2
+    state "In Review" as Review
+    state "In Progress" as Progress
+    state "Auto-Resolved" as Auto
+    [*] --> Review: a person must look
+    [*] --> Progress: routine work
+    [*] --> Auto: simple question
+    Review --> Progress: officer starts the work
+    Progress --> Resolved: work reported as done
+    Resolved --> Closed: citizen confirms
+    Auto --> Closed: citizen accepts
+    Resolved --> Disputed: citizen disagrees
+    Auto --> Disputed: citizen disagrees
+    Closed --> Disputed: citizen reopens
+    Disputed --> Progress: officer restarts the work
