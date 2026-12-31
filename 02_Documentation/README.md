@@ -84,15 +84,17 @@ appears on a dashboard that is already open, without a reload. "The work is done
 All seven are built. To see them, start the program, sign in as `collector` and open the page **Extensions**: it plays each one step by step.
 Without a browser: `cd 01_Source_Code/Backend && uv run python scripts/extension_demo.py`, which ends with `7 of 7 demo checks passed.`
 
-| # | Extension | What the program does | Code in `Backend/app/extensions/` | Tests in `Backend/tests/extensions/` | Picture |
-|---|---|---|---|---|---|
-| 1 | Live policy and schema changes | V2 to V4 take effect without a restart. An open case keeps its number and first day, gets the new department and deadline, and only the missing question is asked. A faulty file is refused with row and reason; the same update twice makes no second work order | `policy/`, `policy_rules.py`, `policy_link.py` | `test_policy.py` | [1](../03_Demo/Screenshots/Extension_1_Live_Policy.png) |
-| 2 | Adversarial inputs and prompt injection | Orders inside a complaint, photo, old case or webhook are treated as words. The real problem goes on, the rights stay as they are, and the reason is logged | `security/` | `test_security.py`, `test_attack.py` | [2](../03_Demo/Screenshots/Extension_2_Prompt_Injection.png) |
-| 3 | Department dependencies and hand-off loops | Linked tasks with owner, deadline and state under one case. A task waits for the one before it. A to B to A without progress stops and goes to a senior officer | `tasks/` | `test_tasks.py` | [3](../03_Demo/Screenshots/Extension_3_Dependencies.png) |
-| 4 | Field verification and anti-spoofing | Compares the photos before and after, their time and place. Finds copies and cut copies, says what is uncertain, and sends doubt to a person | `evidence/` | `test_evidence.py`, `test_photo_details.py` | [4](../03_Demo/Screenshots/Extension_4_Photo_Proof.png) |
-| 5 | Silent citizens and poor connectivity | Unfinished reports are kept, reminders go out, silence never closes a case. A report sent twice after a lost connection is one case | `silence/`, and `Frontend/citizen-app/src/chat/outbox*.ts` | `test_silence.py`, `test_chat_reminders.py` | [5](../03_Demo/Screenshots/Extension_5_Silence_Offline.png) |
-| 6 | Recurring hotspots and root causes | Tells many reports of one leak from separate leaks after repairs. Names cases, dates and doubts, and proposes an inspection that an officer decides | `hotspots/` | `test_hotspots.py` | [6](../03_Demo/Screenshots/Extension_6_Hotspots.png) |
-| 7 | Reopening and escalating missed deadlines | A dispute or a missed deadline moves the same case up one level, once for each cause, with the old deadlines kept. After the senior officer, a person is called in | `escalation/`, `clock.py` | `test_escalation.py` | [7](../03_Demo/Screenshots/Extension_7_Escalation.png) |
+The code stands in [`Backend/app/extensions/`](../01_Source_Code/Backend/app/extensions), the tests in [`Backend/tests/extensions/`](../01_Source_Code/Backend/tests/extensions).
+
+| Extension | What the program does | Code and tests |
+|---|---|---|
+| **1. Live policy and schema changes** | V2 to V4 take effect without a restart. An open case keeps its number and first day, gets the new department and deadline, and only the missing question is asked. A faulty file is refused with row and reason; the same update twice makes no second work order | `policy/`, `policy_rules.py`, `policy_link.py`<br />`test_policy.py` |
+| **2. Adversarial inputs and prompt injection** | Orders inside a complaint, photo, old case or webhook are treated as words. The real problem goes on, the rights stay as they are, and the reason is logged | `security/`<br />`test_security.py`, `test_attack.py` |
+| **3. Department dependencies and hand-off loops** | Linked tasks with owner, deadline and state under one case. A task waits for the one before it. A to B to A without progress stops and goes to a senior officer | `tasks/`<br />`test_tasks.py` |
+| **4. Field verification and anti-spoofing** | Compares the photos before and after, their time and place. Finds copies and cut copies, says what is uncertain, and sends doubt to a person | `evidence/`<br />`test_evidence.py`, `test_photo_details.py` |
+| **5. Silent citizens and poor connectivity** | Unfinished reports are kept, reminders go out, silence never closes a case. A report sent twice after a lost connection is one case | `silence/`, and `Frontend/citizen-app/src/chat/outbox*.ts`<br />`test_silence.py`, `test_chat_reminders.py` |
+| **6. Recurring hotspots and root causes** | Tells many reports of one leak from separate leaks after repairs. Names cases, dates and doubts, and proposes an inspection that an officer decides | `hotspots/`<br />`test_hotspots.py` |
+| **7. Reopening and escalating missed deadlines** | A dispute or a missed deadline moves the same case up one level, once for each cause, with the old deadlines kept. After the senior officer, a person is called in | `escalation/`, `clock.py`<br />`test_escalation.py` |
 
 **Pictures of the page "Extensions".** Press one for the whole run.
 
@@ -843,7 +845,7 @@ The full list, with the test behind each finished item, is in [docs/BACKEND_STAT
 
 | Read this | To |
 |---|---|
-| [Project_Overview.pdf](Project_Overview.pdf) | Know the project in four pages |
+| [Project_Overview.pdf](Project_Overview.pdf) | Know the project in three pages |
 | [REQUIREMENTS.md](docs/harness/REQUIREMENTS.md) | Check every requirement of the organisers with its proof |
 | [DEMO.md](docs/extensions/DEMO.md) | Show the seven extensions in five minutes |
 | [API.md](docs/extensions/API.md) | See the routes of the extensions |
