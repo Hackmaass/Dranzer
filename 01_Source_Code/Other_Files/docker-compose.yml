@@ -1,0 +1,72 @@
+services:
+  backend:
+    build:
+      context: ..
+      dockerfile: Backend/Dockerfile
+    container_name: nivaran-backend
+    restart: unless-stopped
+    mem_limit: 1200m
+    mem_reservation: 384m
+    cpus: 1.5
+    env_file:
+      - ../.env
+    ports:
+      - "8000:8000"
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os, urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.environ.get(\"PORT\", \"8000\")}/api/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  # The guided demo: the same program with made-up cases in memory. It gets no settings of the real server and no port,
+  # so it can call, write to and save nothing. Only the backend reaches it (app/routers/demo.py). A restart empties it.
+  demo:
+    build:
+      context: ..
+      dockerfile: Backend/Dockerfile
+    container_name: takrarsathi-demo
+    restart: unless-stopped
+    mem_limit: 400m
+    cpus: 0.5
+    environment:
+      APP_ENV: development
+      NOTIFICATION_MODE: mock
+      CITIZEN_OTP_PROVIDER: mock
+      DEV_CITIZEN_MOCK_OTP: "123456"
+      # Every visitor comes from the backend, so for this server they all share one address.
+      CITIZEN_OTP_NETWORK_MAX_ATTEMPTS: "3000"
+      AI_REQUESTS_PER_NETWORK: "3000"
+      MEDIA_UPLOAD_NETWORK_MAX_REQUESTS: "1000"
+      SCHEME_WATCH_HOURS: "0"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "2"
+
+  admin-web:
+    build:
+      context: ..
+      dockerfile: Frontend/admin-web/Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8000}
+    container_name: takrarsathi-admin-web
+    restart: unless-stopped
+    mem_limit: 192m
+    cpus: 0.5
+    ports:
+      - "5173:80"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "2"
+    depends_on:
+      backend:
+        condition: service_healthy

@@ -1,0 +1,17 @@
+.git
+.github
+.env
+.env.*
+!.env.example
+Frontend/citizen-app
+Other_Files/tests
+Other_Files/whatsapp
+**/.venv
+**/node_modules
+**/__pycache__
+**/.pytest_cache
+**/dist
+**/build
+Backend/uploads
+*.md
+!README.md
