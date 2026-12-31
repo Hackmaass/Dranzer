@@ -11,13 +11,13 @@ says ``SIMULATED_SENT``. The sweep looks again, so a restart loses no alert and 
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 import logging
 import re
 import smtplib
+import threading
 from typing import Any
 
 import httpx
@@ -300,7 +300,14 @@ def _look(repo: DatabaseRepository, cfg: Settings) -> None:
     _escalations(repo, cfg)
 
 
-def finish(work: Callable[[], None] | None = None) -> None:
+def wait_for(pool: ThreadPoolExecutor, workers: int) -> None:
+    """For tests: every worker has to be free at the same moment. Twice, for the work that the last job started."""
+    for _ in range(2):
+        together = threading.Barrier(workers)
+        for job in [pool.submit(together.wait, 20) for _ in range(workers)]:
+            job.result(timeout=25)
+
+
+def finish() -> None:
     """For tests: wait until everything that was started has been sent."""
-    for job in [_sender.submit(work or (lambda: None)) for _ in range(2)]:
-        job.result(timeout=20)
+    wait_for(_sender, 2)
