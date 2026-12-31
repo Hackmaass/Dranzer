@@ -1,4 +1,4 @@
-import { Building2, ChevronDown, LayoutList, Map as MapIcon, MessageCircleQuestion, Search, Sun } from "lucide-react";
+import { Blocks, Building2, ChevronDown, LayoutList, Map as MapIcon, MessageCircleQuestion, Search, Sun } from "lucide-react";
 import { useEffect, useRef, type ReactNode } from "react";
 import type { LiveStreamStatus, Officer } from "../lib/api";
 import { GUIDED } from "../lib/guided";
@@ -13,12 +13,13 @@ interface Area {
   pages: AdminTab[];
 }
 
-/** Five places to be. The pages of a place stand below them in the menu, or above the page where the menu is narrow. */
+/** The places to be. The pages of a place stand below them in the menu, or above the page where the menu is narrow. */
 const AREAS: Area[] = [
   { label: "Today", icon: Sun, pages: ["overview"] },
   { label: "Complaints", icon: LayoutList, pages: ["queue", "sla", "duplicates"] },
   { label: "District", icon: MapIcon, pages: ["map", "teams", "outreach"] },
   { label: "Office", icon: Building2, pages: ["logins", "rules", "history", "audit", "proof", "drill", "guide"] },
+  { label: "Extensions", icon: Blocks, pages: ["extensions"] },
   { label: "Assistant", icon: MessageCircleQuestion, pages: ["assistant"] },
 ];
 const COUNTED: Partial<Record<AdminTab, keyof LayoutProps["stats"]>> = { sla: "slaAtRisk", duplicates: "clusters" };

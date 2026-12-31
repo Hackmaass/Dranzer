@@ -26,6 +26,7 @@ from app.routers.chat import router as chat_router
 from app.routers.contact import router as contact_router
 from app.routers.demo import router as demo_router
 from app.routers.drill import router as drill_router
+from app.routers.extension_show import router as extension_show_router
 from app.routers.field import router as field_router
 from app.routers.grievances import router as grievances_router
 from app.routers.media import router as media_router
@@ -212,6 +213,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     app.include_router(grievances_router)
     app.include_router(field_router)
     app.include_router(drill_router)
+    app.include_router(extension_show_router)
     app.include_router(contact_router)
     app.include_router(calls_router)
     app.include_router(officers_router)

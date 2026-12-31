@@ -1,0 +1,13 @@
+Real photos for the page "Extensions". Free to use when the photographer and the licence are named.
+
+repair_before.jpg, repair_after.jpg
+  "Before and After Pothole Fix" by samsaundersbristol, CC BY-SA 2.0
+  https://www.flickr.com/photos/59993138@N00/17035986517
+  Changed: cut into two pictures, without the words on them.
+
+hole.jpg, hole_cut.jpg
+  "Pothole - Lansdowne Road" by Alan Stanton, CC BY-SA 2.0
+  https://www.flickr.com/photos/53921762@N00/4496839904
+  Changed: made smaller and cut. hole_cut.jpg is a cut copy on purpose: it plays the false proof.
+
+Licence: https://creativecommons.org/licenses/by-sa/2.0/

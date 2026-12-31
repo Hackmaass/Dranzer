@@ -32,6 +32,7 @@ const CommandAssistantPage = lazy(() =>
 const CommandGuidePage = lazy(() => import("./pages/CommandGuidePage").then((m) => ({ default: m.CommandGuidePage })));
 const DrillPage = lazy(() => import("./pages/DrillPage").then((m) => ({ default: m.DrillPage })));
 const DuplicatesPage = lazy(() => import("./pages/DuplicatesPage").then((m) => ({ default: m.DuplicatesPage })));
+const ExtensionsPage = lazy(() => import("./pages/ExtensionsPage").then((m) => ({ default: m.ExtensionsPage })));
 const HistoryDatasetPage = lazy(() =>
   import("./pages/HistoryDatasetPage").then((m) => ({ default: m.HistoryDatasetPage }))
 );
@@ -535,6 +536,7 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
             />
           )}
           {activeTab === "drill" && <DrillPage token={token} notify={notify} onOpenCaseId={openCase} />}
+          {activeTab === "extensions" && <ExtensionsPage token={token} />}
           {activeTab === "audit" && <AuditLogsPage token={token} />}
           {activeTab === "proof" && <ProofPage token={token} categories={categories} />}
           {activeTab === "guide" && (
