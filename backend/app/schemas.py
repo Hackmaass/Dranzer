@@ -462,6 +462,12 @@ class StatusUpdateRequest(Incoming):
     resolution_text: str | None = Field(default=None, max_length=2000)
     after_attachment_id: str | None = None
     after_image_url: str | None = None
+    # A supervisor accepts a repair without the photos that the policy asks for, and says why.
+    proof_exception: Annotated[str, StringConstraints(strip_whitespace=True, min_length=5, max_length=500)] | None = None
+
+
+class BeforePhoto(Incoming):
+    attachment_id: str = Field(max_length=64)
 
 
 class DisputeRequest(Incoming):

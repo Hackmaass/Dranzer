@@ -40,6 +40,11 @@ def keep_details(repo: DatabaseRepository, photo_id: Any, photo: ProcessedImage)
             "taken_at": photo.taken_at.isoformat() if photo.taken_at else None, "place": photo.place})
 
 
+def forget_details(repo: DatabaseRepository, photo_id: Any) -> None:
+    if store.get(repo, DETAILS, str(photo_id)):
+        store.put(repo, DETAILS, str(photo_id), {})
+
+
 def _known(repo: DatabaseRepository, photo_id: str) -> dict[str, Any]:
     row = store.get(repo, DETAILS, photo_id)
     known = {name: value for name, value in (row["data"] if row else {}).items() if value}
@@ -72,8 +77,7 @@ def review_photo(repo: DatabaseRepository, case: dict[str, Any], photo_id: Any) 
         verdict, held, answer, found = "needs_review", "doubt", {}, {"matched": [], "suspicious": [], "uncertain": ["The photo could not be checked."]}
     store.put(repo, REVIEW, photo_id, {
         "at": clock.now(repo).isoformat(), "verdict": verdict, "held": held, "pair": answer.get("pair"), **found}, grievance_id=gid)
-    if store.get(repo, DETAILS, photo_id):
-        store.put(repo, DETAILS, photo_id, {})  # Used once, then gone.
+    forget_details(repo, photo_id)  # Used once, then gone.
     if verdict == "plausible":
         return False
     if held != "doubt":

@@ -99,7 +99,7 @@ NO_MATCH = 0.35
 # concept -> (latin alternatives matched as whole words, Devanagari stems matched at word start)
 _CONCEPTS: dict[str, tuple[str, str]] = {
     "road": (r"roads?|streets?(?!\s?-?\s?lights?)|highway|lanes?|sadak|rasta|raste|rastya\w*", "रस्त|सड़क|सडक|गल्ली|गली"),
-    "pothole": (r"holes?|pot\s?holes?|craters?|khadd\w*|gadd?he|gadda", "खड्ड|गड्ढ|गड्डे"),
+    "pothole": (r"holes?|pits|pot\s?holes?|craters?|khadd\w*|gadd?he|gadda", "खड्ड|गड्ढ|गड्डे"),
     "damage": (
         r"broken|broke|damag\w*|crack\w*|repairs?|uneven|loose|burst|collaps\w*|fix|come out|missing|rusted|maintenance"
         r"|tut\w*|toot\w*|phut\w*|kharab|ukhad\w*",
@@ -119,12 +119,12 @@ _CONCEPTS: dict[str, tuple[str, str]] = {
         r"dirty|brown|muddy|smell\w*|contaminat\w*|colou?r|worms?|yellow|polluted|foul|filthy|ganda|gandagi|ghan|badbu\w*",
         "गंद|घाण|दूषित|अस्वच्छ|पीला|पिवळ|बदबू|दुर्गंध|गढूळ",
     ),
-    "waste": (r"garbage|trash|waste|rubbish|litter|kachra|kachara|kooda|kuda", "घंटागाड|कचरागाड|कचर|कूड़|कूड"),
+    "waste": (r"garbage|trash|waste|rubbish|litter|kachra|kachara|kachr[ey]\w*|kooda|kude|kuda", "घंटागाड|कचरागाड|कचर|कचऱ|कूड़|कूड"),
     "uncollected": (
         r"not (?:been )?collected|picked up|pick up|did not visit|collection|not come|gadi|gaadi",
         "गाडी|गाड़ी|घंटागाडी|उचल|उठा",
     ),
-    "dump": (r"dump\w*|open plot|vacant|accumulat\w*|litter|throw\w*|heaps?|piles?|kachra (?:tak|phek)\w*|dhig", "फेंक|टाकत|प्लॉट|रिकाम|ढीग|ढेर"),
+    "dump": (r"dump\w*|open plot|vacant|accumulat\w*|litter|throw\w*|heaps?|piles?|kachra (?:tak|phek)\w*|dhig|dher", "फेंक|टाकत|प्लॉट|रिकाम|ढीग|ढेर"),
     "drain": (r"drains?|drainage|gutters?|sewage|sewers?|nala|nali|naali|gatar|manholes?", "नाले|नाला|नाली|नाल्य|गटार|गटर|सांडपाणी|मैनहोल"),
     "blocked": (r"block\w*|chok\w*|overflow\w*|clog\w*|stagnat\w*|coming up|open", "तुंब|जाम|साचल|साचत|भर गय|उघड"),
     "streetlight": (
@@ -358,6 +358,39 @@ def _normalise(text: str) -> str:
     return re.sub(r"\s+", " ", unicodedata.normalize("NFC", text or "")).strip().lower()
 
 
+# "Beside the school wall" says where the problem is, not what it is. Only for ordinary types: danger is always read in full.
+_LANDMARK = (
+    r"(?:bus\s?(?:stand|stop|depot|station|shelter)|(?:railway |train |police )?station|anganwadi|schools?|college|hospital|clinic|dispensary|phc"
+    r"|health cent(?:re|er)|market|bazaa?r|temple|mandir|masjid|mosque|gurudwara|(?:gram\s?)?panchayat|parks?|gardens?|playground|ration shop|fair price shop)"
+)
+_BUILT = r"(?: (?:wall|gate|building|compound|ground|premises|entrance|boundary|office|road|area|side))*"
+_LANDMARK_MIX = r"(?:bus\s?(?:stand|stop|depot)|station|school|shal[ae]|hospital|davakhan[ae]|market|bazaa?r|mandir|masjid|(?:gram\s?)?panchayat|park|garden|baget?|ration dukan[ae]?)"
+_LANDMARK_DEV = (
+    r"(?:बस ?स्थानक|बस ?स्ट[ॅैे]?[ंँ]?ड|बस ?स्टॉप|बस ?थांब|बस ?अड्ड|बस ?डेपो|रेल्वे स्थानक|रेलवे स्टेशन|स्टेशन|स्थानक|शाळ|शाले|स्कूल|विद्यालय|महाविद्यालय|कॉलेज|अंगणवाडी"
+    r"|दवाखान|रुग्णालय|अस्पताल|आरोग्य केंद्र|स्वास्थ्य केंद्र|बाजार|मार्केट|मंदिर|मशिद|मस्जिद|ग्राम ?पंचायत|पंचायत|पार्क|उद्यान|बाग|बागे|(?:रेशन|राशन) (?:की )?दुकान)"
+)
+_NEAR_DEV = r"(?:जवळ|समोर|मागे|शेजार|बाहेर|लगत|बाजूला|नजीक|पास|सामने|पीछे|बगल|बाहर|नजदीक|किनारे)"
+_NEAR = re.compile(
+    r"\b(?:near(?:by)?(?: to)?|beside|besides|next to|opposite(?: to)?|outside|behind|in front of|close to|adjacent to|across from|by|along|from|up to|towards|leading to) "
+    r"(?:(?:the )?(?:wall|gate|corner|boundary|entrance|side) of )?"
+    rf"(?:(?!and\b|but\b)\w+ ){{0,3}}?{_LANDMARK}\b{_BUILT}"
+    rf"|\b{_LANDMARK_MIX}(?: ?(?:chya|cha|chi|ke|ki|ka))?(?: (?:bhinti|diwar|gate|office)(?: ?(?:chya|ke))?)? ?(?:javal\w*|jawal\w*|samor\w*|mage|shejari|baher|paas|pass|samne|pichhe|peeche|bahar|bagal)\b"
+    + unicodedata.normalize("NFC", (
+        rf"|(?<![{_DEV}]){_LANDMARK_DEV}[{_DEV}]*{_NEAR_DEV}[{_DEV}]*"
+        rf"|(?<![{_DEV}]){_LANDMARK_DEV}[{_DEV}]* (?:(?:के|की|का) )?(?:[{_DEV}]+ (?:के |की )?)?[{_DEV}]*{_NEAR_DEV}[{_DEV}]*"
+    ))
+)
+# "At the bus stand" can be the place or the thing itself, so it is left out only when a problem remains.
+# Not "in the school" or "in the hospital": their toilets, roofs and water are the work of their own offices.
+_AT = re.compile(rf"\b(?:at|in|on) (?:the |our |a )?(?:bus\s?(?:stand|stop|depot|station)|(?:railway )?station|market|bazaa?r|temple|mandir)\b{_BUILT}")
+
+
+def _without_places(text: str) -> tuple[str, str]:
+    """The text without "near X", and also without "at X"."""
+    near = _NEAR.sub(" , ", _normalise(text))
+    return near, _AT.sub(" , ", near)
+
+
 def concepts_in(text: str) -> set[str]:
     norm = _normalise(text)
     return {name for name, (latin, dev) in _compiled().items() if latin.search(norm) or dev.search(norm)}
@@ -433,12 +466,15 @@ def suggest_route(text: str, categories: list[dict[str, Any]]) -> RouteSuggestio
     safety = screen_safety(text, categories)
     if safety:
         return safety
-    ranked = _best(concepts_in(text), _ROUTES, _master_ids(categories))
+    ids, (near, at) = _master_ids(categories), _without_places(text)
+    ranked = _best(concepts_in(at), _ROUTES, ids) or _best(concepts_in(near), _ROUTES, ids)
+    only_place = not ranked
+    ranked = ranked or _best(concepts_in(text), _ROUTES, ids)
     if not ranked:
         return RouteSuggestion(fallback_category_id(categories), NO_MATCH)
     score, category_id, signals = ranked[0]
     margin = score - (ranked[1][0] if len(ranked) > 1 else 0)
-    return RouteSuggestion(category_id, UNSURE, signals, clear=score >= 6 and margin >= 2)
+    return RouteSuggestion(category_id, UNSURE, signals, clear=score >= 6 and margin >= 2 and not only_place)
 
 
 # ---------------------------------------------------------------- signed intake draft

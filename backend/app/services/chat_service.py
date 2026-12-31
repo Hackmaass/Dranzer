@@ -1274,6 +1274,8 @@ class _Turn:
 
     def _answer_from_the_list(self, text: str, reading: Reading) -> None:
         """Which office, and how long may it take? Both only from the official list."""
+        mine = max(self._own_cases().values(), key=lambda c: str(c["created_at"]), default=None)
+        taluka = taluka_in(text) or (mine["broad_location_taluka"] if mine else "")
         offices = {d["department_id"]: d for d in self.repo.get_departments()}
         looking = start(lambda: which_office(self.cfg, text, list(offices.values())))
         if reading.category_id is None:
@@ -1288,15 +1290,22 @@ class _Turn:
             kind = None
         if sure < _SURE_OF_TOPIC:
             office = kind["responsible_department_id"] if kind else None
-        elif kind and office and kind["responsible_department_id"] != office:
+        elif kind and office and office not in (kind["responsible_department_id"], self._kind_at(kind, taluka)["responsible_department_id"]):
             kind = None
+        if kind and office:
+            kind = self._kind_at(kind, taluka)
+            office = kind["responsible_department_id"]
         if office not in offices:
             return self.say("dont_know")
         department = department_name(offices[office], self.language)
-        works = [kind] if kind else [c for c in self.categories if c["responsible_department_id"] == office]
+        works = [kind] if kind else [
+            c for c in policy_link.all_for_place(self.repo, self.categories, taluka) if c["responsible_department_id"] == office
+        ]
         days = sorted({int(c["sla_days"]) for c in works})
         if kind:
-            self.say("directory", service=service_name(kind, self.language), department=department, days=days[0])
+            self.parts.append(self._listed(kind, taluka))
+            if not taluka and policy_link.differs_by_place(self.repo, kind["category_id"]):
+                self.say("directory_elsewhere")
         elif days:
             to = {"mr": "ते", "hi": "से", "en": "to"}[self.language]
             span = f"{days[0]} {to} {days[-1]}" if len(days) > 1 else days[0]
@@ -1306,15 +1315,26 @@ class _Turn:
         waiting = self.draft and not self.draft["asks"] and self.step != "joke"
         ordinary = next((c for c in works if may_be_saved(text, c, self.categories)), None)
         if ordinary and not waiting and not self.open_draft and self.step != "fixed":
-            answer = self.parts[-1]
+            answer = self._listed(kind, taluka) if kind else self.parts[-1]
             draft = self._start_draft()
-            mine = max(self._own_cases().values(), key=lambda c: str(c["created_at"]), default=None)
             draft.update(
                 words=[text],
-                taluka=taluka_in(text) or (mine["broad_location_taluka"] if mine else ""),
-                asks={"answer": answer, "category_id": ordinary["category_id"], "office": offices[office]["department_name"]},
+                taluka=taluka,
+                asks={"answer": answer, "category_id": ordinary["category_id"], "office": offices[office]["department_name"],
+                      "about": kind["category_id"] if kind else ""},
             )
             self._offer_to_save()
+
+    def _kind_at(self, kind: dict[str, Any], taluka: str) -> dict[str, Any]:
+        return policy_link.for_place(self.repo, kind, taluka)
+
+    def _listed(self, kind: dict[str, Any], taluka: str) -> str:
+        """Office and time limit of this work. The taluka is named where it has a rule of its own."""
+        service = service_name(kind, self.language)
+        if policy_link.differs_by_place(self.repo, kind["category_id"], taluka):
+            service = f"{service} ({taluka_name(taluka, self.language)})"
+        department = self.repo.get_department(kind["responsible_department_id"]) or {}
+        return chat_words.pick("directory", self.language, [], service=service, department=department_name(department, self.language), days=kind["sla_days"])
 
     def _offer_to_save(self) -> None:
         self.step = "save"
@@ -1611,6 +1631,10 @@ class _Turn:
     def _save_answer(self, key: tuple[str, str]) -> dict[str, Any]:
         """The question and the answer that the person has just heard, as a case that is already answered."""
         draft, asks = self.draft, self.draft["asks"]
+        if asks.get("about") and policy_link.differs_by_place(self.repo, asks["about"], draft["taluka"]):
+            # The taluka came after the answer, and it has a rule of its own.
+            kind = self._kind_at(self.repo.get_category(asks["about"]), draft["taluka"])
+            asks = {**asks, "answer": self._listed(kind, draft["taluka"]), "office": kind["responsible_department"]}
         request = GrievanceSubmitRequest(
             raw_complaint_text=draft["words"][0],
             english_complaint_text=f"Only a question: which office does this, and how long may it take? Answered: {asks['office']}.",

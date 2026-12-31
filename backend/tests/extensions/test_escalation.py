@@ -133,10 +133,10 @@ def test_too_many_disputes_ask_for_a_person(client, citizen_headers, officer_hea
     story = timeline(client, officer_headers, gid)
     assert story["level"] == 2 and story["needs_person"]
     resolve(client, officer_headers, gid)
-    refused = dispute(client, citizen_headers, gid, "Broken again")
-    assert refused.status_code == 409 and "person" in refused.json()["detail"]
+    assert dispute(client, citizen_headers, gid, "Broken again").status_code == 200
+    assert repo.get_grievance(gid)["status"] == "Disputed"
     story = timeline(client, officer_headers, gid)
-    assert sum(item["kind"] == "needs_person" for item in story["items"]) == 2, "the refused dispute is not lost"
+    assert sum(item["kind"] == "needs_person" for item in story["items"]) == 2, "the sixth dispute asks again"
 
 
 def test_the_new_owner_is_told(client, citizen_headers, officer_headers, login, repo, ticket):

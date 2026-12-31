@@ -70,7 +70,7 @@ def file_by_whatsapp(client, text=PROBLEM, phone=PHONE):
             break
         reply = write(client, f"{phone}-{n}", "I don't know", phone)
     reply = write(client, f"{phone}-yes", number_of(reply, "Yes, register it"), phone)
-    return re.search(r"GRV-[\d-]+", reply)[0], reply
+    return re.search(r"GRV-[\dA-Z-]+", reply)[0], reply
 
 
 def outbox(client, **body):

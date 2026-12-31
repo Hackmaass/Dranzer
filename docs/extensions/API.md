@@ -126,8 +126,10 @@ object. A protected case shows no words.
 ## Changed answers of old routes
 - `GET /api/categories` and `GET /api/departments` give the active version. The number of types and departments changes, so do not write IDs or numbers into the app.
 - A new complaint may carry `"details": {"landmark": "..."}`, the answers to the questions of extension 1. It is optional: what is missing is asked in the chat.
-- With `evidence_mode` "before_after" the "Resolved" of a case needs a photo of the repair.
+- With `evidence_mode` "before_after" the "Resolved" of a case needs a photo from before and one of the repair, else **409**. If the citizen sent
+  none, the office adds it: `POST /api/grievances/{case}/before-photo` or `POST /api/field/cases/{case}/before-photo` with `{"attachment_id": "..."}`.
+  A supervisor may send `"proof_exception": "why"` with the status instead. It stands in the history of the case.
 - `PATCH /api/grievances/{case}/status` with "Resolved" gives **409** while a required task is open.
 - A doubtful or unclear photo with "Resolved" gives 200, but `status` is `In Review`: the photo is kept and a supervisor has to
   look. Show the `status` of the answer, not the one that was sent. A second try without a new photo gives 409 when the photo is in doubt. A supervisor may resolve it.
-- After five disputes the next one is refused, and the citizen reads that a person has been asked to look.
+- A dispute always reopens the same case. From the fifth one on, a person is asked to look each time.

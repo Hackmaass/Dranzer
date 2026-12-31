@@ -9,7 +9,7 @@ const KEPT = "takrarsathi_field_language";
 const WORDS: Record<Language, Record<string, string>> = {
   mr: {
     title: "माझं काम", empty: "आता कुठलंही काम नाही.", failed: "काम दिसत नाही. इंटरनेट बघा.", again: "पुन्हा बघा",
-    start: "काम सुरू करतो", done: "काम झालं", what: "काय केलं ते थोडक्यात लिहा", photo: "कामाचा फोटो जोडा", photoReady: "फोटो जोडला. बदला",
+    start: "काम सुरू करतो", done: "काम झालं", what: "काय केलं ते थोडक्यात लिहा", photo: "कामाचा फोटो जोडा", photoFirst: "कामाआधीचा फोटो काढा", photoReady: "फोटो जोडला. बदला",
     send: "ऑफिसला कळवा", back: "मागे", due: "शेवटची तारीख", late: "उशीर झाला आहे", urgent: "तातडीचं", order: "ऑफिसची सूचना",
     citizen: "नागरिकाने सांगितलं", waiting: "तुम्ही काम झालं असं कळवलं. आता ऑफिस तपासेल.", going: "काम सुरू आहे",
     private: "ही खाजगी तक्रार आहे. याबद्दल बाहेर कोणाशीही बोलू नका.", out: "बाहेर पडा", place: "ठिकाण", wait: "थांबा…",
@@ -18,7 +18,7 @@ const WORDS: Record<Language, Record<string, string>> = {
   },
   hi: {
     title: "मेरा काम", empty: "अभी कोई काम नहीं है।", failed: "काम नहीं दिख रहा। इंटरनेट देखिए।", again: "फिर से देखें",
-    start: "काम शुरू कर रहा हूँ", done: "काम हो गया", what: "क्या किया, थोड़े में लिखिए", photo: "काम की फ़ोटो जोड़ें", photoReady: "फ़ोटो जुड़ गई। बदलें",
+    start: "काम शुरू कर रहा हूँ", done: "काम हो गया", what: "क्या किया, थोड़े में लिखिए", photo: "काम की फ़ोटो जोड़ें", photoFirst: "काम से पहले की फ़ोटो लें", photoReady: "फ़ोटो जुड़ गई। बदलें",
     send: "दफ़्तर को बताएँ", back: "पीछे", due: "आख़िरी तारीख", late: "देर हो गई है", urgent: "ज़रूरी", order: "दफ़्तर की सूचना",
     citizen: "नागरिक ने बताया", waiting: "आपने बताया कि काम हो गया। अब दफ़्तर जाँच करेगा।", going: "काम चल रहा है",
     private: "यह निजी शिकायत है। इसके बारे में बाहर किसी से बात न करें।", out: "बाहर निकलें", place: "जगह", wait: "रुकिए…",
@@ -27,7 +27,7 @@ const WORDS: Record<Language, Record<string, string>> = {
   },
   en: {
     title: "My work", empty: "There is no work for you now.", failed: "Your work could not be loaded. Check the internet.", again: "Try again",
-    start: "I am starting", done: "The work is done", what: "Write shortly what you did", photo: "Add a photo of the work", photoReady: "Photo added. Change it",
+    start: "I am starting", done: "The work is done", what: "Write shortly what you did", photo: "Add a photo of the work", photoFirst: "Take a photo before the work", photoReady: "Photo added. Change it",
     send: "Tell the office", back: "Back", due: "Last day", late: "This is late", urgent: "Urgent", order: "Order from the office",
     citizen: "The citizen said", waiting: "You said that the work is done. The office checks it now.", going: "Work has started",
     private: "This is a private complaint. Do not talk about it with anybody outside.", out: "Log out", place: "Place", wait: "Please wait…",
@@ -167,6 +167,11 @@ function Work({
     const file = event.target.files?.[0];
     if (file) void act(async () => setPhoto((await api.uploadMedia(token, file, false)).attachment_id));
   };
+  const addPhotoBefore = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (file)
+      void act(async () => onChanged(await api.addMyBeforePhoto(token, work.grievance_id, language, (await api.uploadMedia(token, file, false)).attachment_id)));
+  };
   const report = (event: FormEvent) => {
     event.preventDefault();
     void act(async () => {
@@ -246,6 +251,12 @@ function Work({
           </form>
         ) : (
           <>
+            {!work.photo && !work.private && (
+              <label className="btn relative w-full focus-within:outline-2 focus-within:outline-brand-600">
+                {busy ? words.wait : words.photoFirst}
+                <input type="file" accept="image/*" className="absolute inset-0 opacity-0" disabled={busy} onChange={addPhotoBefore} />
+              </label>
+            )}
             {work.state === "given" && (
               <button
                 type="button"

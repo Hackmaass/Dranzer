@@ -38,8 +38,8 @@ def _make_case(repo, *, category_id="C001", status="Resolved", dispute_count=0, 
     )
 
 
-def test_dispute_limit_caps_reopens_but_allows_idempotent_retry(repo):
-    assert case_lifecycle.MAX_DISPUTES == 5
+def test_a_dispute_always_reopens_and_a_retry_counts_once(repo):
+    assert case_lifecycle.PERSON_AFTER == 5
 
     # Dispute #5 on a Resolved case succeeds.
     case = _make_case(repo, status="Resolved", dispute_count=4)
@@ -52,12 +52,17 @@ def test_dispute_limit_caps_reopens_but_allows_idempotent_retry(repo):
     retried = reopen_for_citizen(repo, reopened, who="ANON-1", action="CITIZEN_DISPUTED", reason="Still leaking")
     assert retried["dispute_count"] == 5
 
-    # A 6th dispute is refused so a case cannot be reopened forever.
-    with pytest.raises(LifecycleError, match="5"):
+    # It is open already, so another reason has nothing to reopen.
+    with pytest.raises(LifecycleError, match="open again already"):
         reopen_for_citizen(repo, reopened, who="ANON-1", action="CITIZEN_DISPUTED", reason="Reopening again")
 
+    # After the next repair the citizen can say no again, as often as it is not fixed.
+    fixed = repo.update_grievance(case["grievance_id"], {"status": "Resolved"})
+    again = reopen_for_citizen(repo, fixed, who="ANON-1", action="CITIZEN_DISPUTED", reason="Reopening again")
+    assert (again["status"], again["dispute_count"]) == ("Disputed", 6)
 
-def test_dispute_endpoint_returns_409_when_limit_reached(client, citizen_headers, settings, repo):
+
+def test_the_sixth_dispute_reopens_the_same_case(client, citizen_headers, settings, repo):
     text = "Large pothole on the road near Vazirabad."
     created = _submit(
         client,
@@ -72,10 +77,10 @@ def test_dispute_endpoint_returns_409_when_limit_reached(client, citizen_headers
     resp = client.post(
         f"/api/grievances/{gid}/dispute",
         headers=citizen_headers,
-        json={"action": "dispute", "reason": "One more dispute past the limit"},
+        json={"action": "dispute", "reason": "It is still not fixed"},
     )
-    assert resp.status_code == 409
-    assert "5" in resp.json()["detail"]
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["grievance_id"] == gid and repo.get_grievance(gid)["status"] == "Disputed"
 
 
 def test_update_call_handles_missing_category_and_dedupe_race(repo, settings, monkeypatch):

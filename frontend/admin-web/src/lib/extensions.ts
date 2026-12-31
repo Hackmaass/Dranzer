@@ -71,6 +71,7 @@ export interface CaseRules {
   due_at: string;
   protected: boolean;
   human_review: boolean;
+  evidence_mode: "before_after" | "officer_note" | null;
   missing: Record<string, { question: string; why: string }>;
   answers: Record<string, unknown>;
   steps: Array<{
@@ -198,6 +199,8 @@ export interface RecurringPlace {
   incident_count: number;
   report_count: number;
   incidents: Cited[][];
+  /** Told while the damage was still open, so they start no new incident. */
+  unclear: Cited[];
   related: Cited[];
   cause: string;
   against: string;

@@ -93,6 +93,7 @@ export function CaseDetailPage({
   const [writing, setWriting] = useState(false);
   const [otherStatus, setOtherStatus] = useState("");
   const [photoId, setPhotoId] = useState<string | null>(null);
+  const [exception, setException] = useState("");
   const [deptId, setDeptId] = useState("");
   const [officer, setOfficer] = useState("");
   const [newCategory, setNewCategory] = useState("");
@@ -234,6 +235,7 @@ export function CaseDetailPage({
           status,
           resolution_text: answer.trim() || undefined,
           after_attachment_id: photoId || undefined,
+          proof_exception: (status === "Resolved" && exception.trim()) || undefined,
         }),
       // A doubtful photo holds the case back, and the citizen is told nothing yet.
       (updated) => (status === "Resolved" && updated.status !== "Resolved" ? "Not marked as fixed yet: the photo is in doubt and has to be checked." : done)
@@ -243,6 +245,7 @@ export function CaseDetailPage({
       setAnswer("");
       setWriting(false);
       setPhotoId(null);
+      setException("");
       setOtherStatus("");
     }
   };
@@ -293,6 +296,15 @@ export function CaseDetailPage({
     } finally {
       setBusy(false);
     }
+  };
+
+  const addBeforePhoto = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    void run(
+      async () => api.addBeforePhoto(token, g.grievance_id, (await api.uploadMedia(token, file, g.identity_hiding)).attachment_id),
+      "The photo from before the repair was added."
+    );
   };
 
   const field = g.field;
@@ -427,7 +439,7 @@ export function CaseDetailPage({
                         className="h-56 w-full rounded-lg object-cover"
                       />
                       <figcaption className="mt-2 text-sm text-slate-600">
-                        {kind === "before" ? "From the citizen" : "After the repair"}
+                        {kind === "before" ? "Before the repair" : "After the repair"}
                       </figcaption>
                     </figure>
                   ) : null
@@ -704,6 +716,26 @@ export function CaseDetailPage({
                   onChange={(e) => setAnswer(e.target.value)}
                   aria-describedby={formError ? "case-error" : undefined}
                 />
+              </div>
+            )}
+            {more.photosAsked && (!g.image_url || (step.needsAnswer && !photoId && !g.after_image_url)) && (
+              <div className="space-y-2 text-sm">
+                <p>
+                  The rules ask for a photo before and after this repair.
+                  {!g.image_url && " There is none from before it."}
+                </p>
+                {!g.image_url && !g.identity_hiding && (
+                  <label className="btn relative min-h-11 focus-within:outline-2 focus-within:outline-brand-600">
+                    Add a photo from before
+                    <input type="file" accept="image/*" aria-label="Photo from before the repair" className="absolute inset-0 opacity-0" disabled={busy} onChange={addBeforePhoto} />
+                  </label>
+                )}
+                {step.needsAnswer && may("supervise") && (
+                  <div>
+                    <label htmlFor="case-exception" className="label">Or accept it without the photos, because</label>
+                    <input id="case-exception" className="field" minLength={5} maxLength={500} value={exception} onChange={(e) => setException(e.target.value)} />
+                  </div>
+                )}
               </div>
             )}
                   <div className="act-buttons">

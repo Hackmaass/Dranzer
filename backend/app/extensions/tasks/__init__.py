@@ -13,7 +13,7 @@ from typing import Any
 
 from app.config import Settings
 from app.db import DatabaseRepository
-from app.extensions import clock, escalation, store
+from app.extensions import clock, escalation, policy_link, store
 from app.extensions.hooks import on
 from app.services.audit_service import record_audit_event
 from app.services.event_bus import get_event_bus
@@ -120,8 +120,10 @@ def propose(text: str) -> list[dict[str, Any]]:
     return from_template("burst_pipe", kinds) if len(kinds) > 1 else []
 
 
-def _built(repo: DatabaseRepository, wanted: list[dict[str, Any]], old: list[dict[str, Any]], now: datetime) -> list[dict[str, Any]]:
-    """Owner, days and deadline of each task. A task that waits gets its days after the ones before it."""
+def _built(
+    repo: DatabaseRepository, wanted: list[dict[str, Any]], old: list[dict[str, Any]], now: datetime, taluka: str | None
+) -> list[dict[str, Any]]:
+    """Owner, days and deadline of each task, by the rules of this taluka. A task that waits gets its days after the ones before it."""
     check_order(wanted, [task["task_id"] for task in old])
     if len(wanted) + len(old) > MOST_TASKS:
         raise TaskError(f"A case has at most {MOST_TASKS} tasks.", 422)
@@ -132,6 +134,7 @@ def _built(repo: DatabaseRepository, wanted: list[dict[str, Any]], old: list[dic
             if item["task_id"] in made or any(name not in due for name in item["waits_for"]):
                 continue
             category = repo.get_category(item.get("category_id") or "") or {}
+            category = policy_link.for_place(repo, category, taluka) if category else {}
             department_id = item.get("department_id") or category.get("responsible_department_id")
             if not department_id or not repo.get_department(department_id):
                 raise TaskError(f"Task {item['task_id']} needs a department that exists.", 422)
@@ -182,7 +185,7 @@ def confirm(repo: DatabaseRepository, grievance_id: str, wanted: list[dict[str, 
 
         def edit(plan: dict[str, Any]) -> dict[str, Any]:
             old = plan["tasks"] if plan["state"] == "confirmed" else []
-            tasks = [*old, *_built(repo, wanted, old, now)]
+            tasks = [*old, *_built(repo, wanted, old, now, case["broad_location_taluka"])]
             _free(tasks, now)
             return {"state": "confirmed", "tasks": tasks, "confirmed_by": who, "confirmed_at": now.isoformat()}
 

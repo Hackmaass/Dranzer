@@ -12,8 +12,8 @@ from app.config import Settings, get_settings
 from app.db import DatabaseRepository, get_repo
 from app.extensions import clock
 from app.extensions.join import review_photo
-from app.routers.grievances import CHANGED, after_photo, as_read
-from app.schemas import FieldCase, FieldDone, FieldWorkerRequest, OfficerCaseOut
+from app.routers.grievances import CHANGED, add_before_photo, after_photo, as_read
+from app.schemas import BeforePhoto, FieldCase, FieldDone, FieldWorkerRequest, OfficerCaseOut
 from app.security import AuthenticatedUser, require_field_worker, require_officer, scrub_pii
 from app.services.access import officer_case, require_may
 from app.services.audit_service import record_audit_event
@@ -146,6 +146,18 @@ def start_work(
             action="FIELD_STARTED", summary="Went to do the work.", message=f"{worker.display_name} started {grievance_id}.",
         )
     return for_worker(repo, case, language, clock.now(repo))
+
+
+@router.post("/field/cases/{grievance_id}/before-photo", response_model=FieldCase)
+def photo_before_the_work(
+    grievance_id: str,
+    body: BeforePhoto,
+    language: Language = "mr",
+    worker: AuthenticatedUser = Depends(require_field_worker),
+    repo: DatabaseRepository = Depends(get_repo),
+) -> dict:
+    case = _my_case(repo, grievance_id, worker)
+    return for_worker(repo, add_before_photo(repo, case, body.attachment_id, worker, language), language, clock.now(repo))
 
 
 @router.post("/field/cases/{grievance_id}/done", response_model=FieldCase)

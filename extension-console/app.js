@@ -1560,7 +1560,7 @@
       must(gid === first.grievance_id && mine.filter(function (c) { return c.broad_location_locality === place; }).length === 1,
         "Connected again and sent again: one saved case, " + gid + ".");
       must((await outbox.list()).every(function (row) { return row.message_id !== id; }), "The report is deleted from the device.");
-      await setStatus(gid, { status: "Resolved", resolution_text: "Garbage collected" });
+      await setStatus(gid, { status: "Resolved", resolution_text: "Garbage collected", proof_exception: "Demo check without photos" });
       await advance(25);
       await advance(48);
       await advance(24 * 30);
@@ -1578,7 +1578,7 @@
     },
     7: async function (must, host) {
       var gid = (await fileCase("Large pothole on the road", "C001", "Station Road")).grievance_id;
-      await setStatus(gid, { status: "Resolved", resolution_text: "Hole filled" });
+      await setStatus(gid, { status: "Resolved", resolution_text: "Hole filled", proof_exception: "Demo check without photos" });
       await post("/api/grievances/" + gid + "/dispute", { action: "dispute", reason: "Still there" }, await citizenHeaders());
       must(true, gid + " was resolved, and the citizen says no.");
       await advance(25);

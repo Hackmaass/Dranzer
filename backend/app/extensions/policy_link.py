@@ -17,6 +17,10 @@ SUPERVISOR_HOURS, SENIOR_HOURS = policy_rules.DEFAULT_HOURS
 ACTIVE, SNAPSHOT = "policy_active", "policy_snapshot"
 NOW = "now"
 LOCAL_REVIEW = "LOCAL_RULE_REVIEW"
+NO_BEFORE = (
+    "The active policy asks for a photo before and after this repair, and there is no photo from before it. "
+    "Add one, or a supervisor accepts the repair without it and gives a reason."
+)
 _seen: dict[str, Snapshot] = {}  # By the fingerprint of the content, so an entry can never be out of date.
 
 
@@ -50,7 +54,21 @@ def active(repo: DatabaseRepository) -> Snapshot | None:
 
 def for_place(repo: DatabaseRepository, category: dict[str, Any], taluka: str | None) -> dict[str, Any]:
     """The row of the category master with the department, days and review of this taluka."""
+    return all_for_place(repo, [category], taluka)[0]
+
+
+def all_for_place(repo: DatabaseRepository, categories: list[dict[str, Any]], taluka: str | None) -> list[dict[str, Any]]:
     snapshot = active(repo)
+    return [_at_place(snapshot, category, taluka) for category in categories]
+
+
+def differs_by_place(repo: DatabaseRepository, category_id: str, taluka: str | None = None) -> bool:
+    """Has this taluka a rule of its own for this type? Without ``taluka``: has any?"""
+    rules = (active(repo) or {}).get("rules", {})
+    return f"{category_id}|{taluka}" in rules if taluka is not None else any(key.startswith(f"{category_id}|") for key in rules)
+
+
+def _at_place(snapshot: Snapshot | None, category: dict[str, Any], taluka: str | None) -> dict[str, Any]:
     rules = policy_rules.effective(snapshot, category["category_id"], taluka) if snapshot else None
     if not rules:
         return category
@@ -88,16 +106,18 @@ def rules_for(repo: DatabaseRepository, case: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def lacks_proof(repo: DatabaseRepository, grievance_id: str) -> str | None:
-    """Extension 4 with ``evidence_mode``. ``before_after`` asks for a photo of this repair. ``officer_note`` asks for the
-    work note, which every report of finished work must have already."""
+def lacks_proof(repo: DatabaseRepository, grievance_id: str, *, new_photo: bool = False) -> str | None:
+    """Extension 4 with ``evidence_mode``. ``before_after`` asks for both photos. ``officer_note`` asks for the work note,
+    which every report of finished work must have already. ``new_photo``: a photo of the repair comes with this report."""
     if not active(repo):
         return None
     case = repo.get_grievance(grievance_id)
     if not case or rules_for(repo, case)["evidence_mode"] != "before_after":
         return None
-    photo = repo.get_grievance_media_attachment(grievance_id, "after")
+    if not repo.get_grievance_media_attachment(grievance_id, "before"):
+        return NO_BEFORE
+    photo = None if new_photo else repo.get_grievance_media_attachment(grievance_id, "after")
     last = case.get("resolved_at") if case.get("dispute_count") else None  # A photo from before the dispute proves nothing now.
-    if photo and (not last or str(photo["created_at"]) > str(last)):
+    if new_photo or photo and (not last or str(photo["created_at"]) > str(last)):
         return None
     return "The active policy asks for a photo before and after this repair. Send a photo of the finished work."

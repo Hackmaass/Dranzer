@@ -22,6 +22,7 @@ from app.extensions import clock, hooks, join, policy, policy_link, security, ta
 from app.extensions.escalation import for_citizen
 from app.schemas import (
     AssignUpdateRequest,
+    BeforePhoto,
     CategoryCorrectionRequest,
     CitizenNotifyRequest,
     DisputeRequest,
@@ -285,6 +286,8 @@ def create_intake_draft(
         hide_identity=hide_identity,
     )
 
+    cat = policy_link.for_place(repo, cat, geo.taluka)  # What the citizen is told is what filing will do.
+
     missing = list(analysis.get("missing_details") or [])
     if not geo.taluka and "Taluka" not in missing:
         missing.append("Taluka")
@@ -335,6 +338,7 @@ def create_intake_draft(
             cat["sensitive"]
             or cat["identity_hiding"]
             or not cat["auto_resolution_allowed"]
+            or cat.get("local_review")
             or conf_score < cfg.auto_resolve_confidence_threshold
             or reading.danger
             or alleges_corruption(f"{transcript}\n{english}")
@@ -955,6 +959,53 @@ def after_photo(
         raise
 
 
+def add_before_photo(
+    repo: DatabaseRepository, case: dict[str, Any], attachment_id: str, user: AuthenticatedUser, language: str = "en",
+) -> dict[str, Any]:
+    """The office photographs the damage before the work, because the citizen sent no photo. The first photo stays."""
+    grievance_id = case["grievance_id"]
+    if case["status"] in FIXED_STATUSES | {"Closed"}:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This work is finished.")
+    if repo.get_grievance_media_attachment(grievance_id, "before"):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="There is a photo from before the repair already.")
+    claimed = resolve_owned_attachment(repo, attachment_id, user, claim=True)
+    try:
+        photo = repo.read_attachment_bytes(claimed["storage_backend"], claimed["object_key"])
+        if photo is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="The uploaded photo could not be read.")
+        if where := seen_before(repo, case, photo):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=TAKE_A_NEW_ONE[language] + (f" {where}" if language == "en" else ""))
+        with repo.transaction():
+            updated = repo.update_grievance(
+                grievance_id, {"image_url": f"/api/grievances/{grievance_id}/media/before"},
+                only_if={"status": case["status"], "image_url": case.get("image_url")},
+            )
+            if not updated or not repo.finalize_media_attachment(claimed["attachment_id"], grievance_id=grievance_id, media_kind="before"):
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=CHANGED)
+            join.forget_details(repo, claimed["attachment_id"])
+            record_audit_event(
+                repo, grievance_id=grievance_id, actor="HUMAN_OFFICER", agent_or_user_name=user.signature, action="BEFORE_PHOTO_ADDED",
+                policy_rule_applied="OFFICER_WORKFLOW", decision_summary="The office added the photo from before the repair. The citizen had sent none.",
+            )
+    except Exception:
+        repo.release_media_attachment_claim(claimed["attachment_id"])
+        raise
+    get_event_bus().publish_grievance_event("grievance_updated", updated, f"A photo from before the repair was added to {grievance_id}.")
+    return repo.get_grievance(grievance_id) or updated
+
+
+@router.post("/{grievance_id}/before-photo", response_model=OfficerCaseOut)
+def send_before_photo(
+    grievance_id: str,
+    body: BeforePhoto,
+    officer: AuthenticatedUser = Depends(require_officer),
+    repo: DatabaseRepository = Depends(get_repo),
+) -> dict:
+    case = officer_case(repo, grievance_id, officer)
+    require_may(officer, "start")
+    return for_office(repo, [add_before_photo(repo, case, body.attachment_id, officer)], officer.scope)[0]
+
+
 @router.patch("/{grievance_id}/status", response_model=OfficerCaseOut)
 def update_grievance_status(
     grievance_id: str,
@@ -995,6 +1046,12 @@ def update_grievance_status(
         )
 
     supervisor = officer.may("supervise")
+    if body.proof_exception:
+        require_may(officer, "supervise")
+    lacks = policy_link.lacks_proof(repo, grievance_id, new_photo=bool(body.after_attachment_id)) if body.status == "Resolved" else None
+    if lacks and not body.proof_exception:
+        # Before the photo is claimed: it can be sent again together with what is missing.
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=tasks.refusal(repo, grievance_id) or lacks)
     with after_photo(repo, cfg, existing, body.after_attachment_id, officer) as (photo_id, photo):
         doubt = join.review_photo(repo, existing, photo_id) and not supervisor
         with repo.transaction():
@@ -1012,6 +1069,12 @@ def update_grievance_status(
             )
             if not updated:
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=CHANGED)
+            if lacks:
+                record_audit_event(
+                    repo, grievance_id=grievance_id, actor="HUMAN_OFFICER", agent_or_user_name=officer.signature,
+                    action="PROOF_EXCEPTION", policy_rule_applied="POLICY_EVIDENCE_EXCEPTION",
+                    decision_summary=f"Accepted without the full photo proof. Reason: {scrub_pii(body.proof_exception)}",
+                )
             after_officer_change(repo, cfg, updated, who=officer.signature, note=note)
     if photo_id and updated["status"] == "Resolved":
         case_officer.wake(repo, cfg, grievance_id, case_officer.PHOTO)

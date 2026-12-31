@@ -14,6 +14,7 @@ from app.agents.graph import run_grievance_pipeline
 from app.agents import case_officer
 from app.config import Settings, get_settings
 from app.db import DatabaseRepository, get_repo
+from app.extensions import policy_link
 from app.extensions.sweep import run_checks
 from app.schemas import (
     CommandAssistantRequest,
@@ -846,7 +847,7 @@ def run_mandatory_demo_scenarios(
                 "official_answer": official_answer(
                     raw_text=item["raw_complaint_text"],
                     english_text=item["english_complaint_text"],
-                    category=repo.get_category(item["category_id"]),
+                    category=policy_link.for_place(repo, repo.get_category(item["category_id"]), item["taluka"]),
                     categories=repo.get_categories(),
                     departments=repo.get_departments(),
                     language=item["original_language"],

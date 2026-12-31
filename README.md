@@ -802,7 +802,7 @@ tests/           Shared browser tools and the demo recorder
   checked on a real phone.
 - Personal details are removed from text only. A voice recording or photo reaches the AI services with everything that
   can be heard or seen in it, and the name of a third person in free text is not always redacted.
-- A citizen can say "not fixed" at most five times for one case.
+- A citizen can always say "not fixed", and the same case opens again. From the fifth time on, a person is asked to step in each time.
 - The backend runs as one process on one server.
 
 The full list, with the test behind each finished item, is in [docs/BACKEND_STATUS.md](docs/BACKEND_STATUS.md).

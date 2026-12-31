@@ -18,10 +18,15 @@ from app.services.media_service import decode_audio_payload
 _PATIENCE, _SECONDS = 1.2, 6.0
 
 
+# They stand in every sentence, so sharing one says nothing about the problem or the place.
+_SMALL_WORDS = frozenset("a an the and or of on in at to for from with by is are was were be been has have had it its this that there".split())
+
+
 def _deterministic_fallback_embedding(text: str, dims: int = 768) -> list[float]:
     """Generate a deterministic unit vector for offline tests without a Gemini key."""
     vec = [0.0] * dims
-    tokens = [t for t in (text or "grievance").lower().split() if t]
+    words = (text or "grievance").lower().split()
+    tokens = [t for t in words if t not in _SMALL_WORDS] or words
     if not tokens:
         tokens = ["grievance"]
     for tok in tokens:
