@@ -11,6 +11,20 @@
 </p>
 
 <p align="center">
+  <a href="#the-seven-extensions"><img alt="Extensions: 7 of 7" src="https://img.shields.io/badge/extensions-7_of_7-F0B429" /></a>
+  <a href="02_Documentation/README.md#tests-and-measurements"><img alt="Backend tests: 2,180 passed" src="https://img.shields.io/badge/backend_tests-2%2C180_passed-17663A" /></a>
+  <a href="02_Documentation/README.md#run-it-on-your-computer"><img alt="Runs without keys" src="https://img.shields.io/badge/runs-without_any_key-14110D" /></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-14110D" /></a>
+</p>
+
+<p align="center">
+  <a href="https://www.takraarsathi.in"><b>Citizen website</b></a> ·
+  <a href="https://www.takraarsathi.in/officer/"><b>Officer dashboard</b></a> ·
+  <a href="https://expo.dev/accounts/atharvchaskar333s-team/projects/nivaran-citizen/builds/e0b8c271-1605-4ac3-8da8-ca4f764cb381"><b>Android app</b></a> ·
+  <a href="02_Documentation/README.md#public-decision-traces"><b>Public Langfuse traces</b></a>
+</p>
+
+<p align="center">
   <a href="#product-tour">Product tour</a> ·
   <a href="#features">Features</a> ·
   <a href="#the-seven-extensions">Seven extensions</a> ·
