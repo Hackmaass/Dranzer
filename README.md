@@ -18,6 +18,7 @@
 </p>
 
 <p align="center">
+  <a href="https://drive.google.com/drive/folders/1VeO-KWI28aDdAUIcjLe4rdu7GzXWJweP?usp=sharing"><b>Demo video</b></a> ·
   <a href="https://www.takraarsathi.in"><b>Citizen website</b></a> ·
   <a href="https://www.takraarsathi.in/officer/"><b>Officer dashboard</b></a> ·
   <a href="https://expo.dev/accounts/atharvchaskar333s-team/projects/nivaran-citizen/builds/e0b8c271-1605-4ac3-8da8-ca4f764cb381"><b>Android app</b></a> ·
@@ -51,6 +52,7 @@ made-up data: 30 kinds of problems, 20 departments, 16 talukas and 800 past comp
 
 | Part | Address | Sign in |
 |---|---|---|
+| Demo video | [Google Drive folder](https://drive.google.com/drive/folders/1VeO-KWI28aDdAUIcjLe4rdu7GzXWJweP?usp=sharing) | Open |
 | Citizen website | [www.takraarsathi.in](https://www.takraarsathi.in) | A phone code, or **Continue without a number** |
 | Officer dashboard | [www.takraarsathi.in/officer/](https://www.takraarsathi.in/officer/) | An own name and password. The team gives them to judges |
 | Android app | [Install page](https://expo.dev/accounts/atharvchaskar333s-team/projects/nivaran-citizen/builds/e0b8c271-1605-4ac3-8da8-ca4f764cb381) · [APK file](https://expo.dev/artifacts/eas/FvECEFNcjyOM4kwz9FUmgF6bqufcwOZoCp4CKJCDmwE.apk) · [QR code](02_Documentation/README.md#android-app) | Same as the website |
@@ -303,7 +305,7 @@ All seven extensions are complete. What is open, or needs outside credentials:
 |---|---|
 | [01_Source_Code](01_Source_Code) | [Frontend](01_Source_Code/Frontend), [Backend](01_Source_Code/Backend), [Database](01_Source_Code/Database) and [Other_Files](01_Source_Code/Other_Files): data, WhatsApp gateway, containers, start script |
 | [02_Documentation](02_Documentation) | Technical README, project overview, architecture diagram, all guides |
-| [03_Demo](03_Demo) | Screenshots of both apps and of each extension |
+| [03_Demo](03_Demo) | [Demo video](https://drive.google.com/drive/folders/1VeO-KWI28aDdAUIcjLe4rdu7GzXWJweP?usp=sharing), screenshots of both apps and of each extension |
 | [04_Test_Cases](04_Test_Cases) | Test cases and sample data |
 | [05_Presentation](05_Presentation) | Slides |
 | [06_Setup_Instructions](06_Setup_Instructions) | Installation, Python packages, environment variables |
@@ -312,6 +314,7 @@ All seven extensions are complete. What is open, or needs outside credentials:
 
 | Document | What it is for |
 |---|---|
+| [Demo video](https://drive.google.com/drive/folders/1VeO-KWI28aDdAUIcjLe4rdu7GzXWJweP?usp=sharing) | The product on video, on Google Drive |
 | [Technical README](02_Documentation/README.md) | Every part in detail: architecture, API, integrations, settings, Android |
 | [Project_Overview.pdf](02_Documentation/Project_Overview.pdf) | The project in three pages |
 | [Project_Presentation.pptx](05_Presentation/Project_Presentation.pptx) | The slides |

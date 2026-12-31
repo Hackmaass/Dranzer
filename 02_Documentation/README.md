@@ -18,6 +18,7 @@
 </p>
 
 <p align="center">
+  <a href="https://drive.google.com/drive/folders/1VeO-KWI28aDdAUIcjLe4rdu7GzXWJweP?usp=sharing"><b>Demo video</b></a> ·
   <a href="https://www.takraarsathi.in"><b>Citizen website</b></a> ·
   <a href="https://www.takraarsathi.in/officer/"><b>Officer dashboard</b></a> ·
   <a href="https://expo.dev/accounts/atharvchaskar333s-team/projects/nivaran-citizen/builds/e0b8c271-1605-4ac3-8da8-ca4f764cb381"><b>Android app</b></a> ·
@@ -58,12 +59,14 @@ the organisers' made-up data: 30 kinds of problems, 20 departments and 16 taluka
 | Test cases and sample data | [Test_Cases.pdf](../04_Test_Cases/Test_Cases.pdf) · [Sample_Test_Data](../04_Test_Cases/Sample_Test_Data) |
 | Every requirement of the problem statement with its proof | [REQUIREMENTS.md](docs/harness/REQUIREMENTS.md) |
 | What is incomplete or needs outside credentials | [Known limits](#known-limits) · [Integrations](#integrations-and-mock-apis) |
+| The demo video | [Google Drive folder](https://drive.google.com/drive/folders/1VeO-KWI28aDdAUIcjLe4rdu7GzXWJweP?usp=sharing) |
 | Overview, slides and screenshots | [Project_Overview.pdf](Project_Overview.pdf) · [Project_Presentation.pptx](../05_Presentation/Project_Presentation.pptx) · [Screenshots](../03_Demo/Screenshots) |
 
 ## Live system
 
 | Part | Address | Sign in |
 |---|---|---|
+| Demo video | [Google Drive folder](https://drive.google.com/drive/folders/1VeO-KWI28aDdAUIcjLe4rdu7GzXWJweP?usp=sharing) | Open |
 | Citizen website | [www.takraarsathi.in](https://www.takraarsathi.in) | A phone code, or **Continue without a number** |
 | Officer dashboard | [www.takraarsathi.in/officer/](https://www.takraarsathi.in/officer/) | An own name and password. The team gives them to judges |
 | Android app | [Install page](https://expo.dev/accounts/atharvchaskar333s-team/projects/nivaran-citizen/builds/e0b8c271-1605-4ac3-8da8-ca4f764cb381) · [APK file](https://expo.dev/artifacts/eas/FvECEFNcjyOM4kwz9FUmgF6bqufcwOZoCp4CKJCDmwE.apk) · [QR code](#android-app) | Same as the website |
