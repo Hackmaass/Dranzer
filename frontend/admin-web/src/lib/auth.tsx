@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { api, registerUnauthorizedHandler, type Officer, type RoleChoice } from "./api";
+import { api, registerUnauthorizedHandler, type Officer, type Role, type RoleChoice } from "./api";
 import { GUIDED } from "./guided";
 
 const STORAGE_KEY = GUIDED ? "takrarsathi_guided_session" : "takrarsathi_officer_session";
@@ -19,6 +19,8 @@ interface Session {
   /** A random number. Who it belongs to and what they may do is known only to the server. */
   token: string;
   officer: Officer;
+  /** Kept while the head of the district looks at the page of another officer. */
+  head?: { token: string; officer: Officer };
 }
 
 function readSession(): Session | null {
@@ -45,6 +47,10 @@ interface AuthState {
   login: (username: string, password: string) => Promise<boolean>;
   /** One click for a role, on a developer's computer. */
   openRole: (choice: RoleChoice) => Promise<boolean>;
+  /** The own page of the head of the district, while the page of another officer is open. */
+  head: Session["head"] | null;
+  /** The head of the district opens the page of any officer. ``null``: back to the own page. */
+  openOffice: (office: { role: Role; place: string } | null) => Promise<boolean>;
   signOut: () => void;
   /** After the officer chose an own password. */
   passwordChosen: () => void;
@@ -100,6 +106,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (token) void api.signOut(token).catch(() => {}); // The server also ends the session when its time is over.
   }, [change]);
 
+  const openOffice = useCallback(
+    async (office: { role: Role; place: string } | null): Promise<boolean> => {
+      const own = session && (session.head ?? { token: session.token, officer: session.officer });
+      if (!own) return false;
+      const attempt = current.current.id;
+      let next: Session = own;
+      if (office) {
+        const token = [own.token, office.role, office.place].filter(Boolean).join("~");
+        try {
+          next = { token, officer: await api.whoAmI(token), head: own };
+        } catch {
+          return false;
+        }
+      }
+      if (current.current.id !== attempt) return false;
+      window.location.hash = office ? "/queue" : "/overview"; // The open complaint may belong to somebody else.
+      change(next);
+      return true;
+    },
+    [change, session]
+  );
+
   const showOfficer = useCallback((officer: Officer) => {
     setSession((before) => {
       if (!before) return before;
@@ -126,6 +154,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       registerUnauthorizedHandler({
         onUnauthorized: (id: number) => {
           if (current.current.id !== id || current.current.token === null) return;
+          const own = readSession()?.head;
+          if (own && current.current.token.startsWith(`${own.token}~`)) return change(own); // Only this office is gone.
           change(null);
           setError("Your session has ended. Please sign in again.");
         },
@@ -158,6 +188,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         error,
         login,
         openRole,
+        head: session?.head ?? null,
+        openOffice,
         signOut,
         passwordChosen,
         getSessionId,

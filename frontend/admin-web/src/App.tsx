@@ -15,6 +15,7 @@ import {
 } from "./lib/api";
 import { AuthProvider, useAuth } from "./lib/auth";
 import { GUIDED } from "./lib/guided";
+import { OfficeDialog, OpenedOffice } from "./components/OfficeSwitch";
 import { pagesOf, TAB_TITLES, type AdminTab } from "./lib/pages";
 import { useWide } from "./lib/wide";
 import { exportQueueBriefCsv, isLate, needsOfficerDecision } from "./lib/plainEnglish";
@@ -56,7 +57,7 @@ function readRoute(): { tab: AdminTab; ticketId: string | null } {
 }
 
 /** The pages of the office. Which of them an officer gets depends on the role. */
-function DashboardShell({ officer, onChangePassword }: { officer: Officer; onChangePassword: () => void }) {
+function DashboardShell({ officer, onChangePassword, onChangeOfficer }: { officer: Officer; onChangePassword: () => void; onChangeOfficer?: () => void }) {
   const { token, sessionId, signOut, getSessionId, isSessionCurrent, getActiveToken } = useAuth();
   const departmentId = officer.department_id;
   const [route, setRoute] = useState(readRoute);
@@ -402,6 +403,7 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
       onSearch={findComplaint}
       onShowShortcuts={() => setShowShortcuts(true)}
       onChangePassword={onChangePassword}
+      onChangeOfficer={onChangeOfficer}
       onExportCsv={() => exportQueueBriefCsv(allCases, catMap, deptMap)}
       onSignOut={() => {
         signOut();
@@ -577,18 +579,20 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
 
 /** Who is signed in decides what opens: the sign-in, the field worker's page, or the office. */
 function Entrance() {
-  const { token, officer, signOut, passwordChosen } = useAuth();
+  const { token, officer, head, signOut, passwordChosen } = useAuth();
+  const [switching, setSwitching] = useState(false);
   const [later, setLater] = useState(false);
   const [changing, setChanging] = useState(false);
   if (!token || !officer) return <SignInPage />;
   if (officer.must_change_password && !later) return <FirstPasswordPage onLater={() => setLater(true)} />;
   const changePassword = () => setChanging(true);
+  const changeOfficer = !GUIDED && (head || officer.may.includes("accounts")) ? () => setSwitching(true) : undefined;
   return (
-    <>
+    <OpenedOffice onChange={() => setSwitching(true)}>
       {officer.role === "field_worker" ? (
-        <MyWorkPage token={token} officer={officer} onSignOut={signOut} onChangePassword={changePassword} />
+        <MyWorkPage token={token} officer={officer} onSignOut={signOut} onChangePassword={head ? undefined : changePassword} />
       ) : (
-        <DashboardShell key={officer.officer_id} officer={officer} onChangePassword={changePassword} />
+        <DashboardShell key={head ? token : officer.officer_id} officer={officer} onChangePassword={changePassword} onChangeOfficer={changeOfficer} />
       )}
       <PasswordDialog
         open={changing}
@@ -600,7 +604,8 @@ function Entrance() {
           setChanging(false);
         }}
       />
-    </>
+      {changeOfficer && <OfficeDialog open={switching} onClose={() => setSwitching(false)} />}
+    </OpenedOffice>
   );
 }
 

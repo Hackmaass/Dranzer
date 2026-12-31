@@ -25,6 +25,7 @@ from app.services.roles import FIELD_WORKER, ROLES
 logger = logging.getLogger(__name__)
 
 TOKEN_PREFIX = "ofs_"
+OFFICE_MARK = "~"  # Never part of a token, so what stands behind it is the office that the head of the district opened.
 FIRST_USERNAME = "collector"
 WRONG = "The name or the password is wrong."
 SHORTEST_PASSWORD = 10
@@ -146,9 +147,32 @@ def open_session(repo: DatabaseRepository, settings: Settings, account: dict[str
 
 def account_of(repo: DatabaseRepository, token: str) -> dict[str, Any] | None:
     """Whose session this is. None when it ended, ran out, or never existed."""
+    token, mark, office = token.partition(OFFICE_MARK)
     session = _token_hash(token)
     account = _open_account(repo, session)
+    if account and mark:
+        account = _opened_office(repo, account, office)
     return {**account, "session": session} if account else None
+
+
+def _opened_office(repo: DatabaseRepository, head: dict[str, Any], office: str) -> dict[str, Any] | None:
+    """The page of another officer, for the head of the district only: ``department_officer~D005``, ``tahsildar~Nanded``,
+    ``grievance_officer`` or ``field_worker~<the login of the worker>``. It can do what that office can, and no more."""
+    role, _, place = office.partition(OFFICE_MARK)
+    if "accounts" not in ROLES[head["role"]].may or role not in ROLES or role == head["role"]:
+        return None
+    ours = {"opened_by": head["full_name"], "expires_at": head["expires_at"], "must_change_password": False}
+    if role == FIELD_WORKER:
+        worker = repo.get_officer(officer_id=place) if place else None
+        return {**worker, **ours} if worker and worker["active"] and worker["role"] == FIELD_WORKER else None
+    try:
+        limits = _limits(repo, role, place, place)
+    except AccountError:
+        return None
+    if place and place not in limits.values():
+        return None
+    works_for = repo.get_department(place)["department_name"] if limits["department_id"] else place
+    return {**head, **ours, **limits, "role": role, "full_name": f"{ROLES[role].title}{f', {works_for}' if works_for else ''}"}
 
 
 def _open_account(repo: DatabaseRepository, session: str) -> dict[str, Any] | None:
@@ -278,6 +302,15 @@ def demo_offer(repo: DatabaseRepository) -> dict[str, Any]:
         "roles": [{"role": name, "title": role.title, "needs": role.limited_to or None} for name, role in ROLES.items()],
         "departments": [{key: d[key] for key in ("department_id", "department_name")} for d in repo.get_departments()],
         "talukas": sorted(DISTRICT.centroids),
+    }
+
+
+def offices(repo: DatabaseRepository) -> dict[str, Any]:
+    """Whose page the head of the district can open."""
+    workers = [o for o in repo.list_officers() if o["role"] == FIELD_WORKER and o["active"]]
+    return {
+        **demo_offer(repo),
+        "field_workers": [{key: o[key] for key in ("officer_id", "full_name", "department_id")} for o in workers],
     }
 
 
