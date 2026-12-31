@@ -10,7 +10,7 @@ Rules:
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from app.config import Settings
@@ -229,6 +229,17 @@ def waiting_for(repo: DatabaseRepository, grievance_id: str) -> dict[str, Any] |
     }
 
 
+def next_step(data: dict[str, Any]) -> dict[str, Any]:
+    """What happens by itself if the citizen goes on saying nothing. Never that the case is closed."""
+    sent = int(data.get("reminders_sent") or 0)
+    left = [(number, hours) for number, hours in SCHEDULE if number > sent]
+    if data.get("answered_at") or data.get("status") != "waiting" or not left:
+        return {"what": "a_person_decides", "at": None}
+    number, hours = left[0]
+    tells = number == 1 and (data.get("urgent") or data.get("protected"))
+    return {"what": "reminder_and_person" if tells else "reminder", "at": (_parse_dt(data["since"]) + timedelta(hours=hours)).isoformat()}
+
+
 def reminders_for(repo: DatabaseRepository, target_id: str) -> list[dict[str, Any]]:
     """All reminders issued for a case or unfinished draft, oldest first."""
     return [
@@ -339,13 +350,22 @@ def complete_unfinished_report(repo: DatabaseRepository, *, draft_id: str, owner
 
 
 def _sync_case_waits(repo: DatabaseRepository, now: datetime) -> None:
-    """Recovery safety net: catch cases whose status hook was missed before a restart."""
-    for case in repo.list_open_grievances({"Closed"}):
-        gid = case["grievance_id"]
+    """Recovery safety net: catch cases whose status hook was missed before a restart.
+
+    Everything is read with two questions. Only a case where something is missing costs more, because this runs beside
+    the complaints that come in at the same moment."""
+    waits = {row["key"]: row for row in store.find(repo, WAIT)}
+    open_cases = {case["grievance_id"]: case for case in repo.list_open_grievances({"Closed"})}
+
+    def waiting(gid: str, question: str) -> bool:
+        row = waits.get(f"{gid}|{question}")
+        return bool(row and row["data"].get("status") in {"waiting", "stopped"} and not row["data"].get("answered_at"))
+
+    for gid, case in open_cases.items():
         if case["status"] in {"Resolved", "Auto-Resolved"}:
             since = _parse_dt(case["resolved_at"]) if case.get("resolved_at") else now
-            known = store.get(repo, WAIT, f"{gid}|fixed")
-            if known and known["data"].get("answered_at") and since <= _parse_dt(known["data"]["answered_at"]):
+            known = waits.get(f"{gid}|fixed")
+            if waiting(gid, "fixed") or known and known["data"].get("answered_at") and since <= _parse_dt(known["data"]["answered_at"]):
                 continue
             start_waiting(
                 repo,
@@ -358,10 +378,10 @@ def _sync_case_waits(repo: DatabaseRepository, now: datetime) -> None:
                 since=since,
             )
             continue
-        if case["status"] == "Disputed":
+        if case["status"] == "Disputed" and waiting(gid, "fixed"):
             mark_answered(repo, gid, question="fixed")
         asked = str((case.get("case_notes") or {}).get("question") or "")
-        if asked and not asked.startswith("policy_"):  # Extension 1 starts and ends the wait for its own questions.
+        if asked and not asked.startswith("policy_") and not waiting(gid, "missing_detail"):  # Extension 1 starts and ends the wait for its own questions.
             start_waiting(
                 repo,
                 target_id=gid,
@@ -374,11 +394,11 @@ def _sync_case_waits(repo: DatabaseRepository, now: datetime) -> None:
             )
 
     # Closed cases should never stay in waiting state.
-    for rec in store.find(repo, WAIT):
+    for rec in waits.values():
         gid = rec["grievance_id"]
         if not gid or rec["data"].get("answered_at"):
             continue
-        case = repo.get_grievance(gid)
+        case = open_cases.get(gid) or repo.get_grievance(gid)
         if not case or case["status"] == "Closed":
             mark_answered(repo, gid)
         elif rec["data"].get("resume_step") == FROM_NOTES and not (case.get("case_notes") or {}).get("question"):
@@ -502,7 +522,7 @@ def run_silence_check(repo: DatabaseRepository, cfg: Settings, now: datetime | N
             continue
         elapsed_hours = (current - _parse_dt(data["since"])).total_seconds() / 3600
         for number, threshold_hours in SCHEDULE:
-            if elapsed_hours >= threshold_hours:
+            if elapsed_hours >= threshold_hours and number > int(rec["data"].get("reminders_sent") or 0):
                 if _send_due_reminder(repo, cfg, rec, number, threshold_hours, current):
                     sent.append(f"{data['target_id']}|{data['question']}|{number}")
                     # Refresh snapshot so reminder 2 sees updated reminders_sent / escalated_at.

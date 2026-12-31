@@ -34,6 +34,18 @@ export interface Activated {
   cases_changed?: number;
   cases_waiting?: number;
 }
+/** What a version would do to the open complaints. Nothing was saved. */
+export interface PolicyPreview {
+  version: string;
+  active: string;
+  open_cases: number;
+  cases_changed: number;
+  shorter: number;
+  longer: number;
+  late_at_once: number;
+  review_added: number;
+  moves: Array<{ from: string; to: string; cases: number }>;
+}
 export interface CaseRules {
   version: string;
   sla_days: number;
@@ -92,6 +104,8 @@ export interface TaskPlan {
   tasks: FullTask[];
   waits_for: Task[];
   can_be_resolved: boolean | null;
+  /** When all of it can be finished, and which tasks decide that. */
+  outlook?: { expected_at: string; case_due_at: string; late_hours: number; path: string[]; holds_up: string; spare_hours: Record<string, number> } | null;
 }
 export interface OpenTask extends Task {
   grievance_id: string;
@@ -116,6 +130,8 @@ export interface Silence {
   stopped: boolean;
   escalated_for_person: boolean;
   prompt: string;
+  /** What happens by itself if the citizen goes on saying nothing. */
+  next?: { what: "reminder" | "reminder_and_person" | "a_person_decides"; at: string | null };
   reminders: Array<{ number: number; sent_at: string; text: string }>;
 }
 export interface SilentCitizens {
@@ -135,7 +151,7 @@ export interface Escalated {
 }
 export interface TimelineItem {
   at: string;
-  kind: "filed" | "decision" | "proof" | "escalation" | "needs_person";
+  kind: "filed" | "decision" | "proof" | "escalation" | "warning" | "needs_person";
   trigger?: string;
   reason?: string;
   text?: string;
@@ -172,6 +188,10 @@ export interface RecurringPlace {
   against: string;
   strength: "low" | "medium" | "strong";
   proposal: string;
+  repair_held_days: number[];
+  trend: "shorter" | "longer" | "steady" | null;
+  again_by: string | null;
+  urgency: number;
   decision: { decision: "accept" | "refuse"; reason: string; at: string } | null;
 }
 
@@ -206,6 +226,7 @@ export const extensions = {
   rulesLog: (token: string) => get<PolicyTry[]>(token, "/policy/log"),
   useRules: (token: string, version: string, bad_master?: string) =>
     post<Activated>(token, "/policy/activate", { version, bad_master }),
+  previewRules: (token: string, version: string) => post<PolicyPreview>(token, "/policy/preview", { version }),
   uploadRules: (token: string, form: FormData) => post<Activated>(token, "/policy/upload", form),
   caseRules: (token: string, gid: string, reveal = false) =>
     get<CaseRules>(token, `/policy/cases/${id(gid)}${reveal ? "?reveal=true" : ""}`),

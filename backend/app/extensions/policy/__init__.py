@@ -132,6 +132,46 @@ def activate(
     }
 
 
+def preview(repo: DatabaseRepository, version: str, files: dict[str, bytes] | None) -> dict[str, Any]:
+    """What this update would do to the open cases. The same checks and the same rules as ``activate``, and nothing is saved."""
+    first = policy_link.original(repo)
+    snapshot, faults = (first, []) if files is None else policy_rules.read(version, files, first)
+    if not snapshot:
+        raise PolicyError(f"This update has faults. {current(repo)['version']} stays active.", faults)
+    now, known = clock.now(repo), {row["key"]: row["data"] for row in store.find(repo, CASE)}
+    moves: dict[tuple[str, str], int] = {}
+    seen = {"open_cases": 0, "cases_changed": 0, "shorter": 0, "longer": 0, "late_at_once": 0, "review_added": 0}
+    examples = []
+    for case in repo.list_grievances(limit=None):
+        rules = None if case["status"] in FINISHED else policy_rules.effective(snapshot, case["category_id"], case["broad_location_taluka"])
+        seen["open_cases"] += case["status"] not in FINISHED
+        if not rules:
+            continue
+        old = known.get(case["grievance_id"]) or {"digest": first["digest"]}
+        changes = _changes(repo, case, old, rules, kind=snapshot["categories"].get(case["category_id"]))
+        if not changes:
+            continue
+        seen["cases_changed"] += 1
+        before, after = due_of(case), changes.get("due_at", due_of(case))
+        seen["shorter"] += after < before
+        seen["longer"] += after > before
+        seen["late_at_once"] += after < now <= before
+        seen["review_added"] += "status" in changes
+        there = changes.get("department_id", case["department_id"])
+        if there != case["department_id"]:
+            moves[case["department_id"], there] = moves.get((case["department_id"], there), 0) + 1
+        if len(examples) < 5:
+            examples.append({
+                "grievance_id": case["grievance_id"], "department": [case["department_id"], there],
+                "due_at": [before.isoformat(), after.isoformat()],
+            })
+    names = {row["department_id"]: row["department_name"] for row in [*repo.get_departments(), *snapshot["departments"].values()]}
+    return {
+        "version": version, "active": current(repo)["version"], **seen, "examples": examples,
+        "moves": [{"from": names.get(a, a), "to": names.get(b, b), "cases": n} for (a, b), n in sorted(moves.items(), key=lambda item: -item[1])],
+    }
+
+
 # ------------------------------------------------------------------ the open cases
 def review_open_cases(repo: DatabaseRepository, *, until: float | None = None) -> dict[str, Any]:
     """Look again at every open case that was judged by older rules. A finished case keeps its history as it is."""
@@ -206,7 +246,10 @@ def _review(repo: DatabaseRepository, gid: str, snapshot: Snapshot) -> bool:
     return bool(changes)
 
 
-def _changes(repo: DatabaseRepository, case: dict[str, Any], old: dict[str, Any], rules: dict[str, Any]) -> dict[str, Any]:
+def _changes(
+    repo: DatabaseRepository, case: dict[str, Any], old: dict[str, Any], rules: dict[str, Any], *, kind: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """``kind``: the type in rules that are not active yet."""
     changes: dict[str, Any] = {}
     # A person who moved the case knew more than a table: that decision stays, and the deadline still follows the rules.
     was = old.get("rules_department") if old.get("category_id") == case["category_id"] else None
@@ -222,7 +265,7 @@ def _changes(repo: DatabaseRepository, case: dict[str, Any], old: dict[str, Any]
         if due_at > max(due_of(case), clock.now(repo)) and case["sla_alert_status"] != "NONE" and not case.get("dispute_count"):
             changes["sla_alert_status"] = "NONE"  # There is more time now. The next check looks at it fresh.
     # Protection only ever grows. A later update that is less strict never uncovers a person.
-    snapshot_kind = repo.get_category(case["category_id"]) or {}
+    snapshot_kind = kind or repo.get_category(case["category_id"]) or {}
     for name in ("sensitive", "identity_hiding"):
         if snapshot_kind.get(name) and not case[name]:
             changes[name] = True

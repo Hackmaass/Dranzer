@@ -19,10 +19,12 @@ def security_log(
     repo: DatabaseRepository = Depends(get_repo),
 ) -> list[dict]:
     """The newest first. An officer sees only the lines of cases that they may open."""
-    rows = []
-    for record in reversed(store.find(repo, security.LOG, grievance_id=grievance_id)):
-        case = repo.get_grievance(record["grievance_id"]) if record["grievance_id"] else None
-        if not officer.scope.everything and not (case and can_open(officer, case)):
+    rows, records = [], store.find(repo, security.LOG, grievance_id=grievance_id)
+    everything = officer.scope.everything
+    cases = {} if everything else repo.get_grievances(record["grievance_id"] for record in records)
+    for record in reversed(records):
+        case = cases.get(record["grievance_id"])
+        if not everything and not (case and can_open(officer, case)):
             continue
         data = record["data"]
         rows.append({

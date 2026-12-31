@@ -14,7 +14,7 @@ from functools import lru_cache
 from pathlib import Path
 from threading import RLock, local
 from time import monotonic
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from typing import Any
 
 import httpx
@@ -73,9 +73,16 @@ _MATCH_COLUMNS = (
     "broad_location_taluka", "broad_location_locality", "geo_lat", "geo_lng", "location_precision",
     "duplicate_group_id", "status", "created_at",
 )
+_PHOTO_VERSIONS = ", ".join(
+    "(SELECT attachment_id::text FROM media_attachments m WHERE m.grievance_id = grievances.grievance_id"
+    f" AND m.media_kind = '{kind}' AND m.status = 'ATTACHED' LIMIT 1) AS {kind}_media_version" for kind in ("before", "after")
+)
 _DONE_STATUSES = ("Resolved", "Auto-Resolved", "Closed")
 _PRIORITY_RANK = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
 _SESSION_MEMORY_SECONDS = 30.0
+_REMEMBERED_SECONDS = 10.0  # The official lists. A change made here counts at once, one made elsewhere after this time.
+_HISTORY_SECONDS = 600.0  # The past cases of the organisers. They only change when somebody loads them again.
+_TRUSTED_SECONDS = 30.0  # So long after its last use a connection is taken without asking. Every question is a trip.
 
 # Open work first, then severity, then the nearest deadline. The queue is limited, so
 # ordering by newest would silently drop an old critical case.
@@ -111,8 +118,9 @@ class _SteadyPool(ConnectionPool):
                 waiting.register(conn.fileno(), selectors.EVENT_READ)
                 if waiting.select(0):  # An idle connection has nothing to say, except that it was closed.
                     return False
-            now = monotonic()  # Also ask the database itself, unless this connection was used in the last second.
-            if now - self._last_used.get(id(conn), 0.0) > 1.0:
+            # Also ask the database itself after a longer rest. The system's own signs of life notice a cut line sooner.
+            now = monotonic()
+            if now - self._last_used.get(id(conn), 0.0) > _TRUSTED_SECONDS:
                 self.check_connection(conn)
             if len(self._last_used) > 100:
                 self._last_used.clear()
@@ -181,6 +189,9 @@ class DatabaseRepository:
         # Whose sessions were looked up a moment ago. Emptied whenever a login or a session changes.
         self._seen_sessions: dict[str, tuple[float, dict[str, Any] | None]] = {}
         self._session_changes = 0
+        # The official lists and the active policy: read many times for every case, changed almost never.
+        self._remembered: dict[str, tuple[float, Any]] = {}
+        self._remembered_changes = 0
         self.first_account_checked = ""  # Which value of the server's setting the first login has.
 
         if settings.has_postgres:
@@ -189,15 +200,23 @@ class DatabaseRepository:
             self._load_csv_fallback()
 
     @contextmanager
-    def _connection(self) -> Iterator[Any]:
-        """This thread's open transaction, or a connection of its own."""
+    def _connection(self, *, group: bool = False) -> Iterator[Any]:
+        """This thread's open transaction, or a connection of its own.
+
+        Alone, every statement is saved at once: one trip to the database instead of three. ``group``: several statements
+        that are saved together or not at all.
+        """
         open_one = getattr(self._local, "conn", None)
         if open_one is not None:
             yield open_one
             return
         assert self._pool is not None
         with self._pool.connection() as conn:
-            yield conn
+            if group:
+                with conn.transaction():
+                    yield conn
+            else:
+                yield conn
 
     @contextmanager
     def transaction(self) -> Iterator[None]:
@@ -227,11 +246,39 @@ class DatabaseRepository:
             finally:
                 self._local.conn = None
                 self._local.after = None
+                self._local.own_changes = None
         for action in after:
             try:
                 action()
             except Exception as exc:  # The case is saved. The outbox shows what was not sent.
                 logger.error("A step after saving failed (%s)", type(exc).__name__)
+
+    def remembered(self, name: str, load: Callable[[], Any], seconds: float = _REMEMBERED_SECONDS) -> Any:
+        """The value of ``load``, asked at most once in this time. Never change what this returns: copy it."""
+        if name in (getattr(self._local, "own_changes", None) or ()):
+            return load()  # This thread's own change, which is not saved yet.
+        with self._lock:
+            changes, seen = self._remembered_changes, self._remembered.get(name)
+        if seen and monotonic() - seen[0] < seconds:
+            return seen[1]
+        value = load()
+        with self._lock:
+            if changes == self._remembered_changes:  # Nobody changed it while we were asking.
+                self._remembered[name] = (monotonic(), value)
+        return value
+
+    def forget(self, *names: str) -> None:
+        """Call this when one of them changed: at once for this thread, for everybody once it is saved."""
+        if getattr(self._local, "after", None) is not None:
+            self._local.own_changes = {*(getattr(self._local, "own_changes", None) or ()), *names}
+
+        def gone() -> None:
+            with self._lock:
+                self._remembered_changes += 1
+                for name in names:
+                    self._remembered.pop(name, None)
+
+        self.after_commit(gone)
 
     def after_commit(self, action: Callable[[], Any]) -> None:
         """Run once the open transaction is saved, or now when there is none. For sending things out."""
@@ -263,11 +310,12 @@ class DatabaseRepository:
 
         self._pool = _SteadyPool(
             conninfo=self.settings.database_url,
-            min_size=1,
+            min_size=3,  # A new connection costs several trips, so some always wait ready.
             max_size=8,
             timeout=5.0,  # The longest a request waits for a free or new connection.
             kwargs={
                 "row_factory": dict_row,
+                "autocommit": True,  # See ``_connection``.
                 "connect_timeout": 5,
                 # Notice a frozen or unplugged database after about 15 seconds instead of many minutes.
                 "keepalives_idle": 5,
@@ -320,7 +368,7 @@ class DatabaseRepository:
 
     def health_check(self) -> dict[str, Any]:
         if self._pool is not None:
-            with self._connection() as conn:
+            with self._connection(group=True) as conn:
                 row = conn.execute("SELECT COUNT(*) AS count FROM categories").fetchone()
                 hist_row = conn.execute(
                     "SELECT COUNT(*) AS total, COUNT(embedding) AS embedded FROM historical_grievances"
@@ -344,11 +392,17 @@ class DatabaseRepository:
     def get_categories(self) -> list[dict[str, Any]]:
         """The types that a new complaint can have. ``get_category`` also finds one that a later policy took back."""
         if self._pool is not None:
-            with self._connection() as conn:
-                rows = conn.execute("SELECT * FROM categories ORDER BY category_id").fetchall()
+            rows = [dict(row) for row in self._official("categories", "category_id").values()]
         else:
             rows = sorted(self._categories.values(), key=lambda x: x["category_id"])
         return [row for row in rows if not row.get("withdrawn")]
+
+    def _official(self, table: str, key: str) -> dict[str, dict[str, Any]]:
+        def load() -> dict[str, dict[str, Any]]:
+            with self._connection() as conn:
+                return {row[key]: row for row in conn.execute(f"SELECT * FROM {table} ORDER BY {key}").fetchall()}
+
+        return self.remembered(table, load)
 
     def replace_policy(self, departments: list[dict[str, Any]], categories: list[dict[str, Any]]) -> None:
         """Extension 1: a whole new directory and category master at once. Run it in ``transaction()``.
@@ -356,7 +410,7 @@ class DatabaseRepository:
         Nothing is deleted, because old cases point to their type and department. A type that is not in the new master is
         only marked as withdrawn."""
         if self._pool is not None:
-            with self._connection() as conn, conn.cursor() as cur:
+            with self._connection(group=True) as conn, conn.cursor() as cur:
                 for table, key, columns, rows in (
                     ("departments", "department_id", _DEPARTMENT_COLUMNS, departments),
                     ("categories", "category_id", _CATEGORY_COLUMNS, categories),
@@ -367,6 +421,7 @@ class DatabaseRepository:
                         [[row[column] for column in columns] for row in rows],
                     )
                 cur.execute("UPDATE categories SET withdrawn = NOT (category_id = ANY(%s))", ([c["category_id"] for c in categories],))
+            self.forget("departments", "categories")
             return
         with self._lock:
             self._departments.update({row["department_id"]: {c: row[c] for c in _DEPARTMENT_COLUMNS} for row in departments})
@@ -376,24 +431,19 @@ class DatabaseRepository:
 
     def get_category(self, category_id: str) -> dict[str, Any] | None:
         if self._pool is not None:
-            with self._connection() as conn:
-                return conn.execute(
-                    "SELECT * FROM categories WHERE category_id = %s", (category_id,)
-                ).fetchone()
+            row = self._official("categories", "category_id").get(category_id)
+            return dict(row) if row else None
         return self._categories.get(category_id)
 
     def get_departments(self) -> list[dict[str, Any]]:
         if self._pool is not None:
-            with self._connection() as conn:
-                return conn.execute("SELECT * FROM departments ORDER BY department_id").fetchall()
+            return [dict(row) for row in self._official("departments", "department_id").values()]
         return sorted(self._departments.values(), key=lambda x: x["department_id"])
 
     def get_department(self, department_id: str) -> dict[str, Any] | None:
         if self._pool is not None:
-            with self._connection() as conn:
-                return conn.execute(
-                    "SELECT * FROM departments WHERE department_id = %s", (department_id,)
-                ).fetchone()
+            row = self._official("departments", "department_id").get(department_id)
+            return dict(row) if row else None
         return self._departments.get(department_id)
 
     # ------------------------------------------------------------------
@@ -541,8 +591,12 @@ class DatabaseRepository:
                 FROM historical_grievances
                 GROUP BY category_id
             """
-            with self._connection() as conn:
-                rows = conn.execute(sql).fetchall()
+
+            def load() -> list[dict[str, Any]]:
+                with self._connection() as conn:
+                    return conn.execute(sql).fetchall()
+
+            rows = self.remembered("history", load, _HISTORY_SECONDS)
             out: dict[str, dict[str, Any]] = {}
             for r in rows:
                 resolved = r["resolved_cases"] or 0
@@ -1370,7 +1424,7 @@ class DatabaseRepository:
     def list_duplicate_groups(self, scope: Scope = EVERYTHING) -> list[dict[str, Any]]:
         """Groups with their cases. An officer sees only the own cases, and no empty groups."""
         if self._pool is not None:
-            with self._connection() as conn:
+            with self._connection(group=True) as conn:
                 groups = conn.execute(
                     "SELECT * FROM duplicate_groups ORDER BY created_at DESC"
                 ).fetchall()
@@ -1606,15 +1660,18 @@ class DatabaseRepository:
             out["after_media_version"] = None
             return out
 
+    def _case_sql(self, conn: Any) -> str:
+        """Everything about a case and the versions of its two photos in one question, without the long search numbers."""
+        def load() -> str:
+            names = [column.name for column in conn.execute("SELECT * FROM grievances LIMIT 0").description]
+            return ", ".join(f"grievances.{name}" for name in names if name != "embedding")
+
+        return f"SELECT {self.remembered('columns', load, _HISTORY_SECONDS)}, {_PHOTO_VERSIONS} FROM grievances"
+
     def get_grievance(self, grievance_id: str) -> dict[str, Any] | None:
         if self._pool is not None:
             with self._connection() as conn:
-                row = conn.execute(
-                    "SELECT * FROM grievances WHERE grievance_id = %s", (grievance_id,)
-                ).fetchone()
-            # After the block: asking for a second connection while holding one can freeze every request.
-            clean = _strip_embedding(row)
-            return self._attach_media_versions([clean])[0] if clean else None
+                return conn.execute(f"{self._case_sql(conn)} WHERE grievance_id = %s", (grievance_id,)).fetchone()
         g = self._grievances.get(grievance_id)
         if not g:
             return None
@@ -1643,12 +1700,13 @@ class DatabaseRepository:
         if self._pool is not None:
             where = " AND ".join([scope.sql, *(f"{column} = %({column})s" for column in wanted)])
             sql = (
-                f"SELECT * FROM grievances WHERE {where} "
+                f" WHERE {where} "
                 f"ORDER BY {_QUEUE_ORDER_SQL}, grievance_id LIMIT %(limit)s OFFSET %(offset)s"
             )
             with self._connection() as conn:
-                rows = conn.execute(sql, {**scope.values, **wanted, "limit": limit, "offset": offset}).fetchall()
-            return self._attach_media_versions([_strip_embedding(r) for r in rows if r is not None])
+                return conn.execute(
+                    self._case_sql(conn) + sql, {**scope.values, **wanted, "limit": limit, "offset": offset}
+                ).fetchall()
 
         rows = [
             r
@@ -1658,6 +1716,17 @@ class DatabaseRepository:
         rows.sort(key=lambda r: (_queue_order(r), r["grievance_id"]))
         rows = rows[offset : None if limit is None else offset + limit]
         return self._attach_media_versions([{k: v for k, v in r.items() if k != "embedding"} for r in rows])
+
+    def get_grievances(self, grievance_ids: Iterable[str]) -> dict[str, dict[str, Any]]:
+        """Many cases by their number, with one question to the database."""
+        wanted = sorted({gid for gid in grievance_ids if gid})
+        if not wanted:
+            return {}
+        if self._pool is not None:
+            with self._connection() as conn:
+                rows = conn.execute(f"{self._case_sql(conn)} WHERE grievance_id = ANY(%s)", (wanted,)).fetchall()
+            return {row["grievance_id"]: row for row in rows}
+        return {gid: case for gid in wanted if (case := self.get_grievance(gid))}
 
     def list_open_grievances(self, finished: set[str]) -> list[dict[str, Any]]:
         """Every unfinished case, however many there are, with only what the deadline check needs."""
@@ -2065,7 +2134,7 @@ class DatabaseRepository:
         """Save what was read as ``version`` (0 for a new conversation). False: somebody else saved in between."""
         text = json.dumps(state, ensure_ascii=False)
         if self._pool is not None:
-            with self._connection() as conn:
+            with self._connection(group=True) as conn:
                 if version == 0:
                     done = conn.execute(
                         "INSERT INTO citizen_chats (auth_user_id, state) VALUES (%s, %s::jsonb) ON CONFLICT DO NOTHING",
@@ -2176,7 +2245,7 @@ class DatabaseRepository:
     def open_officer_session(self, token_hash: str, officer_id: str, expires_at: datetime) -> None:
         """Also removes sessions that ran out."""
         if self._pool is not None:
-            with self._connection() as conn:
+            with self._connection(group=True) as conn:
                 conn.execute("DELETE FROM officer_sessions WHERE expires_at < NOW()")
                 conn.execute(
                     "INSERT INTO officer_sessions (token_hash, officer_id, expires_at) VALUES (%s, %s, %s)",

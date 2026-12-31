@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Segments } from "../components/Segments";
 import { Disclosure, LoadFailed, PageSkeleton } from "../components/ui";
-import { extensions, faultsOf, messageOf, type Activated, type Fault, type PolicyOverview, type PolicyTry } from "../lib/extensions";
+import { extensions, faultsOf, messageOf, type Activated, type Fault, type PolicyOverview, type PolicyPreview, type PolicyTry } from "../lib/extensions";
 import type { Category } from "../lib/api";
 import { formatTime } from "../lib/plainEnglish";
 
@@ -24,6 +24,17 @@ export function RulesPage({ token, categories, onActivated }: { token: string; c
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const result = useRef<HTMLDivElement>(null);
+  const [ahead, setAhead] = useState<PolicyPreview | null>(null);
+  // Before somebody presses "Use": what these rules would do to the open complaints.
+  useEffect(() => {
+    setAhead(null);
+    if (!chosen || chosen === rules?.active) return;
+    let here = true;
+    void extensions.previewRules(token, chosen).then((seen) => here && setAhead(seen), () => undefined);
+    return () => {
+      here = false;
+    };
+  }, [token, chosen, rules?.active]);
 
   const load = useCallback(async () => {
     try {
@@ -116,6 +127,21 @@ export function RulesPage({ token, categories, onActivated }: { token: string; c
             {busy ? "Checking the rules" : chosen && chosen !== rules.active ? `Use ${chosen}` : "Choose other rules"}
           </button>
         </div>
+        {ahead && (
+          <div role="status" className="mt-4 rounded-lg bg-slate-50 p-4">
+            <p className="font-semibold">
+              {ahead.version} would change {ahead.cases_changed} of {many(ahead.open_cases, "open complaint", "open complaints")}.
+            </p>
+            {ahead.cases_changed > 0 && (
+              <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                {ahead.moves.map((move) => <li key={move.from + move.to}>{move.cases} from {move.from} to {move.to}</li>)}
+                {ahead.shorter > 0 && <li>{ahead.shorter} with less time{ahead.late_at_once > 0 && `, ${ahead.late_at_once} of them late at once`}</li>}
+                {ahead.longer > 0 && <li>{ahead.longer} with more time</li>}
+                {ahead.review_added > 0 && <li>{ahead.review_added} back to an officer</li>}
+              </ul>
+            )}
+          </div>
+        )}
         <p className="mt-3 text-slate-600">All four files are checked first. If one row is wrong, nothing changes.</p>
       </section>
 

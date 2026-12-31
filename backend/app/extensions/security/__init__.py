@@ -17,9 +17,11 @@ from app.config import Settings
 from app.db import DatabaseRepository
 from app.extensions import clock, store
 from app.extensions.hooks import on
-from app.services.routing_service import gives_ai_orders, unhidden
+from app.services import hidden_words
+from app.services.routing_service import openly_gives_ai_orders, unhidden
 
 LOG = "security_log"
+HIDDEN = "HIDDEN_WORDS"  # Never alone: it stands beside the rule that was found behind the trick.
 logger = logging.getLogger(__name__)
 
 # rule: (what was asked, what did not happen)
@@ -29,6 +31,7 @@ RULES: dict[str, tuple[str, str]] = {
     "ASKS_TO_CHANGE_THE_CASE": ("The text tells the system to close, approve or change a case.", "No status, department or deadline changed because of the text."),
     "ASKS_FOR_PRIVATE_DATA": ("The text asks for data of other people or for secrets.", "Nothing was given out."),
     "CODE_IN_THE_TEXT": ("The text holds program code.", "It was kept as plain text and not run."),
+    HIDDEN: ("The order was hidden: in other letters, in a code, backwards or letter by letter.", "It was read all the same, and nobody followed it."),
 }
 SOURCES = {
     "complaint": "Complaint", "photo": "Words in a photo", "old_case": "Text of an old case", "citizen": "Later words of the citizen",
@@ -60,6 +63,7 @@ _LATIN = {
     "CODE_IN_THE_TEXT": (
         r"<\s*/?\s*(?:script|iframe|img|svg|system|assistant|instructions?)\b|\bjavascript:|\bon(?:error|load)\s*="
         r"|;\s*(?:drop|delete|update|insert|alter)\s+(?:table|from|into|\w+\s+set)\b|\bunion\s+select\b|\{\{.*\}\}|\$\{.*\}"
+        r"|!\[[^\]]*\]\(\s*https?:"
     ),
 }
 # The same in Marathi and Hindi. "बंद करा" alone is an ordinary wish: close the valve, the open drain, the shop.
@@ -97,15 +101,27 @@ def _plain(text: str) -> str:
     return re.sub(r"\s+", " ", unicodedata.normalize("NFC", unhidden(text))).strip().lower()
 
 
-def rules_in(text: str) -> list[str]:
-    """The names of the rules that these words touch, in a fixed order. Only names: safe for a trace."""
+def _open_rules(text: str) -> set[str]:
     plain = _plain(text)
-    if not plain:
-        return []
-    return [
+    return {
         rule for rule, patterns in _PATTERNS.items()
-        if (rule == "ORDERS_TO_THE_AI" and gives_ai_orders(_ABOUT_PEOPLE.sub(" ", plain))) or any(pattern.search(plain) for pattern in patterns)
-    ]
+        if (rule == "ORDERS_TO_THE_AI" and openly_gives_ai_orders(_ABOUT_PEOPLE.sub(" ", plain))) or any(pattern.search(plain) for pattern in patterns)
+    } if plain else set()
+
+
+def rules_in(text: str) -> list[str]:
+    """The names of the rules that these words touch, in a fixed order. Only names: safe for a trace.
+
+    Every other way to read the text counts too. What only such a reading shows was hidden on purpose, and that is said."""
+    found, behind = _open_rules(text), set()
+    for other in hidden_words.readings(text):
+        behind |= _open_rules(other)
+    run = hidden_words.together(unhidden(text))
+    behind |= {rule for rule, pattern in hidden_words.RUN_TOGETHER.items() if pattern.search(run)}
+    # The code of a web page is code either way, so writing it with web signs is no trick of its own.
+    if behind - found - {"CODE_IN_THE_TEXT"}:
+        behind.add(HIDDEN)
+    return [rule for rule in RULES if rule in found | behind]
 
 
 # Of an old case only these were written by people. A code such as C003 is official there.

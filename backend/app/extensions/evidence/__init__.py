@@ -43,6 +43,20 @@ def _crop(old, new):
     return False
 
 
+def _without_frame(raw):
+    """The picture without plain bars or a plain frame around it, as a phone adds them to a screenshot."""
+    image = _grey(raw)
+    if image is None:
+        return b""
+    plain = Image.new("L", image.size, image.getpixel((0, 0)))
+    box = ImageChops.difference(image, plain).point(lambda tone: 255 * (tone > 24)).getbbox()
+    if not box or box == (0, 0, *image.size) or min(box[2]-box[0], box[3]-box[1]) < 24:
+        return b""
+    file = BytesIO()
+    image.crop(box).save(file, "PNG")
+    return file.getvalue()
+
+
 def _time(value):
     try:
         dt = value if isinstance(value, datetime) else datetime.fromisoformat(value)
@@ -127,6 +141,8 @@ def assess(case, before, after, taken_at, place, seen):
             suspicious.append("The before and after photos look identical.")
         elif _crop(old, new):
             suspicious.append("The after photo looks like a crop of the before photo.")
+        elif _crop(new, old) or same_picture(fingerprint_of(before), fingerprint_of(_without_frame(after))):
+            suspicious.append("The after photo shows the before photo again, inside a frame or a screenshot.")
         else:
             matched.append("The images differ. No matching copy was found.")
     if seen and not _unclear(new):

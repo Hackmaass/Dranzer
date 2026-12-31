@@ -1036,11 +1036,17 @@ export function subscribeAdminEvents(
       }
 
       handlers.onStatusChange?.(retryDelayMs > 1500 ? "reconnecting" : "connecting");
+      // The server says something at least every 20 seconds. A line that stays silent longer is dead, also when the
+      // browser did not notice, for example after the computer slept or changed its network.
+      const line = new AbortController();
+      const hangUp = () => line.abort();
+      controller.signal.addEventListener("abort", hangUp, { once: true });
+      let silence = setTimeout(hangUp, 45_000);
       try {
         const res = await fetchWithAuthRetry("/api/admin/events", activeToken, {
           method: "GET",
           headers: { Accept: "text/event-stream" },
-          signal: controller.signal,
+          signal: line.signal,
         });
         if (!res.ok || !res.body) {
           throw new Error(`SSE HTTP ${res.status}`);
@@ -1053,6 +1059,8 @@ export function subscribeAdminEvents(
         while (!controller.signal.aborted) {
           const { done, value } = await reader.read();
           if (done) break;
+          clearTimeout(silence);
+          silence = setTimeout(hangUp, 45_000);
           buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
 
           let boundary = buffer.indexOf("\n\n");
@@ -1085,6 +1093,9 @@ export function subscribeAdminEvents(
         }
       } catch {
         if (controller.signal.aborted) break;
+      } finally {
+        clearTimeout(silence);
+        controller.signal.removeEventListener("abort", hangUp);
       }
 
       if (controller.signal.aborted) break;

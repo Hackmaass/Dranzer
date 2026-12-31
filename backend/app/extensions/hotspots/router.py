@@ -44,7 +44,7 @@ def demo(repo: DatabaseRepository = Depends(get_repo), cfg: Settings = Depends(g
             resolved_at=(at + timedelta(days=repaired_after)).isoformat() if repaired_after else None)
 
     one = [leak(i + 1, 7 - i, "Itwara Market") for i in range(5)]
-    returning = [leak(11, 190, "Vazirabad", 4), leak(12, 100, "Vazirabad", 6), leak(13, 9, "Vazirabad", 3)]
+    returning = [leak(11, 190, "Vazirabad", 4), leak(12, 80, "Vazirabad", 6), leak(13, 9, "Vazirabad", 3)]
     return {"notice": "These reports are made up. The rules are the real ones.", **{
         name: {"place": rows[0]["broad_location_locality"], "reports": [{"id": r["grievance_id"], "date": r["created_at"][:10]} for r in rows],
                "findings": hotspots.analyse(rows, now)}

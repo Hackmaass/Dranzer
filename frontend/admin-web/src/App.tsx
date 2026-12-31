@@ -104,10 +104,13 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
   // Refs prevent reference data hydration from changing loadCore identity and double-fetching queue.
   const categoriesRef = useRef(categories);
   categoriesRef.current = categories;
+  const shownLoad = useRef(0);
   const departmentsRef = useRef(departments);
   departmentsRef.current = departments;
 
+  const newestLoad = useRef(0);
   const loadCore = useCallback(async (silent = false) => {
+    const turn = ++newestLoad.current;
     const reqSession = getSessionId();
     const activeToken = getActiveToken();
     if (!activeToken || !isSessionCurrent(reqSession)) return;
@@ -122,7 +125,8 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
           ? Promise.resolve(departmentsRef.current)
           : api.getDepartments(activeToken),
       ]);
-      if (!isSessionCurrent(reqSession)) return;
+      if (!isSessionCurrent(reqSession) || turn < shownLoad.current) return; // A slow old answer never covers a newer one.
+      shownLoad.current = turn;
       // A list that changes by itself shows what came in and what moved.
       if (silent) startTransition(() => setQueue(qData));
       else setQueue(qData);
@@ -167,8 +171,26 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
   useEffect(() => {
     if (!token || !isSessionCurrent(sessionId)) return;
     const streamSessionId = sessionId;
-    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+    let pause: ReturnType<typeof setTimeout> | null = null;
+    let more = false;
     let wasDown = false;
+    // The first piece of news is shown at once. What follows in the same moment comes together, a moment later.
+    const showNews = () => {
+      if (!isSessionCurrent(streamSessionId)) return;
+      if (pause) {
+        more = true;
+        return;
+      }
+      void loadCoreRef.current(true);
+      setLiveVersion((v) => v + 1);
+      pause = setTimeout(() => {
+        pause = null;
+        if (more) {
+          more = false;
+          showNews();
+        }
+      }, 700);
+    };
     const unsubscribe = subscribeAdminEvents(
       () => (isSessionCurrent(streamSessionId) ? getActiveToken() : null),
       {
@@ -190,17 +212,12 @@ function DashboardShell({ officer, onChangePassword }: { officer: Officer; onCha
           if (event.type === "grievance_disputed" && readRoute().tab !== "drill" && typeof event.data?.message === "string") {
             notify(event.data.message);
           }
-          if (debounceTimer) clearTimeout(debounceTimer);
-          debounceTimer = setTimeout(() => {
-            if (!isSessionCurrent(streamSessionId)) return;
-            void loadCoreRef.current(true);
-            setLiveVersion((v) => (isSessionCurrent(streamSessionId) ? v + 1 : v));
-          }, 350);
+          showNews();
         },
       }
     );
     return () => {
-      if (debounceTimer) clearTimeout(debounceTimer);
+      if (pause) clearTimeout(pause);
       unsubscribe();
     };
   }, [token, sessionId, getActiveToken, isSessionCurrent, notify]);

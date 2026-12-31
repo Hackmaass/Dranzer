@@ -150,6 +150,14 @@ export function CaseTasks({
         </div>
       )}
 
+      {plan.outlook && plan.tasks.length > 1 && (
+        <p className={`rounded-lg p-4 ${plan.outlook.late_hours > 0 ? "bg-amber-50 text-amber-900" : "bg-slate-50"}`}>
+          At this pace everything is done on {formatTime(plan.outlook.expected_at)}
+          {plan.outlook.late_hours > 0 ? `, ${plan.outlook.late_hours >= 48 ? `${Math.round(plan.outlook.late_hours / 24)} days` : `${plan.outlook.late_hours} hours`} after the deadline of the complaint.` : ", in time."}{" "}
+          <strong className="font-semibold">{titles.get(plan.outlook.holds_up) ?? "One task"}</strong> decides that.
+        </p>
+      )}
+
       <ol className="divide-y divide-slate-200 empty:hidden">
         {plan.tasks.map((task) => {
           const own = !officer.department_id && !officer.taluka ? true : officer.department_id === task.department_id;

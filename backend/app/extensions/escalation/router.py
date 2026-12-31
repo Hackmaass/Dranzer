@@ -31,9 +31,10 @@ def escalated_cases(
     repo: DatabaseRepository = Depends(get_repo),
 ) -> list[dict]:
     """The open escalated cases that this officer may see, the nearest deadline first. ``mine``: only the own level."""
-    rows = []
-    for record in store.find(repo, STATE):
-        case, state = repo.get_grievance(record["key"]), record["data"]
+    rows, records = [], store.find(repo, STATE)
+    cases = repo.get_grievances(record["key"] for record in records)
+    for record in records:
+        case, state = cases.get(record["key"]), record["data"]
         if not case or case["status"] in FINISHED or not can_open(officer, case):
             continue
         if mine and LEVELS[state["level"]] != officer.officer_role:
@@ -60,7 +61,7 @@ def timeline(
     filed_at = case["created_at"] if isinstance(case["created_at"], datetime) else datetime.fromisoformat(case["created_at"])
     items: list[tuple[datetime, dict[str, Any]]] = []
     for line in repo.list_audit_logs(grievance_id, limit=1000):
-        if line["action"] in {"ESCALATED_ONE_LEVEL", "NEEDS_A_PERSON"}:
+        if line["action"] in {"ESCALATED_ONE_LEVEL", "NEEDS_A_PERSON", "DEADLINE_IS_NEAR"}:
             continue  # The step itself says more.
         items.append((line["created_at"], {
             "at": max(shown(line["created_at"]), filed_at).isoformat(),
@@ -72,6 +73,11 @@ def timeline(
         step = record["data"]
         if step["trigger"] == "needs_person":
             items.append((record["created_at"], {"at": step["at"], "kind": "needs_person", "reason": step["reason"]}))
+            continue
+        if step["trigger"] == "due_soon":
+            items.append((record["created_at"], {
+                "at": step["at"], "kind": "warning", "reason": step["reason"], "owner": _owner(repo, case, step["level"]), "due_at": step["due_at"],
+            }))
             continue
         items.append((record["created_at"], {
             "at": step["at"], "kind": "escalation", "trigger": step["trigger"], "reason": step["reason"],
